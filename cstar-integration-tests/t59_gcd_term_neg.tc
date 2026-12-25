@@ -1,0 +1,40 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t59_gcd_term_pos.tc: in gcd_term, `a = a - b;` is mutated to
+// `a = a + b;`, so grows a instead of shrinking it, so the fuel-bounded GCD loop cannot terminate.
+#include "temporal/tick.th"
+
+_Safe int gcd_term(int a, int b)
+  [[tc::params(`k:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`tk_fuel k`,
+          `fact(a + b <= k)`,
+          `fact(1i <= a)`,
+          `fact(1i <= b)`,
+          `fact(a <= 1000i)`,
+          `fact(b <= 1000i)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`),
+    TERM_LIST(`tk_fuel m`,
+    `fact(0i <= m)`,
+    `fact(1i <= __return)`)))]]
+{
+  while (a != b)
+      [[tc::invariant(`exists m a_v b_v.
+        tk_fuel m **
+        data_at a__addr Tint a_v **
+        data_at b__addr Tint b_v **
+        fact(a_v + b_v <= m) **
+        fact(1i <= a_v) **
+        fact(1i <= b_v) **
+        fact(a_v <= 1000i) **
+        fact(b_v <= 1000i)`)]]
+  {
+    tk_tick();
+    if (a > b) {
+      a = a + b;
+    } else {
+      b = b - a;
+    }
+  }
+
+  return a;
+}

@@ -1,0 +1,28 @@
+// RUN: %clang_cc1 -verify %s
+
+// Negative test: 借用类型一律非 _Send(只读/可写借用都禁止跨线程,取代 Thread 的
+// *_Owned 限制 —— 借用跨线程的内存安全统一由 Send 拦截)。
+// 含借用字段的 struct 经字段递推 => 整体 !_Send,受 _Requires(__is_send(T)) 约束的
+// 泛型 new 实例化失败。对应 thread_borrow_{plain,in_owned,escape,uaf} 场景。
+
+_Owned struct Box<T> {   // expected-note {{in instantiation of template class}}
+_Public:
+    T value;
+
+    _Safe Box<T> Box<T>::new(T v) _Requires(__is_send(T)) {  // expected-error {{constraints not satisfied for function template}}
+        return (Box<T>){ .value = v };
+    }
+};
+
+// 含借用字段的 struct —— 字段递推使整体非 _Send
+struct Holder {
+    const int *_Borrow p;
+};
+
+_Safe int test(void) {
+    int local = 42;
+    struct Holder h = { .p = &_Const local };
+    Box<struct Holder> b = Box<struct Holder>::new(h);  // expected-error {{no member named}}
+    _Unsafe { (void)b; }
+    return 0;
+}

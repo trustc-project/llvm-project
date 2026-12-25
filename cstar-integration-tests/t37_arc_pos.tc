@@ -1,0 +1,50 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/arc.th"
+
+int shared;
+int arc_a;
+int arc_b;
+int arc_c;
+int weak_w;
+int *bor_a;
+int *bor_b;
+
+_Unsafe void arc_client(void)
+    [[tc::requires(`data_at shared__addr Tint 7i **
+             undef_data_at arc_a__addr Tint **
+             undef_data_at arc_b__addr Tint **
+             undef_data_at arc_c__addr Tint **
+             undef_data_at weak_w__addr Tint **
+             undef_data_at bor_a__addr Tptr **
+             undef_data_at bor_b__addr Tptr`)]]
+    [[tc::ensures(`undef_data_at arc_a__addr Tint **
+            undef_data_at arc_b__addr Tint **
+            undef_data_at arc_c__addr Tint **
+            undef_data_at weak_w__addr Tint **
+            data_at bor_a__addr Tptr shared__addr **
+            data_at bor_b__addr Tptr shared__addr`)]]
+{
+    arc_new(&arc_a, &shared);
+
+    arc_clone(&arc_b, &arc_a);
+
+    arc_deref(&bor_a, &arc_a);
+    arc_deref(&bor_b, &arc_b);
+
+    int n = arc_strong_ref_count(&arc_a);
+
+    arcweak_new(&weak_w, &arc_a);
+    int ok = arcweak_upgrade(&arc_c, &weak_w);
+
+    if (ok) {
+        int m = arc_strong_ref_count(&arc_c);
+        arc_drop(&arc_c);
+    }
+
+    arcweak_drop(&weak_w);
+    arc_drop(&arc_b);
+    arc_drop(&arc_a);
+    return;
+}

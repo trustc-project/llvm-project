@@ -1,0 +1,209 @@
+void *malloc(unsigned long);
+void free(void *);
+int allocations;
+int releases;
+T *_Owned _Nonnull allocate<T>(T value) {
+  T *p = (T *)malloc(sizeof(T));
+  *p = value;
+  ++allocations;
+  return __take_from_raw(p);
+}
+void release(void *_Owned _Nullable p) {
+  free(__move_to_raw(p));
+  ++releases;
+}
+struct Node { int value; struct Node *_Owned _Nullable next; };
+struct Node *_Owned _Nonnull make_node(int value, struct Node *_Owned _Nullable next) {
+  struct Node n = {value, next};
+  return allocate(n);
+}
+void destroy_list(struct Node *_Owned _Nullable node) {
+  while (node) {
+    struct Node *_Owned _Nullable next = node->next;
+    release((void *_Owned)node);
+    node = next;
+  }
+}
+int run_list(void) {
+  allocations = 0;
+  releases = 0;
+  struct Node *_Owned _Nullable list = nullptr;
+  for (int i = 0; i < 16; ++i)
+    list = make_node(i, list);
+  destroy_list(list);
+  return allocations != 16 || releases != 16;
+}
+
+int destructions;
+_Owned struct OwnedNode {
+_Public:
+  OwnedNode *_Owned _Nullable next;
+  ~OwnedNode(OwnedNode this) {
+    ++destructions;
+    if (this.next) {
+      OwnedNode child = *this.next;
+      release((void *_Owned)this.next);
+    }
+  }
+};
+
+int run_owned_list(void) {
+  allocations = 0;
+  releases = 0;
+  destructions = 0;
+  {
+    OwnedNode leaf = {.next = nullptr};
+    OwnedNode middle = {.next = allocate(leaf)};
+    OwnedNode root = {.next = allocate(middle)};
+  }
+  return allocations != 2 || releases != 2 || destructions != 3;
+}
+
+struct Tree {
+  struct Tree *_Owned _Nullable left;
+  struct Tree *_Owned _Nullable right;
+};
+void destroy_tree(struct Tree *_Owned _Nullable tree) {
+  if (tree) {
+    destroy_tree(tree->left);
+    destroy_tree(tree->right);
+    release((void *_Owned)tree);
+  }
+}
+int run_tree(void) {
+  allocations = 0;
+  releases = 0;
+  struct Tree left = {nullptr, nullptr};
+  struct Tree right = {nullptr, nullptr};
+  struct Tree root = {allocate(left), allocate(right)};
+  destroy_tree(allocate(root));
+  return allocations != 3 || releases != 3;
+}
+
+struct MutualB;
+struct MutualA { struct MutualB *_Owned _Nullable next; };
+struct MutualB { struct MutualA *_Owned _Nullable next; };
+struct MutualA move_mutual(struct MutualA value) { return value; }
+
+struct BorrowFirst {
+  const int *_Borrow _Nullable value;
+  struct BorrowFirst *_Owned _Nullable next;
+};
+struct BorrowLast {
+  struct BorrowLast *_Owned _Nullable next;
+  const int *_Borrow _Nullable value;
+};
+struct BorrowFirst move_first(struct BorrowFirst n) { return n; }
+struct BorrowLast move_last(struct BorrowLast n) { return n; }
+
+struct Leaf { int *_Owned _Nullable value; };
+struct Level0 { struct Leaf inner; };
+struct Level1 { struct Level0 inner; };
+struct Level2 { struct Level1 inner; };
+struct Level3 { struct Level2 inner; };
+struct Level4 { struct Level3 inner; };
+struct Level5 { struct Level4 inner; };
+struct Level6 { struct Level5 inner; };
+struct Level7 { struct Level6 inner; };
+struct Level8 { struct Level7 inner; };
+struct Level9 { struct Level8 inner; };
+struct Level10 { struct Level9 inner; };
+struct Level11 { struct Level10 inner; };
+struct Level12 { struct Level11 inner; };
+
+void move_deep(void) {
+  struct Level12 a = {.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.value = nullptr};
+  struct Level12 b = a;
+}
+void release_deep(struct Level12 a) {
+  release((void *_Owned)a.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.value);
+}
+
+void destroy_mutual_a(struct MutualA *_Owned _Nullable a);
+void destroy_mutual_b(struct MutualB *_Owned _Nullable b) {
+  if (b) {
+    destroy_mutual_a(b->next);
+    release((void *_Owned)b);
+  }
+}
+void destroy_mutual_a(struct MutualA *_Owned _Nullable a) {
+  if (a) {
+    destroy_mutual_b(a->next);
+    release((void *_Owned)a);
+  }
+}
+
+
+struct GenericNode<T> { T value; struct GenericNode<T> *_Owned _Nullable next; };
+struct GenericNode<int> move_generic(struct GenericNode<int> n) { return n; }
+void destroy_generic(struct GenericNode<int> *_Owned _Nullable p) {
+  if (p) {
+    destroy_generic(p->next);
+    release((void *_Owned)p);
+  }
+}
+void consume_generic(struct GenericNode<int> n) {
+  destroy_generic(n.next);
+}
+void generic_null(void) {
+  struct GenericNode<int> n = {.value = 1, .next = nullptr};
+  struct GenericNode<int> other = move_generic(n);
+  consume_generic(other);
+}
+
+
+void reset_child(struct Node *_Owned node) {
+  struct Node *_Owned _Nullable child = node->next;
+  struct Node *_Owned _Nullable empty = nullptr;
+  node->next = empty;
+  destroy_list(child);
+  release((void *_Owned)node);
+}
+void null_move(void) {
+  struct Node n = {.value = 0, .next = nullptr};
+  struct Node m = n;
+  struct Node *_Owned _Nullable tail = m.next;
+  destroy_list(tail);
+}
+
+void reset_child_explicit(struct Node *_Owned node) {
+  struct Node *_Owned _Nullable child = (*node).next;
+  struct Node *_Owned _Nullable empty = nullptr;
+  (*node).next = empty;
+  destroy_list(child);
+  release((void *_Owned)node);
+}
+
+void drain_both_branches(struct Node n, int branch) {
+  if (branch) {
+    destroy_list(n.next);
+    n.next = nullptr;
+  } else {
+    destroy_list(n.next);
+    n.next = nullptr;
+  }
+  struct Node moved = n;
+  destroy_list(moved.next);
+}
+
+int run_field_moves(void) {
+  allocations = 0;
+  releases = 0;
+  reset_child(make_node(1, make_node(2, nullptr)));
+  reset_child_explicit(make_node(3, make_node(4, nullptr)));
+  struct Node a = {0, make_node(5, nullptr)};
+  struct Node b = {0, make_node(6, nullptr)};
+  drain_both_branches(a, 0);
+  drain_both_branches(b, 1);
+  return allocations != 6 || releases != 6;
+}
+
+_Owned struct Empty {};
+Empty move_empty_across_branch(int branch) {
+  Empty value = {};
+  if (branch) {
+    Empty temporary = value;
+    value = temporary;
+  }
+  return value;
+}

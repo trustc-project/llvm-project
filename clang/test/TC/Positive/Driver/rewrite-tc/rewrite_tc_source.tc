@@ -1,0 +1,14 @@
+// RUN: %clang -x tc -rewrite-tc %s -o %t.c
+// RUN: FileCheck --input-file=%t.c %s
+// RUN: %clang %t.c -o %t
+// RUN: %t
+
+#define TC_RESULT 0
+
+int main(void) {
+  return TC_RESULT;
+}
+
+// CHECK: #define TC_RESULT 0
+// CHECK: int main(void) {
+// CHECK: return TC_RESULT;

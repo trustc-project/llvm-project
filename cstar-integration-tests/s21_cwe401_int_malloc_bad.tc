@@ -1,0 +1,15 @@
+// verify_all: expect-vcs=1
+// Source: Juliet CWE401_Memory_Leak__int_malloc_01.c, the `_bad` sink.
+#include "alloc.th"
+
+_Unsafe int cwe401_int_malloc_bad(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 5i)`)))]]
+{
+    struct ms_int_box *data;
+    data = (void *)0;
+    data = __move_to_raw(ms_malloc_int());
+    data->v = 5;
+    int value = data->v;
+    return value;
+}

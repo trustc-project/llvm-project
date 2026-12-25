@@ -1,0 +1,12 @@
+/*
+ * Run:    clang -fverify=interval test-08-old.tc -o /dev/null
+ * Expect:
+ *   test-08-old.tc:6: error: postcondition never holds: ensures \result == \old(x) + 2;
+ */
+/*@ ensures \result == \old(x) + 2; */
+int bump(int x) 
+{ 
+    return ++x; 
+}
+
+int main(void) { return bump(3); }

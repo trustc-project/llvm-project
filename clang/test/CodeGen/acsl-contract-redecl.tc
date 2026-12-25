@@ -1,0 +1,40 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -debug-info-kind=line-tables-only -o - -x tc %s | FileCheck %s
+
+// The contract is written on a prototype and refers to the parameters of that
+// declaration. The definition has its own ParmVarDecls (here even with other
+// names), so the contract must be bound to them by position, both at the
+// callee entry and at the call site.
+
+/*@ requires x >= 5;
+    ensures \result == x; */
+int take(int x);
+
+// CHECK: define {{.*}} @main(
+// The call-site check binds x to the argument.
+// CHECK: call void @__ikos_requires_assert(
+// CHECK: call i32 @take(
+int main(void) { return take(7); }
+
+// The entry assumption and the exit check use the definition's parameter.
+// CHECK: define {{.*}} @take(
+// CHECK: acsl.assume.fail:
+// CHECK: unreachable
+// CHECK: call void @__ikos_ensures_assert(
+// CHECK: ret i32
+int take(int renamed) { return renamed; }
+
+// A contract written only on the definition is visible to calls that appear
+// after the definition, but not to earlier calls (Clang emits code function by
+// function).
+int late(int x);
+int caller_before(void) { return late(3); }
+/*@ requires x >= 5; */
+int late(int x) { return x; }
+int caller_after(void) { return late(3); }
+
+// CHECK: define {{.*}} @caller_before(
+// CHECK-NOT: __ikos_requires_assert
+// CHECK: define {{.*}} @late(
+// CHECK: define {{.*}} @caller_after(
+// CHECK: call void @__ikos_requires_assert(
+// CHECK: call i32 @late(

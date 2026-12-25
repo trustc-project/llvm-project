@@ -1,0 +1,10 @@
+// test .th header file
+// RUN: %clang %S/queue.th -o %t
+
+// test linkage
+// RUN: %clang_cc1 -emit-llvm -o - %s | FileCheck %s
+
+#include "queue.th"
+
+// CHECK: define dso_local void @struct_queue_isEmpty
+void struct queue::isEmpty(struct queue* this) {}

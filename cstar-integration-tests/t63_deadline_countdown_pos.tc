@@ -1,0 +1,181 @@
+// verify_all: expect-vcs=0
+#include "temporal/tick.th"
+#include "temporal/tla.th"
+
+[[tc::global(
+thm tl_ev_within_def = new_fun_definition(
+    `tl_ev_within (b:num) (P:(num->num)->bool) (tr:num->num) : bool =
+       (exists j:num. j <= b /\ P (tl_suffix tr j))`);
+)]];
+
+[[tc::function(
+static thm prove_tl_within_eventually(void) {
+  term body = `(w:num) <= b /\
+               (P:(num->num)->bool) (tl_suffix (tr:num->num) w)`;
+
+  gnode root = gnode_new_with_ccl(`
+    forall b:num. forall P:(num->num)->bool. forall tr:num->num.
+      tl_ev_within b P tr ==> tl_eventually P tr
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      tl_ev_within_def, tl_eventually_def)));
+  g = GEN_TAC(g, "b");
+  g = GEN_TAC(g, "P");
+  g = GEN_TAC(g, "tr");
+  g = DISCH_TAC(g, "H");
+  g = ASMP_EXISTS_TAC(g, "H", "w");
+  g = EXISTS_TAC(g, `w:num`);
+  ACCEPT_TAC(g, conjunct2_rule(assume_rule(body)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm TL_WITHIN_EVENTUALLY = prove_tl_within_eventually();
+)]];
+
+[[tc::function(
+static thm prove_tl_within_mono(void) {
+  term body = `(w:num) <= b /\
+               (P:(num->num)->bool) (tl_suffix (tr:num->num) w)`;
+  term hbc = `(b:num) <= c`;
+
+  gnode root = gnode_new_with_ccl(`
+    forall b:num. forall c:num. forall P:(num->num)->bool.
+    forall tr:num->num.
+      b <= c /\ tl_ev_within b P tr ==> tl_ev_within c P tr
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(tl_ev_within_def)));
+  g = GEN_TAC(g, "b");
+  g = GEN_TAC(g, "c");
+  g = GEN_TAC(g, "P");
+  g = GEN_TAC(g, "tr");
+  g = DISCH_TAC(g, "H");
+  g = ASMP_CONJ_TAC(g, "H", "HBC", "HE");
+  g = ASMP_EXISTS_TAC(g, "HE", "w");
+  g = EXISTS_TAC(g, `w:num`);
+
+  thm hw = assume_rule(body);
+  thm le = mp_rule(
+      specl_rule(TERM_LIST(`w:num`, `b:num`, `c:num`),
+                 get_theorem_by_name("LE_TRANS")),
+      conj_rule(conjunct1_rule(hw), assume_rule(hbc)));
+  ACCEPT_TAC(g, conj_rule(le, conjunct2_rule(hw)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm TL_WITHIN_MONO = prove_tl_within_mono();
+
+thm cd_tr_def = new_fun_definition(
+    `cd_tr (n:num) (i:num) : num = (if i <= n then n - i else 0)`);
+)]];
+
+[[tc::function(
+static thm prove_cd_within(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall n:num. tl_ev_within n (tl_lift_state (\s:num. s = 0)) (cd_tr n)
+  `);
+  gnode g = GEN_TAC(root, "n");
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      tl_ev_within_def, tl_lift_state_def, tl_suffix_def, cd_tr_def,
+      get_theorem_by_name("ADD_CLAUSES"))));
+  g = EXISTS_TAC(g, `n:num`);
+  RULE_TAC(g, arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm CD_WITHIN = prove_cd_within();
+)]];
+
+[[tc::function(
+static thm prove_cd_tight(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall n:num. forall i:num. i < n ==> ~(cd_tr n i = 0)
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(cd_tr_def)));
+  RULE_TAC(g, arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm CD_TIGHT = prove_cd_tight();
+)]];
+
+[[tc::function(
+static thm prove_cd_not_sooner(void) {
+  term body = `(w:num) <= n - 1 /\ cd_tr n w = 0`;
+  term hpos = `0 < (n:num)`;
+
+  gnode root = gnode_new_with_ccl(`
+    forall n:num.
+      0 < n ==>
+      ~(tl_ev_within (n - 1) (tl_lift_state (\s:num. s = 0)) (cd_tr n))
+  `);
+  gnode g = GEN_TAC(root, "n");
+  g = DISCH_TAC(g, "HN");
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      tl_ev_within_def, tl_lift_state_def, tl_suffix_def,
+      get_theorem_by_name("ADD_CLAUSES"))));
+  g = DISCH_TAC(g, "HE");
+  g = ASMP_EXISTS_TAC(g, "HE", "w");
+
+  thm hw = assume_rule(body);
+  thm lt = mp_rule(
+      mp_rule(arith_rule(`0 < (n:num) ==> (w:num) <= n - 1 ==> w < n`),
+              assume_rule(hpos)),
+      conjunct1_rule(hw));
+  thm tight = mp_rule(specl_rule(TERM_LIST(`n:num`, `w:num`), CD_TIGHT), lt);
+  ACCEPT_TAC(g, not_elim_rule(tight, conjunct2_rule(hw)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm CD_NOT_SOONER = prove_cd_not_sooner();
+
+thm cd_deadline_int_def = cst_new_fun_definition(
+    "cd_deadline_int",
+    `cd_deadline_int (m:int) =
+       tl_ev_within (num_of_int m) (tl_lift_state (\s:num. s = 0))
+                    (cd_tr (num_of_int m))`,
+    `:int->bool`);
+
+thm CD_DEADLINE5 = eq_mp_rule(
+    sym_rule(conv_rule(
+        rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))),
+        inst_rule(TERM_PAIR_LIST((term_pair){`5i`, `m:int`}),
+                  cd_deadline_int_def))),
+    spec_rule(`5:num`, CD_WITHIN));
+)]];
+
+_Safe void cd_drive(int *_Borrow ctr)
+  [[tc::requires(Hconj(TERM_LIST(`tk_fuel 5i`,
+          `data_at ctr Tint 5i`)))]]
+  [[tc::ensures(bool_calls_for_qcp(Hconj(TERM_LIST(`tk_fuel 0i`,
+         `data_at ctr__pre Tint 0i`,
+         `fact(cd_deadline_int 5i)`))))]]
+{
+  while (*ctr != 0)
+      [[tc::invariant(`exists v.
+        tk_fuel v **
+        data_at ctr__pre Tint v **
+        data_at ctr__addr Tptr ctr__pre **
+        fact(0i <= v) **
+        fact(v <= 5i)`)]]
+  {
+    tk_tick();
+    *ctr = *ctr - 1;
+  }
+
+  [[tc::proof(
+      substitute_st(mp_rule(
+          int_arith_rule(`v == 0i ==> v == 0i`),
+          assume_rule(`v == 0i`)));
+      add_fact_st(CD_DEADLINE5);
+  )]];
+}

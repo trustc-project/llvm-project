@@ -1,0 +1,58 @@
+// 验证 _UNSAFE_SEND / _UNSAFE_SYNC DeclAttr trusted assertion 机制
+//
+// 注意:这两个 attribute 必须放在 struct 体的 } 之后,clang 才能正确挂到 RecordDecl 上
+// (放在 struct 关键字之前会被忽略 [-Wignored-attributes])
+#include "sync/send_sync.th"
+
+// ───────── 1. 基线: 含裸指针的 struct 默认不 _Send/_Sync ─────────
+struct Plain {
+    int *raw;
+    int len;
+};
+_Static_assert(!__is_send(struct Plain), "Plain should NOT be _Send (raw pointer)");
+_Static_assert(!__is_sync(struct Plain), "Plain should NOT be _Sync (raw pointer)");
+
+// ───────── 2. 标注 _UNSAFE_SEND: 应该被认作 _Send,但 _Sync 不变 ─────────
+struct PlainSendOnly {
+    int *raw;
+    int len;
+} _UNSAFE_SEND;
+_Static_assert(__is_send(struct PlainSendOnly),  "PlainSendOnly should be _Send via attr");
+_Static_assert(!__is_sync(struct PlainSendOnly), "PlainSendOnly should NOT be _Sync (only Send attr)");
+
+// ───────── 3. 标注 _UNSAFE_SYNC: 应该被认作 _Sync,但 _Send 不变 ─────────
+struct PlainSyncOnly {
+    int *raw;
+    int len;
+} _UNSAFE_SYNC;
+_Static_assert(!__is_send(struct PlainSyncOnly), "PlainSyncOnly should NOT be _Send (only Sync attr)");
+_Static_assert(__is_sync(struct PlainSyncOnly),  "PlainSyncOnly should be _Sync via attr");
+
+// ───────── 4. 同时标注两个: 都应通过 ─────────
+struct PlainBoth {
+    int *raw;
+    int len;
+} _UNSAFE_SEND _UNSAFE_SYNC;
+_Static_assert(__is_send(struct PlainBoth), "PlainBoth should be _Send via attr");
+_Static_assert(__is_sync(struct PlainBoth), "PlainBoth should be _Sync via attr");
+
+// ───────── 5. 标注作用于含多个不安全字段的复杂 struct ─────────
+struct WorkerArg {
+    int *raw_a;
+    void *raw_b;
+    int *raw_c;
+    int counter;
+} _UNSAFE_SEND;
+_Static_assert(__is_send(struct WorkerArg),
+               "WorkerArg should be _Send via attr (despite multiple raw ptrs)");
+
+// ───────── 6. 现实场景: pthread_barrier_t* 字段(arc_concurrent.tc 旧 bug) ─────────
+typedef struct __opaque_barrier *fake_barrier_t;
+struct ThreadArg {
+    int counter;
+    fake_barrier_t barrier;   // 用户担保跨线程安全
+} _UNSAFE_SEND;
+_Static_assert(__is_send(struct ThreadArg),
+               "ThreadArg with raw barrier ptr should be _Send via _UNSAFE_SEND");
+
+int main(void) { return 0; }

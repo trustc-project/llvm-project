@@ -1,0 +1,29 @@
+// RUN: %check_clang_tidy %s trustc-nonnullcompare %t
+
+// '_Nonnull' 指针与 null 比较，结果恒定：规则提示这类死逻辑。
+
+void compare(int *_Nonnull p) {
+  if (p == nullptr) {
+    // CHECK-MESSAGES: :[[@LINE-1]]:{{[0-9]+}}: warning: pointer declared '_Nonnull' is compared against null; the comparison is always false [trustc-nonnullcompare]
+  }
+  if (p != nullptr) {
+    // CHECK-MESSAGES: :[[@LINE-1]]:{{[0-9]+}}: warning: pointer declared '_Nonnull' is compared against null; the comparison is always true [trustc-nonnullcompare]
+  }
+  if (p == 0) {
+    // CHECK-MESSAGES: :[[@LINE-1]]:{{[0-9]+}}: warning: pointer declared '_Nonnull' is compared against null; the comparison is always false [trustc-nonnullcompare]
+  }
+}
+
+// ===== 正常：可空指针与 null 比较 =====
+
+void compare_nullable(int *_Nullable p) {
+  if (p == nullptr) {
+  }
+}
+
+// ===== 正常：_Nonnull 指针与另一个指针比较 =====
+
+void compare_two(int *_Nonnull a, int *_Nonnull b) {
+  if (a == b) {
+  }
+}

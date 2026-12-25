@@ -1,0 +1,39 @@
+# RUN: clangd -lit-test < %s | FileCheck -strict-whitespace %s
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"clangd","capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}},"trace":"off"}}
+---
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"test:///sync/send_sync.th","languageId":"tc","version":1,"text":"#ifndef TRUSTC_SEND_SYNC_H\n#define TRUSTC_SEND_SYNC_H\n#define _UNSAFE_SEND __attribute__((tc_unsafe_send))\n#define _UNSAFE_SYNC __attribute__((tc_unsafe_sync))\n#endif\n"}}}
+---
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"test:///main.tc","languageId":"tc","version":1,"text":"#include \"sync/send_sync.th\"\n_Owned struct Box<T> {\n_Public:\n  T value;\n  _Safe Box<T> Box<T>::new(T v) _Requires(__is_)\n};\n_Static_assert(__is_, \"trait\");\nstruct Plain { int *raw; } _UNSAFE_;\n"}}}
+---
+# Scenario 1: complete __is_send/__is_sync in a _Requires clause.
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":4,"character":47}}}
+# CHECK:      "id": 1,
+# CHECK-DAG:  "insertText": "__is_send(${1:type})$0",
+# CHECK-DAG:  "insertTextFormat": 2,
+# CHECK-DAG:  "label": " __is_send(type)",
+# CHECK-DAG:  "insertText": "__is_sync(${1:type})$0",
+# CHECK-DAG:  "insertTextFormat": 2,
+# CHECK-DAG:  "label": " __is_sync(type)",
+---
+# Scenario 2: complete __is_send/__is_sync in a static assertion expression.
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":6,"character":20}}}
+# CHECK:      "id": 2,
+# CHECK-DAG:  "insertText": "__is_send(${1:type})$0",
+# CHECK-DAG:  "insertTextFormat": 2,
+# CHECK-DAG:  "label": " __is_send(type)",
+# CHECK-DAG:  "insertText": "__is_sync(${1:type})$0",
+# CHECK-DAG:  "insertTextFormat": 2,
+# CHECK-DAG:  "label": " __is_sync(type)",
+---
+# Scenario 3: _UNSAFE_SEND/_UNSAFE_SYNC remain macro completions from send_sync.th.
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":7,"character":35}}}
+# CHECK:      "id": 3,
+# CHECK-DAG:  "insertText": "_UNSAFE_SEND",
+# CHECK-DAG:  "label": " _UNSAFE_SEND",
+# CHECK-DAG:  "insertText": "_UNSAFE_SYNC",
+# CHECK-DAG:  "label": " _UNSAFE_SYNC",
+---
+{"jsonrpc":"2.0","id":4,"method":"shutdown"}
+---
+{"jsonrpc":"2.0","method":"exit"}

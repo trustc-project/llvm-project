@@ -1,0 +1,197 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+#include "operational/operational.th"
+#include "queue.th"
+
+[[tc::global(
+int _e_append_qval_root = cst_add_const_to_header(
+    `APPEND:(qval)list->(qval)list->(qval)list`);
+int _e_qa_root = cst_add_const_to_header(`qa:qval->int`);
+int _e_qb_root = cst_add_const_to_header(`qb:qval->int`);
+)]];
+
+_Unsafe void alloc_node(struct qnode **out)
+    [[tc::requires(`undef_data_at out Tptr`)]]
+    [[tc::ensures(`exists nq. data_at out Tptr nq ** fact(~(nq==0i)) **
+                   undef_data_at (field_addr nq Tqnode Fa) Tint **
+                   undef_data_at (field_addr nq Tqnode Fb) Tint **
+                   undef_data_at (field_addr nq Tqnode Fnext) Tptr`)]];
+
+_Unsafe void free_node(struct qnode *p)
+    [[tc::requires(`undef_data_at (field_addr p Tqnode Fa) Tint **
+                    undef_data_at (field_addr p Tqnode Fb) Tint **
+                    undef_data_at (field_addr p Tqnode Fnext) Tptr`)]]
+    [[tc::ensures(`emp`)]];
+
+_Unsafe void queue_new(struct queue *q)
+    [[tc::requires(`undef_data_at (field_addr q Tqueue Fhead) Tptr **
+                    undef_data_at (field_addr q Tqueue Ftail) Tptr`)]]
+    [[tc::ensures(`fifo_rep q ([]:(qval)list)`)]]
+{
+  q->head = 0;
+  q->tail = 0;
+  [[tc::proof(
+    apply_operation_st(fifo_rep_empty_intro, TERM_LIST(`q__pre:addr`));
+  )]];
+}
+
+_Unsafe void queue_free(struct queue *q)
+    [[tc::requires(`fifo_rep q ([]:(qval)list)`)]]
+    [[tc::ensures(`undef_data_at (field_addr q Tqueue Fhead) Tptr **
+                   undef_data_at (field_addr q Tqueue Ftail) Tptr`)]]
+{
+  [[tc::proof(
+    apply_operation_st(fifo_rep_empty_elim, TERM_LIST(`q__pre:addr`));
+  )]];
+}
+
+_Unsafe void enqueue(struct queue *q, int a, int b)
+    [[tc::params(`contents:(qval)list`)]]
+    [[tc::requires(`fifo_rep q contents`)]]
+    [[tc::ensures(`fifo_rep q (APPEND contents [QV a b])`)]]
+{
+  struct qnode *n;
+  alloc_node(&n);
+  n->a = a;
+  n->b = b;
+  n->next = 0;
+  [[tc::proof(
+    apply_operation_st(queue_edge_intro, TERM_LIST(`nq:addr`));
+    apply_operation_st(fifo_rep_unfold, TERM_LIST(`q__pre:addr`));
+  )]];
+  if (q->head == 0) {
+    q->head = n;
+    q->tail = n;
+    [[tc::proof(
+      apply_operation_st(queue_seg_nil_intro, TERM_LIST(`nq:addr`));
+      apply_operation_st(fifo_rep_close, TERM_LIST(`q__pre:addr`));
+      thm hcnil = assume_rule(`(contents:(qval)list)==([]:(qval)list)`);
+      thm eqc = sym_rule(apply_conversion(rewrite_conv(THM_LIST(hcnil)),
+          `APPEND (contents:(qval)list) [QV a__pre b__pre]`));
+      add_fact_st(eqc);
+      apply_operation_st(fifo_rep_congr,
+          TERM_LIST(`q__pre:addr`, `APPEND (contents:(qval)list) [QV a__pre b__pre]`));
+    )]];
+  } else {
+    struct qnode *oldtail = q->tail;
+    [[tc::proof(
+      apply_operation_as_st(queue_edge_open, TERM_LIST(`t_:addr`),
+          TERM_LIST(`av_:int`, `bv_:int`));
+    )]];
+    oldtail->next = n;
+    q->tail = n;
+    [[tc::proof(
+      apply_operation_st(queue_seg_nil_intro, TERM_LIST(`nq:addr`));
+      apply_operation_st(queue_seg_fold, TERM_LIST(`t_:addr`));
+      apply_operation_st(queue_seg_trans,
+          TERM_LIST(`h_:addr`, `t_:addr`, `nq:addr`));
+      apply_operation_st(fifo_rep_close, TERM_LIST(`q__pre:addr`));
+      thm hev = assume_rule(`(ev_:qval)==QV av_ bv_`);
+      thm hcont = assume_rule(`front_++[ev_]==(contents:(qval)list)`);
+      thm hfront = rewrite_rule(THM_LIST(hev), hcont);
+      thm eqc = apply_conversion(rewrite_conv(THM_LIST(hfront)),
+          `APPEND (front_++[QV av_ bv_]) [QV a__pre b__pre]`);
+      add_fact_st(eqc);
+      apply_operation_st(fifo_rep_congr,
+          TERM_LIST(`q__pre:addr`, `APPEND (contents:(qval)list) [QV a__pre b__pre]`));
+    )]];
+  }
+}
+
+_Unsafe void dequeue(struct queue *q, int *a, int *b)
+    [[tc::params(`ev_:qval`, `rest_:(qval)list`)]]
+    [[tc::requires(`fifo_rep q (ev_::rest_) ** undef_data_at a Tint ** undef_data_at b Tint`)]]
+    [[tc::ensures(`fifo_rep q rest_ ** data_at a Tint (qa ev_) ** data_at b Tint (qb ev_)`)]]
+{
+  [[tc::proof(
+    thm heq_f = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("NOT_CONS_NIL"))),
+        `(ev_:qval)::rest_==([]:(qval)list)`);
+    thm hne = eqf_elim_rule(heq_f);
+    add_fact_st(hne);
+    apply_operation_as_st(fifo_rep_open, TERM_LIST(`q__pre:addr`),
+        TERM_LIST(`h_:addr`, `t_:addr`, `front_:(qval)list`, `ev2_:qval`));
+  )]];
+  if (q->head == q->tail) {
+    [[tc::proof(
+      apply_operation_st(queue_seg_edge_self_nil, TERM_LIST(`h_:addr`, `t_:addr`));
+      thm hfront = assume_rule(`(front_:(qval)list) == ([]:(qval)list)`);
+      thm hcont = assume_rule(`front_++[ev2_]==(ev_:qval)::rest_`);
+      thm hcont2 = rewrite_rule(THM_LIST(hfront, get_theorem_by_name("APPEND"),
+          get_theorem_by_name("CONS_11")), hcont);
+      add_conjuncts_st(hcont2);
+      apply_operation_as_st(queue_edge_open, TERM_LIST(`t_:addr`),
+          TERM_LIST(`av_:int`, `bv_:int`));
+    )]];
+    struct qnode *old = q->tail;
+    *a = q->tail->a;
+    *b = q->tail->b;
+    q->head = 0;
+    q->tail = 0;
+    [[tc::proof(
+      thm forget_a = spec_rule(`av_:int`, spec_rule(`Tint`,
+          spec_rule(`(field_addr t_ Tqnode Fa):addr`,
+              get_theorem_by_name("data_at_to_undef_data_at"))));
+      apply_hconv_st(forget_a);
+      thm forget_b = spec_rule(`bv_:int`, spec_rule(`Tint`,
+          spec_rule(`(field_addr t_ Tqnode Fb):addr`,
+              get_theorem_by_name("data_at_to_undef_data_at"))));
+      apply_hconv_st(forget_b);
+      thm forget_n = spec_rule(`0i:addr`, spec_rule(`Tptr`,
+          spec_rule(`(field_addr t_ Tqnode Fnext):addr`,
+              get_theorem_by_name("data_at_to_undef_data_at"))));
+      apply_hconv_st(forget_n);
+      thm hseg = assume_rule(`(front_:(qval)list)==([]:(qval)list)`);
+      thm seg_eq = apply_conversion(rewrite_conv(THM_LIST(hseg, queue_seg_def)),
+          `queue_seg (h_:addr) (t_:addr) front_`);
+      apply_hconv_st(eq2ent(seg_eq));
+      apply_operation_st(fifo_rep_empty_intro, TERM_LIST(`q__pre:addr`));
+      apply_operation_st(fifo_rep_congr, TERM_LIST(`q__pre:addr`, `rest_:(qval)list`));
+      thm h1 = assume_rule(`(ev2_:qval)==QV av_ bv_`);
+      thm h2 = assume_rule(`(ev2_:qval)==(ev_:qval)`);
+      thm heq1 = rewrite_rule(THM_LIST(h2), sym_rule(h1));
+      thm qa_eq1 = apply_conversion(rewrite_conv(THM_LIST(sym_rule(heq1), qa_def)), `qa (ev_:qval)`);
+      thm qb_eq1 = apply_conversion(rewrite_conv(THM_LIST(sym_rule(heq1), qb_def)), `qb (ev_:qval)`);
+      substitute_st(sym_rule(qa_eq1));
+      substitute_st(sym_rule(qb_eq1));
+    )]];
+    free_node(old);
+  } else {
+    [[tc::proof(
+      apply_operation_as_st(queue_seg_unfold, TERM_LIST(`h_:addr`, `t_:addr`),
+          TERM_LIST(`av_:int`, `bv_:int`, `es_:(qval)list`, `n_:addr`));
+    )]];
+    struct qnode *old = q->head;
+    struct qnode *n = q->head->next;
+    *a = q->head->a;
+    *b = q->head->b;
+    q->head = n;
+    [[tc::proof(
+      thm forget_a2 = spec_rule(`av_:int`, spec_rule(`Tint`,
+          spec_rule(`(field_addr h_ Tqnode Fa):addr`,
+              get_theorem_by_name("data_at_to_undef_data_at"))));
+      apply_hconv_st(forget_a2);
+      thm forget_b2 = spec_rule(`bv_:int`, spec_rule(`Tint`,
+          spec_rule(`(field_addr h_ Tqnode Fb):addr`,
+              get_theorem_by_name("data_at_to_undef_data_at"))));
+      apply_hconv_st(forget_b2);
+      thm forget_n2 = spec_rule(`n_:addr`, spec_rule(`Tptr`,
+          spec_rule(`(field_addr h_ Tqnode Fnext):addr`,
+              get_theorem_by_name("data_at_to_undef_data_at"))));
+      apply_hconv_st(forget_n2);
+      apply_operation_st(fifo_rep_close, TERM_LIST(`q__pre:addr`));
+      thm hfront2 = assume_rule(`(front_:(qval)list) == QV av_ bv_::es_`);
+      thm hcont3 = assume_rule(`front_++[ev2_]==(ev_:qval)::rest_`);
+      thm hcont4 = rewrite_rule(THM_LIST(hfront2, get_theorem_by_name("APPEND"),
+          get_theorem_by_name("CONS_11")), hcont3);
+      add_conjuncts_st(hcont4);
+      apply_operation_st(fifo_rep_congr, TERM_LIST(`q__pre:addr`, `rest_:(qval)list`));
+      thm heq = assume_rule(`QV av_ bv_==(ev_:qval)`);
+      thm heq_sym = sym_rule(heq);
+      thm qa_eq = apply_conversion(rewrite_conv(THM_LIST(heq_sym, qa_def)), `qa (ev_:qval)`);
+      thm qb_eq = apply_conversion(rewrite_conv(THM_LIST(heq_sym, qb_def)), `qb (ev_:qval)`);
+      substitute_st(sym_rule(qa_eq));
+      substitute_st(sym_rule(qb_eq));
+    )]];
+    free_node(old);
+  }
+}

@@ -1,0 +1,15 @@
+// 短路上下文（&&/|| 右侧、?: 分支）中的 safe_printf：
+// 注入的检查若无条件执行会破坏短路保护——p 为 NULL 时恰会误报空指针并终止。
+// 修复后：短路路径上的调用不做插桩，保留原求值条件。
+#include "trustc_safety.th"
+
+int main(void) {
+    _Unsafe {
+        const char *p = 0;
+        p && safe_printf((const char *_Borrow)p);   /* 短路：原调用不执行 */
+        const char *_Borrow q = "ok\n";
+        (q != 0) ? safe_printf(q) : 0;              /* ?: 分支：求值条件保留 */
+        safe_printf("still alive\n");
+    }
+    return 0;
+}

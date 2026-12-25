@@ -1,0 +1,457 @@
+// verify_all: expect-vcs=0
+#include "userlib_v2/common.th"
+#include "operational/proof_patterns.th"
+
+[[tc::global(
+thm spec_pow_def = new_rec_definition(get_theorem_by_name("num_RECURSION"),
+    `(spec_pow (b:int) 0 = 1i) &&
+     (spec_pow (b:int) (SUC (n:num)) = b * spec_pow b n)`);
+
+int _e_spec_pow = cst_add_const_to_header(`spec_pow`);
+)]];
+
+[[tc::function(
+thm mk_spec_pow_base(void) { return conjunct1_rule(spec_pow_def); }
+)]];
+
+[[tc::function(
+thm mk_spec_pow_step(void) { return conjunct2_rule(spec_pow_def); }
+)]];
+
+[[tc::function(
+thm mk_u64_wrap_small(void) {
+  thm id = ispecl_rule(TERM_LIST(`(e:int)`, `64i`), get_theorem_by_name("unsigned_last_nbits_id"));
+  thm e2 = spec_rule(`64i:int`, get_theorem_by_name("INT_EXP_2_DEF"));
+  thm noi = spec_rule(`64:num`, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm e2a = rewrite_rule(THM_LIST(noi), e2);
+  thm e2n = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `2 EXP 64`);
+  thm e2red = rewrite_rule(THM_LIST(e2n), e2a);
+  thm h = int_arith_rule(`0i <= (e:int) && (e:int) <= 18446744073709551615i ==> 0i <= e && e < 18446744073709551616i`);
+  thm h2 = rewrite_rule(THM_LIST(sym_rule(e2red)), h);
+  thm a1 = assume_rule(`0i <= (e:int)`);
+  thm a2 = assume_rule(`(e:int) <= 18446744073709551615i`);
+  thm lt = match_mp_rule(h2, conj_rule(a1, a2));
+  thm wrap = match_mp_rule(id, lt);
+  thm th = disch_rule(`(e:int) <= 18446744073709551615i`, disch_rule(`0i <= (e:int)`, wrap));
+  return gen_rule(`(e:int)`, th);
+}
+)]];
+
+[[tc::function(
+thm mk_num_double_suc(void) {
+  return arith_rule(`!k:num. 2 * SUC k == SUC (SUC (2 * k))`);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_square(void) {
+  gnode root = gnode_new_with_ccl(`!b k. spec_pow (b * b) k == spec_pow b (2 * k)`);
+  gnode_list cases = INDUCT_TAC(root, `k:num`);
+  CONV_TAC(cases[0], rewrite_conv(THM_LIST(conjunct1_rule(spec_pow_def), get_theorem_by_name("MULT_CLAUSES"))));
+  gnode s1 = CONV_WITH_ASMP_TAC(cases[1], rewrite_conv, THM_LIST(conjunct2_rule(spec_pow_def), mk_num_double_suc(), get_theorem_by_name("MULT_CLAUSES")));
+  gnode g1 = GEN_TAC(s1, NULL);
+  ACCEPT_TAC(g1, int_ring_rule(goal_ccl(g1->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_odd(void) {
+  thm add1 = spec_rule(`2 * k`, get_theorem_by_name("ADD1"));
+  thm nz = sym_rule(add1);
+  thm ap = ap_term_rule(`spec_pow (b:int)`, nz);
+  thm st = inst_rule(TERM_PAIR_LIST((term_pair){`2 * k`, `n:num`}), conjunct2_rule(spec_pow_def));
+  thm c1 = trans_rule(ap, st);
+  thm ps = sym_rule(specl_rule(TERM_LIST(`b:int`, `k:num`), mk_pow_square()));
+  thm c2 = mk_binop_rule(`(*):int->int->int`, refl_rule(`b:int`), ps);
+  thm res = trans_rule(c1, c2);
+  return gen_rule(`k:num`, gen_rule(`b:int`, res));
+}
+)]];
+
+[[tc::function(
+thm mk_pow_nonneg(void) {
+  gnode root = gnode_new_with_ccl(`!b n. 0i <= (b:int) ==> 0i <= spec_pow b n`);
+  gnode_list cases = INDUCT_TAC(root, `n:num`);
+  gnode b0 = AUTO_INTROS_TAC(cases[0]);
+  gnode b0c = CONV_TAC(b0, rewrite_conv(THM_LIST(conjunct1_rule(spec_pow_def))));
+  ACCEPT_TAC(b0c, int_arith_rule(`0i <= 1i`));
+  gnode s0 = AUTO_INTROS_TAC(cases[1]);
+  labeled_term_list asmps = goal_lasmps(s0->g);
+  thm ih = assume_rule(asmps[0].tm);
+  thm b0t = assume_rule(asmps[1].tm);
+  gnode s0c = CONV_TAC(s0, rewrite_conv(THM_LIST(conjunct2_rule(spec_pow_def))));
+  thm ihp = match_mp_rule(spec_rule(`b:int`, ih), b0t);
+  thm mul = match_mp_rule(ispecl_rule(TERM_LIST(`b:int`, `spec_pow b n`), get_theorem_by_name("INT_LE_MUL")), conj_rule(b0t, ihp));
+  ACCEPT_TAC(s0c, mul);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_ge_one(void) {
+  gnode root = gnode_new_with_ccl(`!b n. 1i <= (b:int) ==> 1 <= n ==> 1i <= spec_pow b n`);
+  gnode_list cases = INDUCT_TAC(root, `n:num`);
+  gnode b0 = AUTO_INTROS_TAC(cases[0]);
+  gnode b0c = CONV_TAC(b0, pure_rewrite_conv(THM_LIST(conjunct1_rule(spec_pow_def))));
+  ACCEPT_TAC(b0c, int_arith_rule(`1i <= 1i`));
+  gnode s0 = AUTO_INTROS_TAC(cases[1]);
+  gnode_list ns = CASES_TAC(s0, `n:num`, "N");
+  gnode n0 = CONV_TAC(ns[0], pure_rewrite_conv(THM_LIST(assume_rule(`n == 0`), conjunct2_rule(spec_pow_def), conjunct1_rule(spec_pow_def))));
+  ACCEPT_TAC(n0, match_mp_rule(int_arith_rule(`1i <= (b:int) ==> 1i <= b * 1i`), assume_rule(`1i <= (b:int)`)));
+  gnode n1 = ns[1];
+  labeled_term_list asmps = goal_lasmps(n1->g);
+  thm ih = assume_rule(asmps[0].tm);
+  thm hb = assume_rule(asmps[1].tm);
+  int nidx = labeled_term_list_index(asmps, "N");
+  thm hn_eq = assume_rule(asmps[nidx].tm);
+  thm hn = match_mp_rule(arith_rule(`(n:num) == SUC n' ==> 1 <= n`), hn_eq);
+  thm ihp = match_mp_rule(match_mp_rule(spec_rule(`b:int`, ih), hb), hn);
+  thm one0 = int_arith_rule(`0i <= 1i`);
+  thm mul2 = match_mp_rule(ispecl_rule(TERM_LIST(`1i`, `b:int`, `1i`, `spec_pow b n`), get_theorem_by_name("INT_LE_MUL2")), conj_rule(one0, conj_rule(hb, conj_rule(one0, ihp))));
+  thm fin = rewrite_rule(THM_LIST(int_arith_rule(`1i * 1i == 1i`)), mul2);
+  gnode n1c = CONV_TAC(n1, pure_rewrite_conv(THM_LIST(conjunct2_rule(spec_pow_def))));
+  ACCEPT_TAC(n1c, fin);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_ge_base(void) {
+  gnode root = gnode_new_with_ccl(`!b n. 0i <= (b:int) ==> 1 <= n ==> b <= spec_pow b n`);
+  gnode_list cases = INDUCT_TAC(root, `n:num`);
+  gnode b0 = AUTO_INTROS_TAC(cases[0]);
+  labeled_term_list basmps = goal_lasmps(b0->g);
+  thm hle0 = assume_rule(basmps[1].tm);
+  CONTR_TAC(b0, match_mp_rule(arith_rule(`(1:num) <= 0 ==> F`), hle0));
+  gnode s0 = AUTO_INTROS_TAC(cases[1]);
+  labeled_term_list asmps = goal_lasmps(s0->g);
+  thm ih = assume_rule(asmps[0].tm);
+  thm hb = assume_rule(asmps[1].tm);
+  gnode_list ns = CASES_TAC(s0, `n:num`, "N");
+  gnode n0 = CONV_TAC(ns[0], pure_rewrite_conv(THM_LIST(assume_rule(`n == 0`), conjunct2_rule(spec_pow_def), conjunct1_rule(spec_pow_def))));
+  ACCEPT_TAC(n0, match_mp_rule(int_arith_rule(`0i <= (b:int) ==> b <= b * 1i`), hb));
+  gnode n1 = ns[1];
+  gnode_list bs = DISJ_CASES_TAC(n1, int_arith_rule(`(b:int) == 0i \/ ~(b == 0i)`), "B");
+  gnode bz = CONV_TAC(bs[0], pure_rewrite_conv(THM_LIST(assume_rule(`b == 0i`), conjunct2_rule(spec_pow_def))));
+  ACCEPT_TAC(bz, int_arith_rule(`0i <= 0i * spec_pow 0i n`));
+  gnode bn = bs[1];
+  labeled_term_list nasmps = goal_lasmps(bn->g);
+  int bidx = labeled_term_list_index(nasmps, "B");
+  int nidx2 = labeled_term_list_index(nasmps, "N");
+  thm hbnz = assume_rule(nasmps[bidx].tm);
+  thm hb1 = match_mp_rule(match_mp_rule(int_arith_rule(`0i <= (b:int) ==> ~(b == 0i) ==> 1i <= b`), hb), hbnz);
+  thm hn_eq = assume_rule(nasmps[nidx2].tm);
+  thm hn = match_mp_rule(arith_rule(`(n:num) == SUC n' ==> 1 <= n`), hn_eq);
+  thm ihp = match_mp_rule(match_mp_rule(spec_rule(`b:int`, ih), hb), hn);
+  thm one1 = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`b:int`, `n:num`), mk_pow_ge_one()), hb1), hn);
+  thm lmul = match_mp_rule(ispecl_rule(TERM_LIST(`b:int`, `1i`, `spec_pow b n`), get_theorem_by_name("INT_LE_LMUL")), conj_rule(hb, one1));
+  thm fin = rewrite_rule(THM_LIST(int_arith_rule(`(b:int) * 1i == b`)), lmul);
+  gnode nn1c = CONV_TAC(bn, pure_rewrite_conv(THM_LIST(conjunct2_rule(spec_pow_def))));
+  ACCEPT_TAC(nn1c, fin);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_ge_square(void) {
+  gnode root = gnode_new_with_ccl(`!b n. 0i <= (b:int) ==> 2 <= n ==> b * b <= spec_pow b n`);
+  gnode_list cases = INDUCT_TAC(root, `n:num`);
+  gnode b0 = AUTO_INTROS_TAC(cases[0]);
+  labeled_term_list basmps = goal_lasmps(b0->g);
+  thm hle0 = assume_rule(basmps[1].tm);
+  CONTR_TAC(b0, match_mp_rule(arith_rule(`(2:num) <= 0 ==> F`), hle0));
+  gnode s0 = AUTO_INTROS_TAC(cases[1]);
+  labeled_term_list asmps = goal_lasmps(s0->g);
+  thm hb = assume_rule(asmps[1].tm);
+  thm hle = assume_rule(asmps[2].tm);
+  thm hn = match_mp_rule(arith_rule(`2 <= SUC n ==> 1 <= n`), hle);
+  thm gb = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`b:int`, `n:num`), mk_pow_ge_base()), hb), hn);
+  thm lmul = match_mp_rule(ispecl_rule(TERM_LIST(`b:int`, `b:int`, `spec_pow b n`), get_theorem_by_name("INT_LE_LMUL")), conj_rule(hb, gb));
+  gnode s0c = CONV_TAC(s0, pure_rewrite_conv(THM_LIST(conjunct2_rule(spec_pow_def))));
+  ACCEPT_TAC(s0c, lmul);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_fit_res(void) {
+  gnode root = gnode_new_with_ccl(`!rv bv ev S0. 0i <= (rv:int) ==> 0i <= (bv:int) ==> ev > 0i ==> ev % 2i == 1i ==> rv * spec_pow bv (num_of_int ev) == S0 ==> S0 <= 18446744073709551615i ==> rv * bv <= 18446744073709551615i`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  labeled_term_list asmps = goal_lasmps(leaf->g);
+  thm hrv = assume_rule(asmps[0].tm);
+  thm hbv = assume_rule(asmps[1].tm);
+  thm hgt = assume_rule(asmps[2].tm);
+  thm hodd = assume_rule(asmps[3].tm);
+  thm hcons = assume_rule(asmps[4].tm);
+  thm hU = assume_rule(asmps[5].tm);
+  thm h1e = match_mp_rule(int_arith_rule(`(ev:int) > 0i ==> 1i <= ev`), hgt);
+  thm h0e = match_mp_rule(int_arith_rule(`(ev:int) > 0i ==> 0i <= ev`), hgt);
+  thm hn1 = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`1:num`, `ev:int`), mk_num_of_int_ge()), h0e), h1e);
+  thm hgb = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`bv:int`, `num_of_int ev`), mk_pow_ge_base()), hbv), hn1);
+  thm hlm = match_mp_rule(ispecl_rule(TERM_LIST(`rv:int`, `bv:int`, `spec_pow bv (num_of_int ev)`), get_theorem_by_name("INT_LE_LMUL")), conj_rule(hrv, hgb));
+  thm hfin = rewrite_rule(THM_LIST(hcons), hlm);
+  thm goal1 = match_mp_rule(match_mp_rule(int_arith_rule(`(rv * bv <= S0) ==> (S0 <= 18446744073709551615i) ==> (rv * bv <= 18446744073709551615i)`), hfin), hU);
+  ACCEPT_TAC(leaf, goal1);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_fit_square(void) {
+  gnode root = gnode_new_with_ccl(`!rv bv ev S0. 0i <= (rv:int) ==> 0i <= (bv:int) ==> 2 <= num_of_int ev ==> rv * spec_pow bv (num_of_int ev) == S0 ==> S0 <= 18446744073709551615i ==> (rv == 0i ==> bv == 0i) ==> bv * bv <= 18446744073709551615i`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  labeled_term_list asmps = goal_lasmps(leaf->g);
+  thm hrv = assume_rule(asmps[0].tm);
+  thm hbv = assume_rule(asmps[1].tm);
+  thm hn2 = assume_rule(asmps[2].tm);
+  thm hcons = assume_rule(asmps[3].tm);
+  thm hU = assume_rule(asmps[4].tm);
+  thm himpl = assume_rule(asmps[5].tm);
+  gnode_list rvs = DISJ_CASES_TAC(leaf, int_arith_rule(`(rv:int) == 0i \/ ~(rv == 0i)`), "R");
+  gnode rz = rvs[0];
+  labeled_term_list zasmps = goal_lasmps(rz->g);
+  int ridx = labeled_term_list_index(zasmps, "R");
+  thm hrz = assume_rule(zasmps[ridx].tm);
+  thm hbvz = match_mp_rule(himpl, hrz);
+  thm bvsq0 = trans_rule(mk_binop_rule(`(*):int->int->int`, hbvz, hbvz), int_ring_rule(`0i * 0i == 0i`));
+  ACCEPT_TAC(rz, match_mp_rule(int_arith_rule(`bv * bv == 0i ==> bv * bv <= 18446744073709551615i`), bvsq0));
+  gnode rn = rvs[1];
+  labeled_term_list nasmps = goal_lasmps(rn->g);
+  int ridx2 = labeled_term_list_index(nasmps, "R");
+  thm hrnz = assume_rule(nasmps[ridx2].tm);
+  thm hr1 = match_mp_rule(match_mp_rule(int_arith_rule(`0i <= (rv:int) ==> ~(rv == 0i) ==> 1i <= rv`), hrv), hrnz);
+  thm hp0 = match_mp_rule(specl_rule(TERM_LIST(`bv:int`, `num_of_int ev`), mk_pow_nonneg()), hbv);
+  thm pcons = trans_rule(int_ring_rule(`(spec_pow bv (num_of_int ev)) * rv == rv * spec_pow bv (num_of_int ev)`), hcons);
+  thm hpS = match_mp_rule(match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`spec_pow bv (num_of_int ev)`, `rv:int`, `S0:int`), mk_div_le()), hp0), hr1), pcons);
+  thm hsq = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`bv:int`, `num_of_int ev`), mk_pow_ge_square()), hbv), hn2);
+  ACCEPT_TAC(rn, match_mp_rule(match_mp_rule(match_mp_rule(int_arith_rule(`(bv * bv <= spec_pow bv (num_of_int ev)) ==> (spec_pow bv (num_of_int ev) <= S0) ==> (S0 <= 18446744073709551615i) ==> (bv * bv <= 18446744073709551615i)`), hsq), hpS), hU));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_preserve_even(void) {
+  gnode root = gnode_new_with_ccl(`!rv bv ev S0. 0i <= (rv:int) ==> 0i <= (bv:int) ==> 0i <= ev ==> ev > 0i ==> ~(ev % 2i == 1i) ==> rv * spec_pow bv (num_of_int ev) == S0 ==> S0 <= 18446744073709551615i ==> (rv == 0i ==> bv == 0i) ==> rv * spec_pow (unsigned_last_nbits (bv * bv) 64i) (num_of_int (ev / 2i)) == S0`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  labeled_term_list asmps = goal_lasmps(leaf->g);
+  thm hrv = assume_rule(asmps[0].tm);
+  thm hbv = assume_rule(asmps[1].tm);
+  thm h0e = assume_rule(asmps[2].tm);
+  thm hgt = assume_rule(asmps[3].tm);
+  thm heven = assume_rule(asmps[4].tm);
+  thm hcons = assume_rule(asmps[5].tm);
+  thm hU = assume_rule(asmps[6].tm);
+  thm himpl = assume_rule(asmps[7].tm);
+  thm hgtl = match_mp_rule(int_arith_rule(`(ev:int) > 0i ==> 0i < ev`), hgt);
+  thm np = match_mp_rule(specl_rule(TERM_LIST(`ev:int`), mk_num_of_int_pos()), hgtl);
+  thm nn1 = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`ev:int`), mk_num_even_ne_one()), h0e), heven);
+  thm h2n = match_mp_rule(match_mp_rule(arith_rule(`~(n == 0) ==> ~(n == 1) ==> 2 <= n`), np), nn1);
+  thm fits = match_mp_rule(match_mp_rule(match_mp_rule(match_mp_rule(match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`rv:int`, `bv:int`, `ev:int`, `S0:int`), mk_pow_fit_square()), hrv), hbv), h2n), hcons), hU), himpl);
+  thm nn = match_mp_rule(ispecl_rule(TERM_LIST(`bv:int`, `bv:int`), get_theorem_by_name("INT_LE_MUL")), conj_rule(hbv, hbv));
+  thm c2 = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`bv * bv`), mk_u64_wrap_small()), fits), nn);
+  thm ned = match_mp_rule(match_mp_rule(spec_rule(`ev:int`, mk_num_even_decomp()), h0e), heven);
+  thm ps = sym_rule(specl_rule(TERM_LIST(`bv:int`, `num_of_int (ev / 2i)`), mk_pow_square()));
+  thm p1 = ap_term_rule(`spec_pow bv`, sym_rule(ned));
+  thm p2 = trans_rule(sym_rule(p1), ps);
+  thm m1 = mk_binop_rule(`(*):int->int->int`, refl_rule(`rv:int`), p2);
+  thm m2 = trans_rule(sym_rule(m1), hcons);
+  thm spcg = mk_comb_rule(mk_comb_rule(refl_rule(`spec_pow`), c2), refl_rule(`num_of_int (ev / 2i)`));
+  thm cg = mk_binop_rule(`(*):int->int->int`, refl_rule(`rv:int`), spcg);
+  thm concl = trans_rule(cg, m2);
+  ACCEPT_TAC(leaf, concl);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_preserve_odd(void) {
+  gnode root = gnode_new_with_ccl(`!rv bv ev S0. 0i <= (rv:int) ==> 0i <= (bv:int) ==> 0i <= ev ==> ev > 0i ==> ev % 2i == 1i ==> rv * spec_pow bv (num_of_int ev) == S0 ==> S0 <= 18446744073709551615i ==> (rv == 0i ==> bv == 0i) ==> (unsigned_last_nbits (rv * bv) 64i) * spec_pow (unsigned_last_nbits (bv * bv) 64i) (num_of_int (ev / 2i)) == S0`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  labeled_term_list asmps = goal_lasmps(leaf->g);
+  thm hrv = assume_rule(asmps[0].tm);
+  thm hbv = assume_rule(asmps[1].tm);
+  thm h0e = assume_rule(asmps[2].tm);
+  thm hgt = assume_rule(asmps[3].tm);
+  thm hodd = assume_rule(asmps[4].tm);
+  thm hcons = assume_rule(asmps[5].tm);
+  thm hU = assume_rule(asmps[6].tm);
+  thm himpl = assume_rule(asmps[7].tm);
+  thm fitr = match_mp_rule(match_mp_rule(match_mp_rule(match_mp_rule(match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`rv:int`, `bv:int`, `ev:int`, `S0:int`), mk_pow_fit_res()), hrv), hbv), hgt), hodd), hcons), hU);
+  thm nnr = match_mp_rule(ispecl_rule(TERM_LIST(`rv:int`, `bv:int`), get_theorem_by_name("INT_LE_MUL")), conj_rule(hrv, hbv));
+  thm c1 = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`rv * bv`), mk_u64_wrap_small()), fitr), nnr);
+  gnode_list evs = DISJ_CASES_TAC(leaf, int_arith_rule(`(ev:int) == 1i \/ ~(ev == 1i)`), "E");
+  gnode e1 = evs[0];
+  labeled_term_list e1asmps = goal_lasmps(e1->g);
+  int eidx = labeled_term_list_index(e1asmps, "E");
+  thm he1 = assume_rule(e1asmps[eidx].tm);
+  thm q0 = match_mp_rule(int_arith_rule(`(ev:int) == 1i ==> ev / 2i == 0i`), he1);
+  thm nq0 = trans_rule(ap_term_rule(`num_of_int`, q0), spec_rule(`0:num`, get_theorem_by_name("NUM_OF_INT_OF_NUM")));
+  thm sp0 = inst_rule(TERM_PAIR_LIST((term_pair){`unsigned_last_nbits (bv * bv) 64i`, `b:int`}), conjunct1_rule(spec_pow_def));
+  thm spw = trans_rule(sym_rule(ap_term_rule(`spec_pow (unsigned_last_nbits (bv * bv) 64i)`, sym_rule(nq0))), sp0);
+  thm res1 = mk_binop_rule(`(*):int->int->int`, refl_rule(`unsigned_last_nbits (rv * bv) 64i`), spw);
+  thm res2 = trans_rule(res1, int_ring_rule(`(unsigned_last_nbits (rv * bv) 64i) * 1i == unsigned_last_nbits (rv * bv) 64i`));
+  thm ne1 = trans_rule(ap_term_rule(`num_of_int`, he1), spec_rule(`1:num`, get_theorem_by_name("NUM_OF_INT_OF_NUM")));
+  thm suc1 = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `SUC 0`);
+  thm ne1s = rewrite_rule(THM_LIST(sym_rule(suc1)), ne1);
+  thm step1 = inst_rule(TERM_PAIR_LIST((term_pair){`bv:int`, `b:int`}, (term_pair){`0`, `n:num`}), conjunct2_rule(spec_pow_def));
+  thm sp1 = trans_rule(conv_rule(rewrite_conv(THM_LIST(conjunct1_rule(spec_pow_def))), step1), int_ring_rule(`(bv:int) * 1i == bv`));
+  thm spb = trans_rule(sym_rule(ap_term_rule(`spec_pow bv`, sym_rule(ne1s))), sp1);
+  thm cons1 = trans_rule(sym_rule(mk_binop_rule(`(*):int->int->int`, refl_rule(`rv:int`), spb)), hcons);
+  thm concl1 = trans_rule(trans_rule(res2, c1), cons1);
+  ACCEPT_TAC(e1, concl1);
+  gnode e2 = evs[1];
+  labeled_term_list e2asmps = goal_lasmps(e2->g);
+  int eidx2 = labeled_term_list_index(e2asmps, "E");
+  thm hn1 = assume_rule(e2asmps[eidx2].tm);
+  thm hgtl = match_mp_rule(int_arith_rule(`(ev:int) > 0i ==> 0i < ev`), hgt);
+  thm np = match_mp_rule(specl_rule(TERM_LIST(`ev:int`), mk_num_of_int_pos()), hgtl);
+  thm nn1 = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`ev:int`), mk_num_of_int_ne_one()), h0e), hn1);
+  thm h2n = match_mp_rule(match_mp_rule(arith_rule(`~(n == 0) ==> ~(n == 1) ==> 2 <= n`), np), nn1);
+  thm fits = match_mp_rule(match_mp_rule(match_mp_rule(match_mp_rule(match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`rv:int`, `bv:int`, `ev:int`, `S0:int`), mk_pow_fit_square()), hrv), hbv), h2n), hcons), hU), himpl);
+  thm nnb = match_mp_rule(ispecl_rule(TERM_LIST(`bv:int`, `bv:int`), get_theorem_by_name("INT_LE_MUL")), conj_rule(hbv, hbv));
+  thm c2 = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`bv * bv`), mk_u64_wrap_small()), fits), nnb);
+  thm nod = match_mp_rule(match_mp_rule(spec_rule(`ev:int`, mk_num_odd_decomp()), h0e), hodd);
+  thm pod = specl_rule(TERM_LIST(`num_of_int (ev / 2i)`, `bv:int`), mk_pow_odd());
+  thm p2 = trans_rule(sym_rule(ap_term_rule(`spec_pow bv`, sym_rule(nod))), pod);
+  thm m1 = mk_binop_rule(`(*):int->int->int`, refl_rule(`rv:int`), p2);
+  thm m2 = trans_rule(sym_rule(m1), hcons);
+  thm assoc = int_ring_rule(`(rv * bv) * spec_pow (bv * bv) (num_of_int (ev / 2i)) == rv * (bv * spec_pow (bv * bv) (num_of_int (ev / 2i)))`);
+  thm m3 = trans_rule(assoc, m2);
+  thm spcg = mk_comb_rule(mk_comb_rule(refl_rule(`spec_pow`), c2), refl_rule(`num_of_int (ev / 2i)`));
+  thm cg = mk_comb_rule(mk_comb_rule(refl_rule(`(*):int->int->int`), c1), spcg);
+  thm concl2 = trans_rule(cg, m3);
+  ACCEPT_TAC(e2, concl2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_impl_odd(void) {
+  gnode root = gnode_new_with_ccl(`!rv bv. 0i <= (rv:int) ==> 0i <= (bv:int) ==> (rv == 0i ==> bv == 0i) ==> rv * bv <= 18446744073709551615i ==> (unsigned_last_nbits (rv * bv) 64i == 0i ==> unsigned_last_nbits (bv * bv) 64i == 0i)`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  labeled_term_list asmps = goal_lasmps(leaf->g);
+  thm hrv = assume_rule(asmps[0].tm);
+  thm hbv = assume_rule(asmps[1].tm);
+  thm himpl = assume_rule(asmps[2].tm);
+  thm hfit = assume_rule(asmps[3].tm);
+  thm hw0 = assume_rule(asmps[4].tm);
+  thm nnr = match_mp_rule(ispecl_rule(TERM_LIST(`rv:int`, `bv:int`), get_theorem_by_name("INT_LE_MUL")), conj_rule(hrv, hbv));
+  thm c1 = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`rv * bv`), mk_u64_wrap_small()), hfit), nnr);
+  thm rv0 = rewrite_rule(THM_LIST(c1), hw0);
+  thm ent = eq_mp_rule(ispecl_rule(TERM_LIST(`rv:int`, `bv:int`), get_theorem_by_name("INT_ENTIRE")), rv0);
+  gnode_list ds = DISJ_CASES_TAC(leaf, ent, "D");
+  gnode d0 = ds[0];
+  labeled_term_list d0asmps = goal_lasmps(d0->g);
+  int didx = labeled_term_list_index(d0asmps, "D");
+  thm hr0 = assume_rule(d0asmps[didx].tm);
+  thm hb0 = match_mp_rule(himpl, hr0);
+  thm bsq = trans_rule(mk_binop_rule(`(*):int->int->int`, hb0, hb0), int_ring_rule(`0i * 0i == 0i`));
+  thm wz = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`0i`), mk_u64_wrap_small()), int_arith_rule(`0i <= 18446744073709551615i`)), int_arith_rule(`0i <= 0i`));
+  ACCEPT_TAC(d0, trans_rule(mk_comb_rule(mk_comb_rule(refl_rule(`unsigned_last_nbits`), bsq), refl_rule(`64i`)), wz));
+  gnode d1 = ds[1];
+  labeled_term_list d1asmps = goal_lasmps(d1->g);
+  int didx2 = labeled_term_list_index(d1asmps, "D");
+  thm hb1 = assume_rule(d1asmps[didx2].tm);
+  thm bsq1 = trans_rule(mk_binop_rule(`(*):int->int->int`, hb1, hb1), int_ring_rule(`0i * 0i == 0i`));
+  ACCEPT_TAC(d1, trans_rule(mk_comb_rule(mk_comb_rule(refl_rule(`unsigned_last_nbits`), bsq1), refl_rule(`64i`)), wz));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_impl_even(void) {
+  gnode root = gnode_new_with_ccl(`!rv bv. (rv == 0i ==> bv == 0i) ==> (rv == 0i ==> unsigned_last_nbits (bv * bv) 64i == 0i)`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  labeled_term_list asmps = goal_lasmps(leaf->g);
+  thm himpl = assume_rule(asmps[0].tm);
+  thm hr0 = assume_rule(asmps[1].tm);
+  thm hb0 = match_mp_rule(himpl, hr0);
+  thm bsq = trans_rule(mk_binop_rule(`(*):int->int->int`, hb0, hb0), int_ring_rule(`0i * 0i == 0i`));
+  thm wz = match_mp_rule(match_mp_rule(specl_rule(TERM_LIST(`0i`), mk_u64_wrap_small()), int_arith_rule(`0i <= 18446744073709551615i`)), int_arith_rule(`0i <= 0i`));
+  ACCEPT_TAC(leaf, trans_rule(mk_comb_rule(mk_comb_rule(refl_rule(`unsigned_last_nbits`), bsq), refl_rule(`64i`)), wz));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pow_exit(void) {
+  gnode root = gnode_new_with_ccl(`!rv bv ev S0. 0i <= ev ==> ev <= 0i ==> rv * spec_pow bv (num_of_int ev) == S0 ==> rv == S0`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  labeled_term_list asmps = goal_lasmps(leaf->g);
+  thm h0e = assume_rule(asmps[0].tm);
+  thm hle = assume_rule(asmps[1].tm);
+  thm hcons = assume_rule(asmps[2].tm);
+  thm heq = match_mp_rule(match_mp_rule(int_arith_rule(`0i <= (ev:int) ==> ev <= 0i ==> ev == 0i`), h0e), hle);
+  thm neq = trans_rule(ap_term_rule(`num_of_int`, heq), spec_rule(`0:num`, get_theorem_by_name("NUM_OF_INT_OF_NUM")));
+  thm sp0 = inst_rule(TERM_PAIR_LIST((term_pair){`bv:int`, `b:int`}), conjunct1_rule(spec_pow_def));
+  thm spb = trans_rule(sym_rule(ap_term_rule(`spec_pow bv`, sym_rule(neq))), sp0);
+  thm chain = trans_rule(int_ring_rule(`(rv:int) == rv * 1i`), trans_rule(sym_rule(mk_binop_rule(`(*):int->int->int`, refl_rule(`rv:int`), spb)), hcons));
+  ACCEPT_TAC(leaf, chain);
+  return gnode_prove(root);
+}
+)]];
+
+_Safe unsigned long long exponentiation(unsigned long long b, unsigned long long e)
+    [[tc::requires(`fact(0i <= b) ** fact(0i <= e) **
+                    fact(spec_pow b (num_of_int e) <= 18446744073709551615i)`)]]
+    [[tc::ensures(`fact(__return == spec_pow b (num_of_int e)) ** fact(0i <= __return)`)]]
+{
+  unsigned long long res = 1;
+  unsigned long long base = b;
+  unsigned long long exp = e;
+
+  [[tc::proof(
+    add_fact_st(int_ring_rule(`1i * spec_pow b__pre (num_of_int e__pre) == spec_pow b__pre (num_of_int e__pre)`));
+  )]];
+
+  while (exp > 0)
+      [[tc::invariant(`exists rv bv ev.
+          fact(0i <= rv) ** fact(0i <= bv) ** fact(0i <= ev) **
+          fact(rv * spec_pow bv (num_of_int ev) == spec_pow b__pre (num_of_int e__pre)) **
+          fact(rv == 0i ==> bv == 0i) **
+          fact(spec_pow b__pre (num_of_int e__pre) <= 18446744073709551615i) **
+          data_at res__addr Tuint64 rv **
+          data_at base__addr Tuint64 bv **
+          data_at exp__addr Tuint64 ev **
+          data_at b__addr Tuint64 b__pre **
+          data_at e__addr Tuint64 e__pre`)]]
+  {
+    if (exp % 2 == 1) {
+      res = res * base;
+      [[tc::proof(
+        add_fact_st(conjunct1_rule(specl_rule(TERM_LIST(`rv * bv`, `64i`), get_theorem_by_name("unsigned_last_nbits_range"))));
+        add_fact_st(conjunct1_rule(specl_rule(TERM_LIST(`bv * bv`, `64i`), get_theorem_by_name("unsigned_last_nbits_range"))));
+        add_fact_st(match_mp_rule(int_arith_rule(`0i <= (ev:int) ==> 0i <= ev / 2i`), assume_rule(`0i <= (ev:int)`)));
+        thm fit = specl_rule(TERM_LIST(`rv:int`, `bv:int`, `ev:int`, `spec_pow b__pre (num_of_int e__pre)`), mk_pow_fit_res());
+        add_fact_st(fit);
+        thm cons = specl_rule(TERM_LIST(`rv:int`, `bv:int`, `ev:int`, `spec_pow b__pre (num_of_int e__pre)`), mk_pow_preserve_odd());
+        add_fact_st(cons);
+        thm impl = specl_rule(TERM_LIST(`rv:int`, `bv:int`), mk_pow_impl_odd());
+        thm implu = undisch_rule(undisch_rule(undisch_rule(undisch_rule(impl))));
+        term symst = cst_get_symbolic_state();
+        cst_set_symbolic_state(add_fact_st_sym(symst, implu));
+      )]];
+    } else {
+      [[tc::proof(
+        add_fact_st(conjunct1_rule(specl_rule(TERM_LIST(`bv * bv`, `64i`), get_theorem_by_name("unsigned_last_nbits_range"))));
+        add_fact_st(match_mp_rule(int_arith_rule(`0i <= (ev:int) ==> 0i <= ev / 2i`), assume_rule(`0i <= (ev:int)`)));
+        thm cons = specl_rule(TERM_LIST(`rv:int`, `bv:int`, `ev:int`, `spec_pow b__pre (num_of_int e__pre)`), mk_pow_preserve_even());
+        add_fact_st(cons);
+        thm impl = specl_rule(TERM_LIST(`rv:int`, `bv:int`), mk_pow_impl_even());
+        thm implu = undisch_rule(impl);
+        term symst = cst_get_symbolic_state();
+        cst_set_symbolic_state(add_fact_st_sym(symst, implu));
+      )]];
+    }
+    base = base * base;
+    exp = exp / 2;
+  }
+
+  [[tc::proof(
+    thm x = specl_rule(TERM_LIST(`rv:int`, `bv:int`, `ev:int`, `spec_pow b__pre (num_of_int e__pre)`), mk_pow_exit());
+    add_fact_st(x);
+  )]];
+
+  return res;
+}

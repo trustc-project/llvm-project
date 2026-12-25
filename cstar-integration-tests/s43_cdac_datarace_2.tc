@@ -1,0 +1,68 @@
+// verify_all: expect-error=GetDataAtValue returned NULL
+// Source: SVCOMP pthread-C-DAC/pthread-demo-datarace-2 (no-data-race: FALSE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/thread.th"
+
+int myglobal;
+
+[[tc::global(
+thm d2pre_def = cst_new_fun_definition(
+    "d2pre", `d2pre (y:addr) -|- emp`, `:addr->hprop`);
+thm d2post_def = cst_new_fun_definition(
+    "d2post", `d2post (y:addr) -|- emp`, `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm d2fam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int t_fun(int *x)
+  [[tc::requires(`d2pre x`)]]
+  [[tc::ensures(`d2post x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(d2fam_at(d2pre_def, `x__pre:addr`)));)]];
+
+    int i = 0;
+
+    while (i < 20)
+        [[tc::invariant(`exists (iv:int).
+            data_at i__addr Tint iv **
+            fact(0i <= iv) ** fact(iv <= 20i)
+        `)]]
+    {
+        int j = myglobal;
+        j = j + 1;
+        myglobal = j;
+
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= iv ==> 0i <= iv + 1i`));
+            add_fact_st(int_arith_rule(`iv < 20i ==> iv + 1i <= 20i`));
+        )]];
+        i = i + 1;
+    }
+
+    [[tc::proof(apply_hconv_st(eq2ent(sym_rule(d2fam_at(d2post_def, `x__pre:addr`))));)]];
+    return 0;
+}
+
+_Unsafe int d2_main(int *t)
+  [[tc::requires(`data_at myglobal__addr Tint 0i`)]]
+  [[tc::ensures(`fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(sym_rule(d2fam_at(d2pre_def, `t__pre:addr`))));)]];
+    [[tc::where(`P:addr->hprop`, `d2pre`)]]
+    [[tc::where(`Q:addr->hprop`, `d2post`)]]
+    int c = thread_create(t, t_fun, t);
+
+    int i = 0;
+    while (i < 20) {
+        myglobal = myglobal + 1;
+        i = i + 1;
+    }
+
+    thread_join(t);
+    return 0;
+}

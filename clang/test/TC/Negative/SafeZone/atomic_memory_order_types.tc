@@ -1,0 +1,16 @@
+// RUN: %clang -fsyntax-only -Xclang -verify \
+// RUN:   -Xclang -verify-ignore-unexpected=note \
+// RUN:   -I %S/../../../../../libtc/src %s
+
+#include "sync/atomic.th"
+
+_Safe void invalid_atomic_orders(const AtomicI32 *_Borrow atomic) {
+  (void)atomic->load(StoreRelease); // expected-error {{conversion from type 'int' to 'LoadOrder'}}
+  (void)atomic->load(RmwRelease); // expected-error {{conversion from type 'int' to 'LoadOrder'}}
+  atomic->store(1, LoadAcquire); // expected-error {{conversion from type 'int' to 'StoreOrder'}}
+  atomic->store(1, RmwAcquire); // expected-error {{conversion from type 'int' to 'StoreOrder'}}
+
+  // Explicit casts cannot forge an operation-specific order in _Safe code.
+  (void)atomic->load((LoadOrder)memory_order_release); // expected-error {{conversion from type 'int' to 'LoadOrder'}}
+  atomic->store(1, (StoreOrder)memory_order_acquire); // expected-error {{conversion from type 'int' to 'StoreOrder'}}
+}

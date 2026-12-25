@@ -1,0 +1,21 @@
+#include <stdio.h>
+
+Array(int idx,int len,void* key){
+    std::unordered_map<void*, int> Arraymap;
+    
+    event newarray after(int len,void* key)  : ud (varDecl(hasType(arrayType()), hasAncestor(functionDecl()))) && astpos("len:2,key:1"){
+      Arraymap[key] = len;
+    }
+    
+    event array before(int idx,void* key) : ud(arraySubscriptExpr()) && astpos("idx:2,key:1"){
+      if(idx>=Arraymap[key]){
+        printf("Array out of bounds at %s!\n",loc);
+     }
+    }
+	 ere : newarray* array* 
+
+        @ fail {
+          printf("error!\n");
+          __RESET;
+        }
+}

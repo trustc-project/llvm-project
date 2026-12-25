@@ -1,0 +1,141 @@
+// verify_all: expect-vcs=0
+// Source: Juliet CWE366_Race_Condition_Within_Thread__int_byref -- GOOD sink.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int gLock;
+
+[[tc::global(
+thm jbinv_def = cst_new_fun_definition(
+    "jbinv",
+    `jbinv (c:addr) -|-
+        exists (n:int). data_at c Tint n ** fact(0i <= n) ** fact(n <= 100i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm jbinv_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), jbinv_def);
+}
+)]];
+
+[[tc::function(
+thm jbinv_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (n:int). data_at ${c:addr} Tint n ** fact(0i <= n) ** fact(n <= 100i)`,
+        w,
+        refl_slrule(`data_at ${c:addr} Tint ${w:int} **
+                     fact(0i <= ${w:int}) ** fact(${w:int} <= 100i)`));
+    return trans_slrule(fold, eq2ent(sym_rule(jbinv_at(c))));
+}
+)]];
+
+[[tc::global(
+thm jbpre_def = cst_new_fun_definition(
+    "jbpre", `jbpre (l:addr) (y:addr) -|- is_lock l (jbinv y)`,
+    `:addr->addr->hprop`);
+
+thm jbpost_def = cst_new_fun_definition(
+    "jbpost", `jbpost (l:addr) (y:addr) -|- is_lock_frozen l (jbinv y)`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm jbpre_at(const term l, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){y, `y:addr`}), jbpre_def);
+}
+)]];
+
+[[tc::function(
+thm jbpost_at(const term l, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){y, `y:addr`}), jbpost_def);
+}
+)]];
+
+_Unsafe int helper_byref(int *x)
+  [[tc::requires(`jbpre gLock__addr x`)]]
+  [[tc::ensures(`jbpost gLock__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(jbpre_at(`gLock__addr:addr`, `x__pre:addr`)));
+    )]];
+
+    spinlock_lock(&_Mut gLock);
+    [[tc::proof(apply_hconv_st(eq2ent(jbinv_at(`x__pre:addr`)));)]];
+
+    int v = *x;
+    if (v < 100) {
+        *x = v + 1;
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= n ==> 0i <= n + 1i`));
+            add_fact_st(int_arith_rule(`n < 100i ==> n + 1i <= 100i`));
+            apply_hconv_st(jbinv_fold_at(`x__pre:addr`, `n + 1i`));
+        )]];
+    } else {
+        [[tc::proof(apply_hconv_st(jbinv_fold_at(`x__pre:addr`, `n:int`));)]];
+    }
+
+    [[tc::where(`RI:hprop`, `jbinv x__pre`)]]
+    spinlock_unlock(&_Mut gLock);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gLock__addr:addr`, `jbinv x__pre`))));
+        apply_hconv_st(eq2ent(sym_rule(
+            jbpost_at(`gLock__addr:addr`, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe void race_byref_good(int *t1, int *t2, int *cell)
+  [[tc::requires(`data_at cell Tint 0i`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock gLock__addr (jbinv cell)`,
+         `jbpost gLock__addr cell`)))]]
+{
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        add_fact_st(int_arith_rule(`0i <= 100i`));
+        apply_hconv_st(jbinv_fold_at(`cell__pre:addr`, `0i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `jbinv cell__pre`)]]
+    spinlock_create(&_Mut gLock);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gLock__addr:addr`, `jbinv cell__pre`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(
+            jbpre_at(`gLock__addr:addr`, `cell__pre:addr`))));
+    )]];
+
+    [[tc::where(`P:addr->hprop`, `jbpre gLock__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `jbpost gLock__addr`)]]
+    int r1 = thread_create(t1, helper_byref, cell);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gLock__addr:addr`, `jbinv cell__pre`)));
+        apply_hconv_st(eq2ent(sym_rule(
+            jbpre_at(`gLock__addr:addr`, `cell__pre:addr`))));
+    )]];
+
+    [[tc::where(`P:addr->hprop`, `jbpre gLock__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `jbpost gLock__addr`)]]
+    int r2 = thread_create(t2, helper_byref, cell);
+
+    thread_join(t1);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            jbpost_at(`gLock__addr:addr`, `cell__pre:addr`)));
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gLock__addr:addr`, `jbinv cell__pre`)));
+    )]];
+
+    thread_join(t2);
+    return;
+}

@@ -1,0 +1,15 @@
+// 已释放的块经显式借用转换作为 safe_printf 的 fmt
+// -> 调用点 ms_load 应检出 use-after-free。
+#include "trustc_safety.th"
+
+int main(void) {
+    int *_Owned p = safe_malloc(8);
+    _Unsafe {
+        char *raw = __move_to_raw(p);
+        raw[0] = 'h';
+        raw[1] = '\0';
+        free(raw);
+        safe_printf((const char *_Borrow)raw);   /* UAF read on fmt */
+    }
+    return 0;
+}

@@ -1,0 +1,16 @@
+#include <stdio.h>
+UAFcfg(void* key) {
+    event malloc(void* key){}
+    event free(void* key){}
+    event deref(void* key){}
+    cfg :
+           S -> malloc B free deref,
+           B -> deref | B deref | epsilon
+
+    @match
+    {
+        printf("use after free at address %p!\n",key);
+        __RESET;
+    }
+
+}

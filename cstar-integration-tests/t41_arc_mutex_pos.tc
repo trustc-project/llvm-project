@@ -1,0 +1,185 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+#include "concur/arc.th"
+
+int am_mu;
+int am_cell;
+
+int am_p;
+int am_h1;
+int am_h2;
+
+[[tc::global(
+thm mcell_def = cst_new_fun_definition(
+    "mcell",
+    `mcell (a:addr) -|- exists (v:int). data_at a Tint v`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm mcell_at(const term a) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`}), mcell_def);
+}
+)]];
+
+[[tc::function(
+thm mcell_fold_at(const term a, const term w) {
+    thm fold = exists_slrule(`exists (v:int). data_at ${a:addr} Tint v`, w,
+                             refl_slrule(`data_at ${a:addr} Tint ${w:int}`));
+    return trans_slrule(fold, eq2ent(sym_rule(mcell_at(a))));
+}
+)]];
+
+[[tc::global(
+thm amwpre_def = cst_new_fun_definition(
+    "amwpre",
+    `amwpre (m:addr) (c:addr) (y:addr) -|-
+         arc_own y (SOME m) ** is_lock_frozen m (mcell c)`,
+    `:addr->addr->addr->hprop`);
+
+thm amwpost_def = cst_new_fun_definition(
+    "amwpost",
+    `amwpost (m:addr) (c:addr) (y:addr) -|-
+         undef_data_at y Tint ** is_lock_frozen m (mcell c)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm amwpre_at(const term m, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){m, `m:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}),
+                     amwpre_def);
+}
+)]];
+
+[[tc::function(
+thm amwpost_at(const term m, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){m, `m:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}),
+                     amwpost_def);
+}
+)]];
+
+_Unsafe int arc_mutex_worker(int *x)
+    [[tc::requires(`amwpre am_mu__addr am_cell__addr x`)]]
+    [[tc::ensures(`amwpost am_mu__addr am_cell__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(amwpre_at(`am_mu__addr:addr`,
+                                        `am_cell__addr:addr`,
+                                        `x__pre:addr`)));
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`am_mu__addr:addr`, `mcell am_cell__addr`)));
+    )]];
+
+    int *p;
+    arc_deref(&p, x);
+
+    [[tc::where(`RI:hprop`, `mcell am_cell__addr`)]]
+    mutex_lock((int *_Borrow)p);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(mcell_at(`am_cell__addr:addr`)));
+    )]];
+
+    am_cell = 1;
+
+    [[tc::proof(
+        apply_hconv_st(mcell_fold_at(`am_cell__addr:addr`, `1i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `mcell am_cell__addr`)]]
+    mutex_unlock((int *_Borrow)p);
+
+    arc_drop(x);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`am_mu__addr:addr`, `mcell am_cell__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(amwpost_at(`am_mu__addr:addr`,
+                                                  `am_cell__addr:addr`,
+                                                  `x__pre:addr`))));
+    )]];
+
+    return 0;
+}
+
+_Unsafe void arc_mutex_client(int *t1, int *t2)
+    [[tc::requires(`data_at am_mu__addr Tint 0i **
+             data_at am_cell__addr Tint 0i **
+             undef_data_at am_p__addr Tint **
+             undef_data_at am_h1__addr Tint **
+             undef_data_at am_h2__addr Tint`)]]
+    [[tc::ensures(`is_lock am_mu__addr (mcell am_cell__addr) **
+            amwpost am_mu__addr am_cell__addr am_h1__addr **
+            amwpost am_mu__addr am_cell__addr am_h2__addr **
+            undef_data_at am_p__addr Tint`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(mcell_fold_at(`am_cell__addr:addr`, `0i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `mcell am_cell__addr`)]]
+    spinlock_create(&_Mut am_mu);
+
+    arc_new(&am_p, &am_mu);
+
+    arc_clone(&am_h1, &am_p);
+    arc_clone(&am_h2, &am_p);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`am_mu__addr:addr`, `mcell am_cell__addr`),
+            is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(amwpre_at(`am_mu__addr:addr`,
+                                                 `am_cell__addr:addr`,
+                                                 `am_h1__addr:addr`))));
+    )]];
+
+    [[tc::where(`P:addr->hprop`, `amwpre am_mu__addr am_cell__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `amwpost am_mu__addr am_cell__addr`)]]
+    int r1 = thread_create(t1, arc_mutex_worker, &am_h1);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`am_mu__addr:addr`, `mcell am_cell__addr`),
+            is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(amwpre_at(`am_mu__addr:addr`,
+                                                 `am_cell__addr:addr`,
+                                                 `am_h2__addr:addr`))));
+    )]];
+
+    [[tc::where(`P:addr->hprop`, `amwpre am_mu__addr am_cell__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `amwpost am_mu__addr am_cell__addr`)]]
+    int r2 = thread_create(t2, arc_mutex_worker, &am_h2);
+
+    int *q;
+    arc_deref(&q, &am_p);
+
+    [[tc::where(`RI:hprop`, `mcell am_cell__addr`)]]
+    mutex_lock((int *_Borrow)q);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(mcell_at(`am_cell__addr:addr`)));
+    )]];
+
+    am_cell = 2;
+
+    [[tc::proof(
+        apply_hconv_st(mcell_fold_at(`am_cell__addr:addr`, `2i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `mcell am_cell__addr`)]]
+    mutex_unlock((int *_Borrow)q);
+
+    thread_join(t1);
+    thread_join(t2);
+
+    arc_drop(&am_p);
+    return;
+}

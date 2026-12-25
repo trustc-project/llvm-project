@@ -1,0 +1,13 @@
+SSL7() {
+	event Slen_A(char* loc){}
+	event Sig_A(char* loc){}
+	cfg: S->Q Sig_A,
+	Q->Sig_A Q Slen_A | Slen_A Q Sig_A |Q Q| epsilon
+
+	@match
+	{
+		std::cout<<"error occurs!"<<std::endl;
+
+	}
+
+}

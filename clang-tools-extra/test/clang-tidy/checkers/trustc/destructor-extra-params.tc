@@ -1,0 +1,29 @@
+// RUN: %check_clang_tidy %s trustc-destructorextraparams %t
+// XFAIL: *
+// The parser rejects extra destructor parameters before clang-tidy receives
+// a valid TCMethodDecl. Keep this visible until the check can observe one.
+
+// MF-05: TC 析构函数不应有除 this 以外的参数
+
+struct Buffer { int* data; };
+
+// ===== 违规：析构函数带额外参数 =====
+
+void struct Buffer::free(struct Buffer this, int flags) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:1: warning: TC destructor should not have extra parameters beyond 'this' [trustc-destructorextraparams]
+  (void)flags;
+  if (this.data) this.data = (int*)0;
+}
+
+// ===== 正常：析构函数只有一个 this 参数 =====
+
+void struct Buffer::close(struct Buffer this) {
+  if (this.data) this.data = (int*)0;
+}
+
+// ===== 正常：普通成员函数可以有多个参数 =====
+
+void struct Buffer::init(struct Buffer* this, int size) {
+  (void)size;
+  this->data = (int*)0;
+}

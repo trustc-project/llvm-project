@@ -1,0 +1,247 @@
+// verify_all: expect-vcs=2
+// Source: SV-COMP `pthread-deagle/airline-5.c`, ORIGINAL (buggy) variant; control for airline.c.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "relational/exec.th"
+
+int numberOfSeatsSold;
+int stopSales;
+
+[[tc::global(
+thm sale_inv_def = cst_new_fun_definition(
+    "sale_inv",
+    `sale_inv (st:int#int) : bool =
+       (0i <= FST st /\ FST st <= 100i /\
+        (SND st == 0i \/ SND st == 1i) /\
+        (SND st == 1i ==> FST st == 100i))`,
+    `:(int#int)->bool`);
+
+thm sale_guar_def = cst_new_fun_definition(
+    "sale_guar",
+    `sale_guar (st0:int#int) (st1:int#int) : bool =
+       (sale_inv st0 /\ sale_inv st1 /\
+        ((st1 = st0) \/
+         (SND st0 == 0i /\ FST st0 < 100i /\ st1 = (FST st0 + 1i, 0i)) \/
+         (SND st0 == 0i /\ FST st0 == 100i /\ st1 = (100i, 1i))))`,
+    `:(int#int)->(int#int)->bool`);
+
+thm sale_rely_def = cst_new_fun_definition(
+    "sale_rely",
+    `sale_rely (st0:int#int) (st1:int#int) : bool =
+       (sale_inv st0 /\ sale_inv st1 /\
+        FST st0 <= FST st1 /\
+        (SND st0 == 1i ==> SND st1 == 1i))`,
+    `:(int#int)->(int#int)->bool`);
+
+thm sale_hp_def = cst_new_fun_definition(
+    "sale_hp",
+    `sale_hp (a:addr) (b:addr) (st:int#int) -|-
+       fact(sale_inv st) **
+       data_at a Tint (FST st) **
+       data_at b Tint (SND st)`,
+    `:addr->addr->(int#int)->hprop`);
+)]];
+
+[[tc::function(
+static thm sale_hp_at(const term st) {
+  return inst_rule(
+      TERM_PAIR_LIST((term_pair){`numberOfSeatsSold__addr:addr`, `a:addr`},
+                     (term_pair){`stopSales__addr:addr`, `b:addr`},
+                     (term_pair){st, `st:int#int`}),
+      sale_hp_def);
+}
+)]];
+
+[[tc::global(
+thm sale_inside_def = cst_new_fun_definition(
+    "sale_inside", `sale_inside (l:int#int) -|- InsideCritical l`,
+    `:(int#int)->hprop`);
+thm sale_outside_def = cst_new_fun_definition(
+    "sale_outside", `sale_outside (l:int#int) -|- OutsideCritical l`,
+    `:(int#int)->hprop`);
+
+thm sale_abs_def = cst_new_fun_definition(
+    "sale_abs",
+    `sale_abs (sp:(int#int)->bool) (r:int) (sq:(int#int)->bool) : bool =
+       (exists st0 st1. sp st0 /\ sale_guar st0 st1 /\ r = 0i /\
+                        LastSeen sale_rely st1 sq)`,
+    `:((int#int)->bool)->int->((int#int)->bool)->bool`);
+
+thm sale_pre_def = cst_new_fun_definition(
+    "sale_pre",
+    `sale_pre (l:int#int) (X:int->((int#int)->bool)->bool) : bool =
+       safeExec (LastSeen sale_rely l) sale_abs X`,
+    `:(int#int)->(int->((int#int)->bool)->bool)->bool`);
+
+thm sale_post_def = cst_new_fun_definition(
+    "sale_post",
+    `sale_post (l:int#int) (X:int->((int#int)->bool)->bool) : bool =
+       safeExec (LastSeen sale_rely l) (Areturn 0i) X`,
+    `:(int#int)->(int->((int#int)->bool)->bool)->bool`);
+)]];
+
+_Safe void sale_enter(void)
+  [[tc::params(`l:int#int`)]]
+  [[tc::requires(`sale_outside l`)]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`l0:int#int`),
+    TERM_LIST(`fact(sale_rely l l0)`,
+    `sale_inside l0`,
+    `sale_hp numberOfSeatsSold__addr stopSales__addr l0`))))]]
+;
+
+_Safe void sale_exit(void)
+  [[tc::params(`l1:int#int`, `l2:int#int`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`fact(sale_guar l1 l2)`,
+          `sale_inside l1`,
+          `sale_hp numberOfSeatsSold__addr stopSales__addr l2`))))]]
+  [[tc::ensures(`sale_outside l2`)]]
+;
+
+[[tc::function(
+static thm prove_sale_step(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (l:int#int) (st0:int#int) (st1:int#int).
+      sale_rely l st0 ==> sale_guar st0 st1 ==>
+      hs_eval (LastSeen sale_rely l) sale_abs 0i (LastSeen sale_rely st1)
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      hs_eval_def, lastseen_eq, sale_abs_def)));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm SALE_STEP = prove_sale_step();
+)]];
+
+[[tc::function(
+static void sale_commit(const term st1, const thm guar) {
+  thm step = mp_rule(
+      mp_rule(ispecl_rule(TERM_LIST(`l:int#int`, `l0:int#int`, st1),
+                          SALE_STEP),
+              assume_rule(`sale_rely l l0`)),
+      guar);
+  thm pre = eq_mp_rule(
+      inst_rule(TERM_PAIR_LIST((term_pair){`l:int#int`, `l:int#int`}),
+                sale_pre_def),
+      assume_rule(`sale_pre l (X:int->((int#int)->bool)->bool)`));
+  thm post = match_mp_rule(match_mp_rule(highstep_endret, step), pre);
+  add_fact_st(eq_mp_rule(
+      sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){st1, `l:int#int`}),
+                         sale_post_def)),
+      post));
+}
+)]];
+
+[[tc::function(
+static thm sale_clause(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      sale_guar_def, sale_rely_def, sale_inv_def,
+      get_theorem_by_name("PAIR_EQ"),
+      get_theorem_by_name("FST"),
+      get_theorem_by_name("SND"))));
+  if (IS_NULL(g->solved)) RULE_TAC(g, int_arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm SALE_RANGE = sale_clause(`
+  forall s t:int.
+    sale_inv (s,t) ==>
+    (s + 1i <= 2147483647i /\ (-- 2147483648i) <= s + 1i)
+`);
+
+thm SALE_SELL_INV = sale_clause(`
+  forall s t:int. sale_inv (s,t) ==> s < 100i ==> sale_inv (s + 1i, t)
+`);
+
+thm SALE_GUAR_RELY = sale_clause(`
+  forall s t s2 t2:int. sale_guar (s,t) (s2,t2) ==> sale_rely (s,t) (s2,t2)
+`);
+
+thm SALE_RELY_INV = sale_clause(`
+  forall st0 st1:int#int. sale_guar st0 st1 ==> sale_inv st1
+`);
+)]];
+
+[[tc::function(
+static thm sale_guar_at(const thm lemma) {
+  thm inst = ispecl_rule(
+      TERM_LIST(`FST (l0:int#int)`, `SND (l0:int#int)`), lemma);
+  return conv_rule(rewrite_conv(THM_LIST(get_theorem_by_name("PAIR"))),
+                   inst);
+}
+)]];
+
+[[tc::global(
+thm SALE_STUTTER = sale_clause(`
+  forall s t:int. sale_inv (s,t) ==> sale_guar (s,t) (s,t)
+`);
+
+thm SALE_SELL = sale_clause(`
+  forall s t:int.
+    sale_inv (s,t) ==> t == 0i ==> s < 100i ==> sale_guar (s,t) (s + 1i, t)
+`);
+
+thm SALE_CLOSE = sale_clause(`
+  forall s t:int.
+    sale_inv (s,t) ==> t == 0i ==> s >= 100i ==> sale_guar (s,t) (s, 1i)
+`);
+)]];
+
+[[tc::function(
+static void sale_close_step(const term st1, const thm guar) {
+  add_fact_st(guar);
+  add_fact_st(match_mp_rule(SALE_RELY_INV, guar));
+  apply_hconv_st(eq2ent(conv_rule(
+      rewrite_conv(THM_LIST(get_theorem_by_name("FST"),
+                            get_theorem_by_name("SND"))),
+      sym_rule(sale_hp_at(st1)))));
+}
+)]];
+
+_Safe void salethread_bad(void)
+  [[tc::params(`l:int#int`, `X:int->((int#int)->bool)->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`fact(sale_pre l X)`, `sale_outside l`))))]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`l2:int#int`),
+    TERM_LIST(`fact(sale_post l2 X)`,
+    `sale_outside l2`))))]]
+{
+  sale_enter();
+  [[tc::proof(apply_hconv_st(eq2ent(sale_hp_at(`l0:int#int`)));)]];
+
+  if (numberOfSeatsSold < 100)
+  {
+    [[tc::proof(add_conjuncts_st(
+        mp_rule(sale_guar_at(SALE_RANGE),
+                assume_rule(`sale_inv (l0:int#int)`)));)]];
+    numberOfSeatsSold = numberOfSeatsSold + 1;
+
+    [[tc::proof(
+        add_fact_st(mp_rule(
+            mp_rule(sale_guar_at(SALE_SELL_INV),
+                    assume_rule(`sale_inv (l0:int#int)`)),
+            assume_rule(`FST (l0:int#int) < 100i`)));
+        apply_hconv_st(eq2ent(conv_rule(
+            rewrite_conv(THM_LIST(get_theorem_by_name("FST"),
+                                  get_theorem_by_name("SND"))),
+            sym_rule(sale_hp_at(
+                `(FST (l0:int#int) + 1i, SND (l0:int#int))`)))));
+    )]];
+
+    sale_exit();
+  }
+  else
+  {
+    [[tc::proof(sale_close_step(
+        `l0:int#int`,
+        mp_rule(sale_guar_at(SALE_STUTTER),
+                assume_rule(`sale_inv (l0:int#int)`)));)]];
+    sale_exit();
+    [[tc::proof(sale_commit(`l0:int#int`, assume_rule(`sale_guar l0 l0`));)]];
+  }
+}

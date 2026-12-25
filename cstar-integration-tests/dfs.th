@@ -1,0 +1,1096 @@
+#pragma once
+
+#include "userlib_v2/common.th"
+#include "userlib_v2/pure_lists.th"
+#include "userlib_v2/graph_list.th"
+
+[[tc::global(
+thm marked_def = new_fun_definition(
+    `marked (vis:(int)list) (u:int) : bool = ~(inth u vis == 0i)`);
+int _e_marked = cst_add_const_to_header(`marked`);
+
+thm has_edge_def = new_fun_definition(
+    `has_edge (rows:((int)list)list) (u:int) (v:int) : bool =
+       (0i <= u && u < ilength rows &&
+        (?k. 0i <= k && k < ilength (inth u rows) && inth k (inth u rows) == v))`);
+int _e_has_edge = cst_add_const_to_header(`has_edge`);
+
+thm walk_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(walk (rows:((int)list)list) ([]:(int)list) = T) &&
+     (walk (rows:((int)list)list) ((x:int) :: (xs:(int)list)) =
+        (((xs == ([]:(int)list)) || has_edge rows x (HD xs)) && walk rows xs))`);
+int _e_walk = cst_add_const_to_header(`walk`);
+
+thm reachable_def = new_fun_definition(
+    `reachable (rows:((int)list)list) (s:int) (t:int) : bool =
+       (?p. ~(p == ([]:(int)list)) && walk rows p && HD p == s && LAST p == t)`);
+int _e_reachable = cst_add_const_to_header(`reachable`);
+
+thm onstk_def = new_fun_definition(
+    `onstk (stk:(int)list) (sp:int) (u:int) : bool =
+       (?k. 0i <= k && k < sp && inth k stk == u)`);
+int _e_onstk = cst_add_const_to_header(`onstk`);
+
+thm wf_graph_def = new_fun_definition(
+    `wf_graph (rows:((int)list)list) : bool =
+       (!u k. 0i <= u ==> u < ilength rows ==> 0i <= k ==>
+              k < ilength (inth u rows) ==>
+              (0i <= inth k (inth u rows) && inth k (inth u rows) < ilength rows))`);
+int _e_wf_graph = cst_add_const_to_header(`wf_graph`);
+
+thm zarr_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(zarr ([]:(int)list) = T) &&
+     (zarr ((x:int) :: (xs:(int)list)) = ((x == 0i) && zarr xs))`);
+int _e_zarr = cst_add_const_to_header(`zarr`);
+
+thm cbit_def = new_fun_definition(
+    `cbit (x:int) : int = (if x == 0i then 0i else 1i)`);
+int _e_cbit = cst_add_const_to_header(`cbit`);
+
+thm count1_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(count1 ([]:(int)list) = 0i) &&
+     (count1 ((x:int) :: (xs:(int)list)) = (cbit x + count1 xs))`);
+int _e_count1 = cst_add_const_to_header(`count1`);
+
+thm reach_int_def = new_fun_definition(
+    `reach_int (rows:((int)list)list) (s:int) (t:int) : int =
+       (if reachable rows s t then 1i else 0i)`);
+int _e_reach_int = cst_add_const_to_header(`reach_int`);
+
+thm sound_def = new_fun_definition(
+    `sound (rows:((int)list)list) (vis:(int)list) (s:int) : bool =
+       (!u. 0i <= u ==> u < ilength vis ==> marked vis u ==> reachable rows s u)`);
+int _e_sound = cst_add_const_to_header(`sound`);
+
+thm stkok_def = new_fun_definition(
+    `stkok (vis:(int)list) (stk:(int)list) (sp:int) : bool =
+       (!k. 0i <= k ==> k < sp ==>
+            (0i <= inth k stk && inth k stk < ilength vis &&
+             marked vis (inth k stk)))`);
+int _e_stkok = cst_add_const_to_header(`stkok`);
+
+thm clo_def = new_fun_definition(
+    `clo (rows:((int)list)list) (vis:(int)list) (stk:(int)list) (sp:int) : bool =
+       (!u. 0i <= u ==> u < ilength vis ==> marked vis u ==>
+            (onstk stk sp u ||
+             (!v. has_edge rows u v ==> marked vis v)))`);
+int _e_clo = cst_add_const_to_header(`clo`);
+
+thm clox_def = new_fun_definition(
+    `clox (rows:((int)list)list) (vis:(int)list) (stk:(int)list) (sp:int) (u:int) : bool =
+       (!w. 0i <= w ==> w < ilength vis ==> marked vis w ==>
+            (onstk stk sp w || w == u ||
+             (!v. has_edge rows w v ==> marked vis v)))`);
+int _e_clox = cst_add_const_to_header(`clox`);
+
+thm prefdone_def = new_fun_definition(
+    `prefdone (rows:((int)list)list) (vis:(int)list) (u:int) (j:int) : bool =
+       (!k. 0i <= k ==> k < j ==> marked vis (inth k (inth u rows)))`);
+int _e_prefdone = cst_add_const_to_header(`prefdone`);
+)]];
+
+[[tc::function(
+thm get_marked_def(void) { return marked_def; }
+)]];
+[[tc::function(
+thm get_has_edge_def(void) { return has_edge_def; }
+)]];
+[[tc::function(
+thm get_walk_def(void) { return walk_def; }
+)]];
+[[tc::function(
+thm get_reachable_def(void) { return reachable_def; }
+)]];
+[[tc::function(
+thm get_onstk_def(void) { return onstk_def; }
+)]];
+[[tc::function(
+thm get_wf_graph_def(void) { return wf_graph_def; }
+)]];
+[[tc::function(
+thm get_zarr_def(void) { return zarr_def; }
+)]];
+[[tc::function(
+thm get_count1_def(void) { return count1_def; }
+)]];
+[[tc::function(
+thm get_sound_def(void) { return sound_def; }
+)]];
+[[tc::function(
+thm get_stkok_def(void) { return stkok_def; }
+)]];
+[[tc::function(
+thm get_clo_def(void) { return clo_def; }
+)]];
+[[tc::function(
+thm get_clox_def(void) { return clox_def; }
+)]];
+[[tc::function(
+thm get_prefdone_def(void) { return prefdone_def; }
+)]];
+[[tc::function(
+thm get_reach_int_def(void) { return reach_int_def; }
+)]];
+
+[[tc::function(
+thm mk_cbit_zero(void) {
+  gnode root = gnode_new_with_ccl(`!(x:int). x == 0i ==> cbit x == 0i`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  CONV_WITH_ASMP_TAC(leaf, rewrite_conv, THM_LIST(cbit_def));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_cbit_nz(void) {
+  gnode root = gnode_new_with_ccl(`!(x:int). ~(x == 0i) ==> cbit x == 1i`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  CONV_WITH_ASMP_TAC(leaf, rewrite_conv, THM_LIST(cbit_def));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_cbit_bounds(void) {
+  gnode root = gnode_new_with_ccl(`!(x:int). 0i <= cbit x && cbit x <= 1i`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  gnode_list bs = BOOL_CASES_TAC(leaf, `(x:int) == 0i`, "Hb");
+  CONV_WITH_ASMP_TAC(bs[0], rewrite_conv,
+      THM_LIST(cbit_def, int_arith_rule(`(0i:int) <= 0i && (0i:int) <= 1i`)));
+  CONV_WITH_ASMP_TAC(bs[1], rewrite_conv,
+      THM_LIST(cbit_def, int_arith_rule(`(0i:int) <= 1i && (1i:int) <= 1i`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_zarr_nth(void) {
+  thm NT = get_theorem_by_name("NTH_DEF");
+  thm LEN = get_theorem_by_name("LENGTH");
+  gnode root = gnode_new_with_ccl(
+      `!(l:(int)list). zarr l ==> !(m:num). m < LENGTH l ==> NTH m l == 0i`);
+  gnode_list cs = INDUCT_TAC(root, `l:(int)list`);
+  CONV_TAC(cs[0], rewrite_conv(THM_LIST(LEN, arith_rule(`~((m:num) < 0)`))));
+  gnode c = AUTO_INTROS_TAC(cs[1]);
+  thm zsplit = eq_mp_rule(
+      apply_conversion(rewrite_conv(THM_LIST(zarr_def)), `zarr ((a0:int) :: (a1:(int)list))`),
+      assume_rule(`zarr ((a0:int) :: (a1:(int)list))`));
+  gnode_list ms = CASES_TAC(c, `m:num`, "Hm");
+  CONV_WITH_ASMP_TAC(ms[0], rewrite_conv, THM_LIST(NT, conjunct1_rule(zsplit)));
+  thm hlt = conv_rule(rewrite_conv(THM_LIST(
+                apply_conversion(rewrite_conv(THM_LIST(LEN)), `LENGTH ((a0:int) :: (a1:(int)list))`))),
+                assume_rule(`(m:num) < LENGTH ((a0:int) :: (a1:(int)list))`));
+  thm nlt = mp_rule(mp_rule(
+      arith_rule(`(m:num) < SUC (LENGTH (a1:(int)list)) ==> m == SUC n ==> n < LENGTH a1`),
+      hlt), assume_rule(`(m:num) == SUC n`));
+  thm ihi = mp_rule(spec_rule(`n:num`, mp_rule(
+      assume_rule(`zarr (a1:(int)list) ==> !(m:num). m < LENGTH (a1:(int)list) ==> NTH m a1 == 0i`),
+      conjunct2_rule(zsplit))), nlt);
+  CONV_WITH_ASMP_TAC(ms[1], rewrite_conv, THM_LIST(NT, ihi));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_zarr_inth(void) {
+  thm hz = assume_rule(`zarr (l:(int)list)`);
+  thm h1 = assume_rule(`0i <= (m:int)`);
+  thm h2 = assume_rule(`(m:int) < ilength (l:(int)list)`);
+  thm h2n = conv_rule(rewrite_conv(THM_LIST(mk_ilength_of_num_length())), h2);
+  thm mlt = mp_rule(mp_rule(specl_rule(TERM_LIST(`m:int`, `LENGTH (l:(int)list)`),
+                                       mk_int_lt_num_of_num()), h1), h2n);
+  thm got = mp_rule(spec_rule(`num_of_int (m:int)`,
+                mp_rule(spec_rule(`l:(int)list`, mk_zarr_nth()), hz)), mlt);
+  thm res = conv_rule(rewrite_conv(THM_LIST(gsym_rule(get_theorem_by_name("INTH_DEF")))), got);
+  return close_implication(
+      `!(l:(int)list) (m:int). zarr l ==> 0i <= m ==> m < ilength l ==> inth m l == 0i`, res);
+}
+)]];
+
+[[tc::function(
+thm mk_zarr_count(void) {
+  gnode root = gnode_new_with_ccl(`!(l:(int)list). zarr l ==> count1 l == 0i`);
+  gnode_list cs = INDUCT_TAC(root, `l:(int)list`);
+  CONV_TAC(cs[0], rewrite_conv(THM_LIST(count1_def)));
+  gnode c = AUTO_INTROS_TAC(cs[1]);
+  thm zsplit = eq_mp_rule(
+      apply_conversion(rewrite_conv(THM_LIST(zarr_def)), `zarr ((a0:int) :: (a1:(int)list))`),
+      assume_rule(`zarr ((a0:int) :: (a1:(int)list))`));
+  thm cb0 = mp_rule(spec_rule(`a0:int`, mk_cbit_zero()), conjunct1_rule(zsplit));
+  thm iht = mp_rule(assume_rule(`zarr (a1:(int)list) ==> count1 a1 == 0i`), conjunct2_rule(zsplit));
+  CONV_WITH_ASMP_TAC(c, rewrite_conv,
+      THM_LIST(count1_def, cb0, iht, int_arith_rule(`(0i:int) + 0i == 0i`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_count1_le(void) {
+  thm IL = get_theorem_by_name("ILENGTH_DEF");
+  gnode root = gnode_new_with_ccl(`!(l:(int)list). count1 l <= ilength l`);
+  gnode_list cs = INDUCT_TAC(root, `l:(int)list`);
+  CONV_TAC(cs[0], rewrite_conv(THM_LIST(count1_def, IL, int_arith_rule(`(0i:int) <= 0i`))));
+  thm step = mp_rule(mp_rule(int_arith_rule(
+      `0i <= cbit (a0:int) && cbit a0 <= 1i ==> count1 (a1:(int)list) <= ilength a1
+         ==> cbit a0 + count1 a1 <= 1i + ilength a1`),
+      spec_rule(`a0:int`, mk_cbit_bounds())),
+      assume_rule(`count1 (a1:(int)list) <= ilength a1`));
+  ACCEPT_TAC(CONV_TAC(cs[1], rewrite_conv(THM_LIST(count1_def, IL))), step);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_count1_replace_nth(void) {
+  thm NT = get_theorem_by_name("NTH_DEF");
+  thm RN = get_theorem_by_name("REPLACE_NTH_DEF");
+  thm LEN = get_theorem_by_name("LENGTH");
+  thm cb1 = mp_rule(spec_rule(`1i:int`, mk_cbit_nz()), int_arith_rule(`~((1i:int) == 0i)`));
+  gnode root = gnode_new_with_ccl(
+      `!(l:(int)list). !(k:num). k < LENGTH l ==> NTH k l == 0i ==>
+         count1 (REPLACE_NTH k 1i l) == count1 l + 1i`);
+  gnode_list cs = INDUCT_TAC(root, `l:(int)list`);
+  CONV_TAC(cs[0], rewrite_conv(THM_LIST(LEN, arith_rule(`~((k:num) < 0)`))));
+  gnode c = AUTO_INTROS_TAC(cs[1]);
+  gnode_list ks = CASES_TAC(c, `k:num`, "Hk");
+  thm a0z = conv_rule(rewrite_conv(THM_LIST(assume_rule(`(k:num) == 0`), NT)),
+                      assume_rule(`NTH (k:num) ((a0:int) :: (a1:(int)list)) == 0i`));
+  thm cb0 = mp_rule(spec_rule(`a0:int`, mk_cbit_zero()), a0z);
+  thm lhs0 = apply_conversion(rewrite_conv(THM_LIST(assume_rule(`(k:num) == 0`), RN, count1_def, cb1)),
+                              `count1 (REPLACE_NTH (k:num) 1i ((a0:int) :: (a1:(int)list)))`);
+  thm rhs0 = apply_conversion(rewrite_conv(THM_LIST(count1_def, cb0)),
+                              `count1 ((a0:int) :: (a1:(int)list)) + 1i`);
+  ACCEPT_TAC(ks[0], arith_bridge(lhs0, rhs0));
+  thm hlt = conv_rule(rewrite_conv(THM_LIST(
+                apply_conversion(rewrite_conv(THM_LIST(LEN)), `LENGTH ((a0:int) :: (a1:(int)list))`))),
+                assume_rule(`(k:num) < LENGTH ((a0:int) :: (a1:(int)list))`));
+  thm nlt = mp_rule(mp_rule(
+      arith_rule(`(k:num) < SUC (LENGTH (a1:(int)list)) ==> k == SUC n ==> n < LENGTH a1`),
+      hlt), assume_rule(`(k:num) == SUC n`));
+  thm nz = conv_rule(rewrite_conv(THM_LIST(assume_rule(`(k:num) == SUC n`), NT)),
+                     assume_rule(`NTH (k:num) ((a0:int) :: (a1:(int)list)) == 0i`));
+  thm ihi = mp_rule(mp_rule(spec_rule(`n:num`, assume_rule(
+      `!(k:num). k < LENGTH (a1:(int)list) ==> NTH k a1 == 0i
+         ==> count1 (REPLACE_NTH k 1i a1) == count1 a1 + 1i`)), nlt), nz);
+  thm lhs1 = apply_conversion(rewrite_conv(THM_LIST(assume_rule(`(k:num) == SUC n`), RN, count1_def, ihi)),
+                              `count1 (REPLACE_NTH (k:num) 1i ((a0:int) :: (a1:(int)list)))`);
+  thm rhs1 = apply_conversion(rewrite_conv(THM_LIST(count1_def)),
+                              `count1 ((a0:int) :: (a1:(int)list)) + 1i`);
+  ACCEPT_TAC(ks[1], arith_bridge(lhs1, rhs1));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_count1_mark(void) {
+  thm h1 = assume_rule(`0i <= (k:int)`);
+  thm h2 = assume_rule(`(k:int) < ilength (l:(int)list)`);
+  thm h3 = assume_rule(`inth (k:int) (l:(int)list) == 0i`);
+  thm h2n = conv_rule(rewrite_conv(THM_LIST(mk_ilength_of_num_length())), h2);
+  thm klt = mp_rule(mp_rule(specl_rule(TERM_LIST(`k:int`, `LENGTH (l:(int)list)`),
+                                       mk_int_lt_num_of_num()), h1), h2n);
+  thm h3n = conv_rule(rewrite_conv(THM_LIST(get_theorem_by_name("INTH_DEF"))), h3);
+  thm got = mp_rule(mp_rule(spec_rule(`num_of_int (k:int)`,
+                spec_rule(`l:(int)list`, mk_count1_replace_nth())), klt), h3n);
+  thm res = conv_rule(rewrite_conv(THM_LIST(gsym_rule(get_theorem_by_name("REPLACE_INTH_DEF")))), got);
+  return close_implication(
+      `!(l:(int)list) (k:int). 0i <= k ==> k < ilength l ==> inth k l == 0i
+         ==> count1 (replace_inth k 1i l) == count1 l + 1i`, res);
+}
+)]];
+
+[[tc::function(
+thm mk_has_edge_intro(void) {
+  thm body = conj_rule(assume_rule(`0i <= (k:int)`),
+               conj_rule(assume_rule(`(k:int) < ilength (inth (u:int) (rows:((int)list)list))`),
+                         assume_rule(`inth (k:int) (inth (u:int) (rows:((int)list)list)) == (v:int)`)));
+  thm ex = simple_exists_rule(`k:int`, body);
+  thm full = conj_rule(assume_rule(`0i <= (u:int)`),
+               conj_rule(assume_rule(`(u:int) < ilength (rows:((int)list)list)`), ex));
+  thm res = fold_at(has_edge_def, `has_edge (rows:((int)list)list) (u:int) (v:int)`, full);
+  return close_implication(
+      `!(rows:((int)list)list) (u:int) (k:int) (v:int). 0i <= u ==> u < ilength (rows:((int)list)list) ==> 0i <= k ==>
+         k < ilength (inth u (rows:((int)list)list)) ==> inth k (inth u (rows:((int)list)list)) == v ==> has_edge (rows:((int)list)list) u v`, res);
+}
+)]];
+
+[[tc::function(
+thm mk_edge_target_range(void) {
+  thm hwf = unfold_at(wf_graph_def, `wf_graph (rows:((int)list)list)`);
+  thm hed = unfold_at(has_edge_def, `has_edge (rows:((int)list)list) (u:int) (v:int)`);
+  thm hu0 = conjunct1_rule(hed);
+  thm hun = conjunct1_rule(conjunct2_rule(hed));
+  thm hex = conjunct2_rule(conjunct2_rule(hed));
+  thm bk = assume_rule(`0i <= (k_:int) && k_ < ilength (inth (u:int) (rows:((int)list)list)) &&
+                        inth k_ (inth u (rows:((int)list)list)) == (v:int)`);
+  thm bnds = mp_rule(mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`u:int`, `k_:int`), hwf), hu0), hun),
+      conjunct1_rule(bk)), conjunct1_rule(conjunct2_rule(bk)));
+  thm bnds2 = conv_rule(rewrite_conv(THM_LIST(conjunct2_rule(conjunct2_rule(bk)))), bnds);
+  thm res = choose_rule(`k_:int`, hex, bnds2);
+  return close_implication(
+      `!(rows:((int)list)list) (u:int) (v:int). wf_graph (rows:((int)list)list) ==> has_edge (rows:((int)list)list) u v ==> (0i <= v && v < ilength (rows:((int)list)list))`,
+      res);
+}
+)]];
+
+[[tc::function(
+thm mk_reach_refl(void) {
+  thm HD_ = get_theorem_by_name("HD");
+  thm LC = get_theorem_by_name("LAST_CLAUSES");
+  thm NCN = get_theorem_by_name("NOT_CONS_NIL");
+  thm body = by_rewrite(
+      `~([(s:int)] == ([]:(int)list)) && walk (rows:((int)list)list) [(s:int)] &&
+       HD [(s:int)] == (s:int) && LAST [(s:int)] == (s:int)`,
+      THM_LIST(walk_def, HD_, LC, NCN));
+  thm ex = exists_rule(
+      `?p. ~(p == ([]:(int)list)) && walk (rows:((int)list)list) p && HD p == (s:int) && LAST p == (s:int)`,
+      `[(s:int)]`, body);
+  thm res = fold_at(reachable_def, `reachable (rows:((int)list)list) (s:int) (s:int)`, ex);
+  return close_implication(`!(rows:((int)list)list) (s:int). reachable (rows:((int)list)list) s s`, res);
+}
+)]];
+
+[[tc::function(
+thm mk_walk_snoc(void) {
+  thm APP = get_theorem_by_name("APPEND");
+  thm HD_ = get_theorem_by_name("HD");
+  thm HDA = get_theorem_by_name("HD_APPEND");
+  thm LST = get_theorem_by_name("LAST");
+  thm LC = get_theorem_by_name("LAST_CLAUSES");
+  thm NCN = get_theorem_by_name("NOT_CONS_NIL");
+  gnode root = gnode_new_with_ccl(
+      `!(p:(int)list) (rows:((int)list)list) (v:int).
+         walk (rows:((int)list)list) p ==> ~(p == []) ==> has_edge (rows:((int)list)list) (LAST p) v ==> walk (rows:((int)list)list) (p ++ [v])`);
+  gnode_list cs = INDUCT_TAC(root, `p:(int)list`);
+  CONV_TAC(cs[0], rewrite_conv(THM_LIST(walk_def)));
+  gnode c = AUTO_INTROS_TAC(cs[1]);
+  gnode_list bs = BOOL_CASES_TAC(c, `(a1:(int)list) == ([]:(int)list)`, "Hnil");
+  thm he0 = conv_rule(rewrite_conv(THM_LIST(assume_rule(`(a1:(int)list) == ([]:(int)list)`), LC)),
+                      assume_rule(`has_edge (rows:((int)list)list) (LAST ((a0:int) :: (a1:(int)list))) (v:int)`));
+  CONV_WITH_ASMP_TAC(bs[0], rewrite_conv, THM_LIST(walk_def, APP, HD_, LC, NCN, he0));
+  thm nn = assume_rule(`~((a1:(int)list) == ([]:(int)list))`);
+  thm hda = conv_rule(rewrite_conv(THM_LIST(nn)),
+      apply_conversion(rewrite_conv(THM_LIST(HDA)), `HD ((a1:(int)list) ++ [(v:int)])`));
+  thm wsplit = conv_rule(rewrite_conv(THM_LIST(nn)),
+      unfold_at(walk_def, `walk (rows:((int)list)list) ((a0:int) :: (a1:(int)list))`));
+  thm hc = conjunct1_rule(wsplit);
+  thm wt = conjunct2_rule(wsplit);
+  thm leq = conv_rule(rewrite_conv(THM_LIST(nn)),
+      apply_conversion(rewrite_conv(THM_LIST(LST)), `LAST ((a0:int) :: (a1:(int)list))`));
+  thm he1 = conv_rule(rewrite_conv(THM_LIST(leq)),
+      assume_rule(`has_edge (rows:((int)list)list) (LAST ((a0:int) :: (a1:(int)list))) (v:int)`));
+  thm ih = assume_rule(
+      `!(rows:((int)list)list) (v:int). walk (rows:((int)list)list) (a1:(int)list) ==> ~(a1 == []) ==>
+         has_edge (rows:((int)list)list) (LAST a1) v ==> walk (rows:((int)list)list) (a1 ++ [v])`);
+  thm ihw = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`rows:((int)list)list`, `v:int`), ih), wt), nn), he1);
+  CONV_WITH_ASMP_TAC(bs[1], rewrite_conv, THM_LIST(walk_def, APP, hda, hc, ihw));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_reach_step(void) {
+  thm HDA = get_theorem_by_name("HD_APPEND");
+  thm LA = get_theorem_by_name("LAST_APPEND");
+  thm LC = get_theorem_by_name("LAST_CLAUSES");
+  thm NCN = get_theorem_by_name("NOT_CONS_NIL");
+  thm AEN = get_theorem_by_name("APPEND_EQ_NIL");
+  thm hp = assume_rule(`~((p_:(int)list) == ([]:(int)list)) && walk (rows:((int)list)list) p_ &&
+                        HD p_ == (s:int) && LAST p_ == (u:int)`);
+  thm hne = conjunct1_rule(hp);
+  thm hw = conjunct1_rule(conjunct2_rule(hp));
+  thm hhd = conjunct1_rule(conjunct2_rule(conjunct2_rule(hp)));
+  thm hla = conjunct2_rule(conjunct2_rule(conjunct2_rule(hp)));
+  thm he = conv_rule(rewrite_conv(THM_LIST(sym_rule(hla))),
+                     assume_rule(`has_edge (rows:((int)list)list) (u:int) (v:int)`));
+  thm w2 = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`p_:(int)list`, `rows:((int)list)list`, `v:int`), mk_walk_snoc()),
+      hw), hne), he);
+  thm hd2 = trans_rule(conv_rule(rewrite_conv(THM_LIST(hne)),
+                apply_conversion(rewrite_conv(THM_LIST(HDA)), `HD ((p_:(int)list) ++ [(v:int)])`)),
+                hhd);
+  thm la2 = apply_conversion(rewrite_conv(THM_LIST(LA, NCN, LC)),
+                             `LAST ((p_:(int)list) ++ [(v:int)])`);
+  thm ne2 = by_rewrite(`~((p_:(int)list) ++ [(v:int)] == ([]:(int)list))`, THM_LIST(AEN, NCN));
+  thm body = conj_rule(ne2, conj_rule(w2, conj_rule(hd2, la2)));
+  thm ex = exists_rule(
+      `?p. ~(p == ([]:(int)list)) && walk (rows:((int)list)list) p && HD p == (s:int) && LAST p == (v:int)`,
+      `(p_:(int)list) ++ [(v:int)]`, body);
+  thm folded = fold_at(reachable_def, `reachable (rows:((int)list)list) (s:int) (v:int)`, ex);
+  thm hex = unfold_at(reachable_def, `reachable (rows:((int)list)list) (s:int) (u:int)`);
+  thm res = choose_rule(`p_:(int)list`, hex, folded);
+  return close_implication(
+      `!(rows:((int)list)list) (s:int) (u:int) (v:int). reachable (rows:((int)list)list) s u ==> has_edge (rows:((int)list)list) u v
+         ==> reachable (rows:((int)list)list) s v`, res);
+}
+)]];
+
+[[tc::function(
+thm mk_closed_last(void) {
+  thm HD_ = get_theorem_by_name("HD");
+  thm LST = get_theorem_by_name("LAST");
+  thm LC = get_theorem_by_name("LAST_CLAUSES");
+  term clos = `!(w:int). 0i <= w ==> w < ilength (vis:(int)list) ==> marked vis w ==>
+                 (!(v:int). has_edge (rows:((int)list)list) w v ==> marked vis v)`;
+  gnode root = gnode_new_with_ccl(
+      `!(p:(int)list) (rows:((int)list)list) (vis:(int)list).
+         (!(w:int). 0i <= w ==> w < ilength vis ==> marked vis w ==>
+                    (!(v:int). has_edge (rows:((int)list)list) w v ==> marked vis v))
+         ==> wf_graph (rows:((int)list)list) ==> ilength vis == ilength (rows:((int)list)list)
+         ==> walk (rows:((int)list)list) p ==> ~(p == ([]:(int)list)) ==> 0i <= HD p ==> HD p < ilength (rows:((int)list)list)
+         ==> marked vis (HD p) ==> marked vis (LAST p)`);
+  gnode_list cs = INDUCT_TAC(root, `p:(int)list`);
+  CONV_TAC(cs[0], rewrite_conv(THM_LIST(marked_def)));
+  gnode c = AUTO_INTROS_TAC(cs[1]);
+  gnode_list bs = BOOL_CASES_TAC(c, `(a1:(int)list) == ([]:(int)list)`, "Hnil");
+  thm m0 = conv_rule(rewrite_conv(THM_LIST(HD_)),
+                     assume_rule(`marked (vis:(int)list) (HD ((a0:int) :: (a1:(int)list)))`));
+  CONV_WITH_ASMP_TAC(bs[0], rewrite_conv,
+      THM_LIST(assume_rule(`(a1:(int)list) == ([]:(int)list)`), LC, m0));
+  thm nn = assume_rule(`~((a1:(int)list) == ([]:(int)list))`);
+  thm hd0 = apply_conversion(rewrite_conv(THM_LIST(HD_)), `HD ((a0:int) :: (a1:(int)list))`);
+  thm ma0 = conv_rule(rewrite_conv(THM_LIST(hd0)),
+                      assume_rule(`marked (vis:(int)list) (HD ((a0:int) :: (a1:(int)list)))`));
+  thm a0nn = conv_rule(rewrite_conv(THM_LIST(hd0)),
+                       assume_rule(`0i <= HD ((a0:int) :: (a1:(int)list))`));
+  thm a0lt = conv_rule(rewrite_conv(THM_LIST(hd0)),
+                       assume_rule(`HD ((a0:int) :: (a1:(int)list)) < ilength (rows:((int)list)list)`));
+  thm a0ltv = mp_rule(mp_rule(int_arith_rule(
+      `(a0:int) < ilength (rows:((int)list)list) ==> ilength (vis:(int)list) == ilength (rows:((int)list)list)
+         ==> a0 < ilength vis`), a0lt),
+      assume_rule(`ilength (vis:(int)list) == ilength (rows:((int)list)list)`));
+  thm wsplit = conv_rule(rewrite_conv(THM_LIST(nn)),
+      unfold_at(walk_def, `walk (rows:((int)list)list) ((a0:int) :: (a1:(int)list))`));
+  thm hc = conjunct1_rule(wsplit);
+  thm wt = conjunct2_rule(wsplit);
+  thm cl = mp_rule(mp_rule(mp_rule(spec_rule(`a0:int`, assume_rule(clos)), a0nn), a0ltv), ma0);
+  thm mhd = mp_rule(spec_rule(`HD (a1:(int)list)`, cl), hc);
+  thm rng = mp_rule(mp_rule(specl_rule(TERM_LIST(`rows:((int)list)list`, `a0:int`,
+                                                 `HD (a1:(int)list)`), mk_edge_target_range()),
+                    assume_rule(`wf_graph (rows:((int)list)list)`)), hc);
+  thm ih = assume_rule(
+      `!(rows:((int)list)list) (vis:(int)list).
+         (!(w:int). 0i <= w ==> w < ilength vis ==> marked vis w ==>
+                    (!(v:int). has_edge (rows:((int)list)list) w v ==> marked vis v))
+         ==> wf_graph (rows:((int)list)list) ==> ilength vis == ilength (rows:((int)list)list)
+         ==> walk (rows:((int)list)list) (a1:(int)list) ==> ~(a1 == ([]:(int)list)) ==> 0i <= HD a1
+         ==> HD a1 < ilength (rows:((int)list)list) ==> marked vis (HD a1) ==> marked vis (LAST a1)`);
+  thm ihi = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`rows:((int)list)list`, `vis:(int)list`), ih),
+      assume_rule(clos)), assume_rule(`wf_graph (rows:((int)list)list)`)),
+      assume_rule(`ilength (vis:(int)list) == ilength (rows:((int)list)list)`)),
+      wt), nn), conjunct1_rule(rng)), conjunct2_rule(rng)), mhd);
+  thm leq = conv_rule(rewrite_conv(THM_LIST(nn)),
+      apply_conversion(rewrite_conv(THM_LIST(LST)), `LAST ((a0:int) :: (a1:(int)list))`));
+  CONV_WITH_ASMP_TAC(bs[1], rewrite_conv, THM_LIST(leq, ihi));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_mark_marks(void) {
+  thm eq = mp_rule(mp_rule(specl_rule(TERM_LIST(`i:int`, `1i:int`, `(vis:(int)list)`),
+                                      mk_inth_replace_inth_int()),
+                           assume_rule(`0i <= (i:int)`)),
+                   assume_rule(`(i:int) < ilength (vis:(int)list)`));
+  thm body = by_rewrite(`~(inth (i:int) (replace_inth (i:int) 1i (vis:(int)list)) == 0i)`,
+                        THM_LIST(eq, int_arith_rule(`~((1i:int) == 0i)`)));
+  thm res = fold_at(marked_def, `marked (replace_inth (i:int) 1i (vis:(int)list)) (i:int)`, body);
+  return close_implication(`!(vis:(int)list) (i:int). 0i <= i ==> i < ilength vis ==>
+                              marked (replace_inth i 1i vis) i`, res);
+}
+)]];
+
+[[tc::function(
+thm mk_marked_mono(void) {
+  gnode root = gnode_new_with_ccl(`!(vis:(int)list) (i:int) (w:int).
+      0i <= i ==> i < ilength vis ==> 0i <= w ==> marked vis w
+      ==> marked (replace_inth i 1i vis) w`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  gnode_list bs = BOOL_CASES_TAC(leaf, `(w:int) == (i:int)`, "Hwi");
+  thm here = mp_rule(mp_rule(specl_rule(TERM_LIST(`(vis:(int)list)`, `i:int`), mk_mark_marks()),
+                             assume_rule(`0i <= (i:int)`)),
+                     assume_rule(`(i:int) < ilength (vis:(int)list)`));
+  CONV_WITH_ASMP_TAC(bs[0], rewrite_conv, THM_LIST(assume_rule(`(w:int) == (i:int)`), here));
+  thm other = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`w:int`, `i:int`, `1i:int`, `(vis:(int)list)`), mk_inth_replace_other()),
+      assume_rule(`0i <= (w:int)`)), assume_rule(`0i <= (i:int)`)),
+      assume_rule(`~((w:int) == (i:int))`));
+  thm mvw = unfold_at(marked_def, `marked (vis:(int)list) (w:int)`);
+  CONV_WITH_ASMP_TAC(bs[1], rewrite_conv, THM_LIST(marked_def, other, mvw));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_marked_inv(void) {
+  gnode root = gnode_new_with_ccl(`!(vis:(int)list) (i:int) (w:int).
+      0i <= i ==> 0i <= w ==> marked (replace_inth i 1i vis) w ==> ((w == i) || marked vis w)`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  gnode_list bs = BOOL_CASES_TAC(leaf, `(w:int) == (i:int)`, "Hwi");
+  CONV_WITH_ASMP_TAC(bs[0], rewrite_conv, THM_LIST(assume_rule(`(w:int) == (i:int)`)));
+  thm other = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`w:int`, `i:int`, `1i:int`, `(vis:(int)list)`), mk_inth_replace_other()),
+      assume_rule(`0i <= (w:int)`)), assume_rule(`0i <= (i:int)`)),
+      assume_rule(`~((w:int) == (i:int))`));
+  thm mv = conv_rule(rewrite_conv(THM_LIST(other)),
+      unfold_at(marked_def, `marked (replace_inth (i:int) 1i (vis:(int)list)) (w:int)`));
+  thm mvis = fold_at(marked_def, `marked (vis:(int)list) (w:int)`, mv);
+  CONV_WITH_ASMP_TAC(bs[1], rewrite_conv, THM_LIST(mvis));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_onstk_mono(void) {
+  thm hex = unfold_at(onstk_def, `onstk (stk:(int)list) (sp:int) (w:int)`);
+  thm bk = assume_rule(`0i <= (k_:int) && k_ < (sp:int) && inth k_ (stk:(int)list) == (w:int)`);
+  thm k0 = conjunct1_rule(bk);
+  thm klt = conjunct1_rule(conjunct2_rule(bk));
+  thm keq = conjunct2_rule(conjunct2_rule(bk));
+  thm kne = mp_rule(mp_rule(int_arith_rule(`(k_:int) < (sp:int) ==> 0i <= sp ==> ~(k_ == sp)`), klt),
+                    assume_rule(`0i <= (sp:int)`));
+  thm same = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`k_:int`, `sp:int`, `v:int`, `(stk:(int)list)`), mk_inth_replace_other()),
+      k0), assume_rule(`0i <= (sp:int)`)), kne);
+  thm body = conj_rule(k0, conj_rule(
+      mp_rule(int_arith_rule(`(k_:int) < (sp:int) ==> k_ < sp + 1i`), klt),
+      trans_rule(same, keq)));
+  thm ex = simple_exists_rule(`k_:int`, body);
+  thm on = fold_at(onstk_def,
+      `onstk (replace_inth (sp:int) (v:int) (stk:(int)list)) ((sp:int) + 1i) (w:int)`, ex);
+  thm res = choose_rule(`k_:int`, hex, on);
+  return close_implication(`!(stk:(int)list) (sp:int) (v:int) (w:int). 0i <= sp ==> onstk stk sp w
+                             ==> onstk (replace_inth sp v stk) (sp + 1i) w`, res);
+}
+)]];
+
+[[tc::function(
+thm mk_onstk_here(void) {
+  thm eq = mp_rule(mp_rule(specl_rule(TERM_LIST(`sp:int`, `v:int`, `(stk:(int)list)`),
+                                      mk_inth_replace_inth_int()),
+                           assume_rule(`0i <= (sp:int)`)),
+                   assume_rule(`(sp:int) < ilength (stk:(int)list)`));
+  thm body = conj_rule(assume_rule(`0i <= (sp:int)`),
+               conj_rule(int_arith_rule(`(sp:int) < (sp:int) + 1i`), eq));
+  thm ex = exists_rule(
+      `?k. 0i <= k && k < (sp:int) + 1i &&
+           inth k (replace_inth (sp:int) (v:int) (stk:(int)list)) == (v:int)`,
+      `sp:int`, body);
+  thm on = fold_at(onstk_def,
+      `onstk (replace_inth (sp:int) (v:int) (stk:(int)list)) ((sp:int) + 1i) (v:int)`, ex);
+  return close_implication(`!(stk:(int)list) (sp:int) (v:int). 0i <= sp ==> sp < ilength stk
+                             ==> onstk (replace_inth sp v stk) (sp + 1i) v`, on);
+}
+)]];
+
+[[tc::function(
+thm mk_onstk_pop(void) {
+  thm hex = unfold_at(onstk_def, `onstk (stk:(int)list) (sp:int) (w:int)`);
+  thm bk = assume_rule(`0i <= (k_:int) && k_ < (sp:int) && inth k_ (stk:(int)list) == (w:int)`);
+  thm k0 = conjunct1_rule(bk);
+  thm klt = conjunct1_rule(conjunct2_rule(bk));
+  thm keq = conjunct2_rule(conjunct2_rule(bk));
+  thm c1 = disj1_rule(conv_rule(rewrite_conv(THM_LIST(assume_rule(`(k_:int) == (sp:int) - 1i`))), keq),
+                      `onstk (stk:(int)list) ((sp:int) - 1i) (w:int)`);
+  thm klt2 = mp_rule(mp_rule(
+      int_arith_rule(`(k_:int) < (sp:int) ==> ~(k_ == sp - 1i) ==> k_ < sp - 1i`), klt),
+      assume_rule(`~((k_:int) == (sp:int) - 1i)`));
+  thm ex2 = simple_exists_rule(`k_:int`, conj_rule(k0, conj_rule(klt2, keq)));
+  thm on2 = fold_at(onstk_def, `onstk (stk:(int)list) ((sp:int) - 1i) (w:int)`, ex2);
+  thm c2 = disj2_rule(`inth ((sp:int) - 1i) (stk:(int)list) == (w:int)`, on2);
+  thm joined = disj_cases_rule(
+      spec_rule(`(k_:int) == (sp:int) - 1i`, get_theorem_by_name("EXCLUDED_MIDDLE")), c1, c2);
+  thm res = choose_rule(`k_:int`, hex, joined);
+  return close_implication(`!(stk:(int)list) (sp:int) (w:int). onstk stk sp w
+                             ==> ((inth (sp - 1i) stk == w) || onstk stk (sp - 1i) w)`, res);
+}
+)]];
+
+[[tc::function(
+thm mk_onstk_empty(void) {
+  thm bk = assume_rule(`0i <= (k_:int) && k_ < 0i && inth k_ (stk:(int)list) == (w:int)`);
+  thm fls = mp_rule(mp_rule(int_arith_rule(`0i <= (k_:int) ==> (k_:int) < 0i ==> F`),
+                            conjunct1_rule(bk)), conjunct1_rule(conjunct2_rule(bk)));
+  thm f2 = choose_rule(`k_:int`, unfold_at(onstk_def, `onstk (stk:(int)list) 0i (w:int)`), fls);
+  return gen_rule(`(stk:(int)list)`,
+           gen_rule(`w:int`, not_intro(`onstk (stk:(int)list) 0i (w:int)`, f2)));
+}
+)]];
+
+[[tc::function(
+thm mk_only_start_marked(void) {
+  thm inv = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis0:(int)list)`, `s:int`, `uu:int`), mk_marked_inv()),
+      assume_rule(`0i <= (s:int)`)), assume_rule(`0i <= (uu:int)`)),
+      assume_rule(`marked (replace_inth (s:int) 1i (vis0:(int)list)) (uu:int)`));
+  thm z = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis0:(int)list)`, `uu:int`), mk_zarr_inth()),
+      assume_rule(`zarr (vis0:(int)list)`)), assume_rule(`0i <= (uu:int)`)),
+      assume_rule(`(uu:int) < ilength (vis0:(int)list)`));
+  thm mvu = unfold_at(marked_def, `marked (vis0:(int)list) (uu:int)`);
+  thm c2 = false_elim_rule(contra(mvu, z), `(uu:int) == (s:int)`);
+  thm res = disj_cases_rule(inv, assume_rule(`(uu:int) == (s:int)`), c2);
+  return close_implication(`!(vis0:(int)list) (s:int) (uu:int). zarr vis0 ==> 0i <= s ==>
+      0i <= uu ==> uu < ilength vis0 ==> marked (replace_inth s 1i vis0) uu ==> uu == s`, res);
+}
+)]];
+
+[[tc::function(
+thm mk_entry_sound(void) {
+  gnode root = gnode_new_with_ccl(`!(rows:((int)list)list) (vis0:(int)list) (s:int) (n:int).
+      ilength vis0 == n ==> ilength (rows:((int)list)list) == n ==> zarr vis0 ==>
+      0i <= s ==> s < n ==> sound rows (replace_inth s 1i vis0) s`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(sound_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm lenV = specl_rule(TERM_LIST(`s:int`, `1i:int`, `(vis0:(int)list)`),
+                        mk_replace_inth_length_int());
+  thm ult = conv_rule(rewrite_conv(THM_LIST(lenV)),
+      assume_rule(`(u:int) < ilength (replace_inth (s:int) 1i (vis0:(int)list))`));
+  thm ueq = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis0:(int)list)`, `s:int`, `u:int`), mk_only_start_marked()),
+      assume_rule(`zarr (vis0:(int)list)`)), assume_rule(`0i <= (s:int)`)),
+      assume_rule(`0i <= (u:int)`)), ult),
+      assume_rule(`marked (replace_inth (s:int) 1i (vis0:(int)list)) (u:int)`));
+  CONV_WITH_ASMP_TAC(l3, rewrite_conv, THM_LIST(ueq,
+      specl_rule(TERM_LIST(`(rows:((int)list)list)`, `s:int`), mk_reach_refl())));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_entry_stkok(void) {
+  gnode root = gnode_new_with_ccl(`!(vis0:(int)list) (stk0:(int)list) (s:int) (n:int).
+      ilength vis0 == n ==> ilength stk0 == n ==> 0i <= s ==> s < n ==>
+      stkok (replace_inth s 1i vis0) (replace_inth 0i s stk0) 1i`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(stkok_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm npos = mp_rule(mp_rule(int_arith_rule(
+      `0i <= (s:int) ==> (s:int) < (n:int) ==> 0i < n`), assume_rule(`0i <= (s:int)`)),
+      assume_rule(`(s:int) < (n:int)`));
+  thm slen = mp_rule(int_arith_rule(`0i < (n:int) ==> ilength (stk0:(int)list) == n ==> 0i < ilength stk0`), npos);
+  thm slen2 = mp_rule(slen, assume_rule(`ilength (stk0:(int)list) == (n:int)`));
+  thm inth0 = mp_rule(mp_rule(specl_rule(TERM_LIST(`0i:int`, `s:int`, `(stk0:(int)list)`),
+                                         mk_inth_replace_inth_int()),
+                              int_arith_rule(`(0i:int) <= 0i`)), slen2);
+  thm lenV = specl_rule(TERM_LIST(`s:int`, `1i:int`, `(vis0:(int)list)`),
+                        mk_replace_inth_length_int());
+  thm sltv = mp_rule(mp_rule(mp_rule(int_arith_rule(
+      `(s:int) < (n:int) ==> ilength (vis0:(int)list) == n ==>
+       ilength (replace_inth (s:int) 1i (vis0:(int)list)) == ilength vis0 ==>
+       s < ilength (replace_inth (s:int) 1i (vis0:(int)list))`),
+      assume_rule(`(s:int) < (n:int)`)), assume_rule(`ilength (vis0:(int)list) == (n:int)`)), lenV);
+  thm mrk = mp_rule(mp_rule(specl_rule(TERM_LIST(`(vis0:(int)list)`, `s:int`), mk_mark_marks()),
+      assume_rule(`0i <= (s:int)`)),
+      mp_rule(mp_rule(int_arith_rule(`(s:int) < (n:int) ==> ilength (vis0:(int)list) == n ==> s < ilength vis0`),
+              assume_rule(`(s:int) < (n:int)`)), assume_rule(`ilength (vis0:(int)list) == (n:int)`)));
+  thm keq = mp_rule(mp_rule(int_arith_rule(`0i <= (k:int) ==> (k:int) < 1i ==> k == 0i`),
+      assume_rule(`0i <= (k:int)`)), assume_rule(`(k:int) < 1i`));
+  CONV_WITH_ASMP_TAC(l3, rewrite_conv, THM_LIST(keq, inth0, sltv, mrk));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_entry_clo(void) {
+  gnode root = gnode_new_with_ccl(`!(rows:((int)list)list) (vis0:(int)list) (stk0:(int)list) (s:int) (n:int).
+      ilength vis0 == n ==> ilength stk0 == n ==> ilength (rows:((int)list)list) == n ==>
+      zarr vis0 ==> 0i <= s ==> s < n ==>
+      clo rows (replace_inth s 1i vis0) (replace_inth 0i s stk0) 1i`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(clo_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm lenV = specl_rule(TERM_LIST(`s:int`, `1i:int`, `(vis0:(int)list)`),
+                        mk_replace_inth_length_int());
+  thm ult = conv_rule(rewrite_conv(THM_LIST(lenV)),
+      assume_rule(`(u:int) < ilength (replace_inth (s:int) 1i (vis0:(int)list))`));
+  thm ueq = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis0:(int)list)`, `s:int`, `u:int`), mk_only_start_marked()),
+      assume_rule(`zarr (vis0:(int)list)`)), assume_rule(`0i <= (s:int)`)),
+      assume_rule(`0i <= (u:int)`)), ult),
+      assume_rule(`marked (replace_inth (s:int) 1i (vis0:(int)list)) (u:int)`));
+  thm npos = mp_rule(mp_rule(int_arith_rule(
+      `0i <= (s:int) ==> (s:int) < (n:int) ==> 0i < n`), assume_rule(`0i <= (s:int)`)),
+      assume_rule(`(s:int) < (n:int)`));
+  thm slen2 = mp_rule(mp_rule(int_arith_rule(
+      `0i < (n:int) ==> ilength (stk0:(int)list) == n ==> 0i < ilength stk0`), npos),
+      assume_rule(`ilength (stk0:(int)list) == (n:int)`));
+  thm on0 = mp_rule(mp_rule(specl_rule(TERM_LIST(`(stk0:(int)list)`, `0i:int`, `s:int`),
+                                       mk_onstk_here()),
+                            int_arith_rule(`(0i:int) <= 0i`)), slen2);
+  thm on1 = conv_rule(rewrite_conv(THM_LIST(int_arith_rule(`(0i:int) + 1i == 1i`))), on0);
+  CONV_WITH_ASMP_TAC(l3, rewrite_conv, THM_LIST(ueq, on1));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_entry_count(void) {
+  thm z = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis0:(int)list)`, `s:int`), mk_zarr_inth()),
+      assume_rule(`zarr (vis0:(int)list)`)), assume_rule(`0i <= (s:int)`)),
+      assume_rule(`(s:int) < ilength (vis0:(int)list)`));
+  thm cm = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis0:(int)list)`, `s:int`), mk_count1_mark()),
+      assume_rule(`0i <= (s:int)`)), assume_rule(`(s:int) < ilength (vis0:(int)list)`)), z);
+  thm zc = mp_rule(spec_rule(`(vis0:(int)list)`, mk_zarr_count()),
+                   assume_rule(`zarr (vis0:(int)list)`));
+  thm r = conv_rule(rewrite_conv(THM_LIST(zc, int_arith_rule(`(0i:int) + 1i == 1i`))), cm);
+  return close_implication(`!(vis0:(int)list) (s:int). zarr vis0 ==> 0i <= s ==>
+      s < ilength vis0 ==> count1 (replace_inth s 1i vis0) == 1i`, r);
+}
+)]];
+
+[[tc::function(
+thm mk_pop_top(void) {
+  thm sk = unfold_at(stkok_def, `stkok (vis:(int)list) (stk:(int)list) (sp:int)`);
+  thm got = mp_rule(mp_rule(spec_rule(`(sp:int) - 1i`, sk),
+      mp_rule(int_arith_rule(`1i <= (sp:int) ==> 0i <= sp - 1i`), assume_rule(`1i <= (sp:int)`))),
+      mp_rule(int_arith_rule(`1i <= (sp:int) ==> (sp:int) - 1i < sp`), assume_rule(`1i <= (sp:int)`)));
+  return close_implication(`!(vis:(int)list) (stk:(int)list) (sp:int). 1i <= sp ==>
+      stkok vis stk sp ==> (0i <= inth (sp - 1i) stk && inth (sp - 1i) stk < ilength vis &&
+                            marked vis (inth (sp - 1i) stk))`, got);
+}
+)]];
+
+[[tc::function(
+thm mk_pop_stkok(void) {
+  gnode root = gnode_new_with_ccl(`!(vis:(int)list) (stk:(int)list) (sp:int).
+      stkok vis stk sp ==> stkok vis stk (sp - 1i)`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(stkok_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm sk = unfold_at(stkok_def, `stkok (vis:(int)list) (stk:(int)list) (sp:int)`);
+  thm got = mp_rule(mp_rule(spec_rule(`k:int`, sk), assume_rule(`0i <= (k:int)`)),
+      mp_rule(int_arith_rule(`(k:int) < (sp:int) - 1i ==> k < sp`),
+              assume_rule(`(k:int) < (sp:int) - 1i`)));
+  ACCEPT_TAC(l3, got);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pop_clox(void) {
+  term A = `onstk (stk:(int)list) ((sp:int) - 1i) (w:int)`;
+  term B = `(w:int) == inth ((sp:int) - 1i) (stk:(int)list)`;
+  term C = `!(v:int). has_edge (rows:((int)list)list) (w:int) v ==> marked (vis:(int)list) v`;
+  gnode root = gnode_new_with_ccl(`!(rows:((int)list)list) (vis:(int)list) (stk:(int)list) (sp:int).
+      clo rows vis stk sp ==> clox rows vis stk (sp - 1i) (inth (sp - 1i) stk)`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(clox_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm at_w = mp_rule(mp_rule(mp_rule(
+      spec_rule(`w:int`, unfold_at(clo_def, `clo (rows:((int)list)list) (vis:(int)list) (stk:(int)list) (sp:int)`)),
+      assume_rule(`0i <= (w:int)`)), assume_rule(`(w:int) < ilength (vis:(int)list)`)),
+      assume_rule(`marked (vis:(int)list) (w:int)`));
+  thm popd = mp_rule(specl_rule(TERM_LIST(`(stk:(int)list)`, `sp:int`, `w:int`), mk_onstk_pop()),
+                     assume_rule(`onstk (stk:(int)list) (sp:int) (w:int)`));
+  thm sub1 = disj2_rule(A, disj1_rule(
+      sym_rule(assume_rule(`inth ((sp:int) - 1i) (stk:(int)list) == (w:int)`)), C));
+  thm sub2 = disj1_rule(assume_rule(A), mk_disj(B, C));
+  thm caseA = disj_cases_rule(popd, sub1, sub2);
+  thm caseC = disj2_rule(A, disj2_rule(B, assume_rule(C)));
+  ACCEPT_TAC(l3, disj_cases_rule(at_w, caseA, caseC));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_prefdone_zero(void) {
+  gnode root = gnode_new_with_ccl(`!(rows:((int)list)list) (vis:(int)list) (pu:int).
+      prefdone rows vis pu 0i`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(prefdone_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  CONTR_TAC(l3, mp_rule(mp_rule(int_arith_rule(`0i <= (k:int) ==> (k:int) < 0i ==> F`),
+      assume_rule(`0i <= (k:int)`)), assume_rule(`(k:int) < 0i`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pref_step_seen(void) {
+  gnode root = gnode_new_with_ccl(`!(rows:((int)list)list) (vis:(int)list) (pu:int) (jj:int).
+      0i <= jj ==> marked vis (inth jj (inth pu rows)) ==> prefdone rows vis pu jj
+      ==> prefdone rows vis pu (jj + 1i)`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(prefdone_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm pd = unfold_at(prefdone_def,
+      `prefdone (rows:((int)list)list) (vis:(int)list) (pu:int) (jj:int)`);
+  thm em = mp_rule(mp_rule(int_arith_rule(
+      `0i <= (k:int) ==> (k:int) < (jj:int) + 1i ==> (k < jj) || (k == jj)`),
+      assume_rule(`0i <= (k:int)`)), assume_rule(`(k:int) < (jj:int) + 1i`));
+  thm c1 = mp_rule(mp_rule(spec_rule(`k:int`, pd), assume_rule(`0i <= (k:int)`)),
+                   assume_rule(`(k:int) < (jj:int)`));
+  thm c2 = conv_rule(rewrite_conv(THM_LIST(sym_rule(assume_rule(`(k:int) == (jj:int)`)))),
+      assume_rule(`marked (vis:(int)list) (inth (jj:int) (inth (pu:int) (rows:((int)list)list)))`));
+  ACCEPT_TAC(l3, disj_cases_rule(em, c1, c2));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_prefdone_all(void) {
+  gnode root = gnode_new_with_ccl(`!(rows:((int)list)list) (vis:(int)list) (pu:int).
+      prefdone rows vis pu (ilength (inth pu rows)) ==>
+      (!(v:int). has_edge rows pu v ==> marked vis v)`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  thm hex = conjunct2_rule(conjunct2_rule(
+      unfold_at(has_edge_def, `has_edge (rows:((int)list)list) (pu:int) (v:int)`)));
+  thm bk = assume_rule(`0i <= (k_:int) && k_ < ilength (inth (pu:int) (rows:((int)list)list)) &&
+                        inth k_ (inth pu rows) == (v:int)`);
+  thm pd = unfold_at(prefdone_def, `prefdone (rows:((int)list)list) (vis:(int)list) (pu:int)
+                                      (ilength (inth pu rows))`);
+  thm got = mp_rule(mp_rule(spec_rule(`k_:int`, pd), conjunct1_rule(bk)),
+                    conjunct1_rule(conjunct2_rule(bk)));
+  thm got2 = conv_rule(rewrite_conv(THM_LIST(conjunct2_rule(conjunct2_rule(bk)))), got);
+  ACCEPT_TAC(leaf, choose_rule(`k_:int`, hex, got2));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_inner_exit_clo(void) {
+  term A = `onstk (stk:(int)list) (sp:int) (u:int)`;
+  term C = `!(v:int). has_edge (rows:((int)list)list) (u:int) v ==> marked (vis:(int)list) v`;
+  gnode root = gnode_new_with_ccl(`!(rows:((int)list)list) (vis:(int)list) (stk:(int)list)
+      (sp:int) (pu:int).
+      prefdone rows vis pu (ilength (inth pu rows)) ==> clox rows vis stk sp pu
+      ==> clo rows vis stk sp`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(clo_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm at_u = mp_rule(mp_rule(mp_rule(
+      spec_rule(`u:int`, unfold_at(clox_def,
+          `clox (rows:((int)list)list) (vis:(int)list) (stk:(int)list) (sp:int) (pu:int)`)),
+      assume_rule(`0i <= (u:int)`)), assume_rule(`(u:int) < ilength (vis:(int)list)`)),
+      assume_rule(`marked (vis:(int)list) (u:int)`));
+  thm allpu = mp_rule(specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(vis:(int)list)`, `pu:int`),
+                                 mk_prefdone_all()),
+      assume_rule(`prefdone (rows:((int)list)list) (vis:(int)list) (pu:int)
+                     (ilength (inth pu rows))`));
+  thm caseB = disj2_rule(A, conv_rule(rewrite_conv(THM_LIST(
+      sym_rule(assume_rule(`(u:int) == (pu:int)`)))), allpu));
+  thm caseC = disj2_rule(A, assume_rule(C));
+  thm caseBC = disj_cases_rule(assume_rule(mk_disj(`(u:int) == (pu:int)`, C)), caseB, caseC);
+  thm caseA = disj1_rule(assume_rule(A), C);
+  ACCEPT_TAC(l3, disj_cases_rule(at_u, caseA, caseBC));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_fresh_sound(void) {
+  gnode root = gnode_new_with_ccl(`!(rows:((int)list)list) (vis:(int)list) (s:int) (pu:int) (nv:int).
+      ilength vis == ilength (rows:((int)list)list) ==> 0i <= pu ==> pu < ilength vis ==>
+      0i <= nv ==> nv < ilength vis ==> marked vis pu ==> has_edge rows pu nv ==>
+      sound rows vis s ==> sound rows (replace_inth nv 1i vis) s`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(sound_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm lenV = specl_rule(TERM_LIST(`nv:int`, `1i:int`, `(vis:(int)list)`),
+                        mk_replace_inth_length_int());
+  thm sd = unfold_at(sound_def, `sound (rows:((int)list)list) (vis:(int)list) (s:int)`);
+  thm inv = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis:(int)list)`, `nv:int`, `u:int`), mk_marked_inv()),
+      assume_rule(`0i <= (nv:int)`)), assume_rule(`0i <= (u:int)`)),
+      assume_rule(`marked (replace_inth (nv:int) 1i (vis:(int)list)) (u:int)`));
+  gnode_list cs = DISJ_CASES_TAC(l3, inv, "Hc");
+  thm rpu = mp_rule(mp_rule(mp_rule(spec_rule(`pu:int`, sd), assume_rule(`0i <= (pu:int)`)),
+      assume_rule(`(pu:int) < ilength (vis:(int)list)`)),
+      assume_rule(`marked (vis:(int)list) (pu:int)`));
+  thm rnv = mp_rule(mp_rule(specl_rule(TERM_LIST(`(rows:((int)list)list)`, `s:int`, `pu:int`,
+                                                 `nv:int`), mk_reach_step()), rpu),
+      assume_rule(`has_edge (rows:((int)list)list) (pu:int) (nv:int)`));
+  ACCEPT_TAC(CONV_TAC(cs[0], rewrite_conv(THM_LIST(assume_rule(`(u:int) == (nv:int)`)))), rnv);
+  thm ult = conv_rule(rewrite_conv(THM_LIST(lenV)),
+      assume_rule(`(u:int) < ilength (replace_inth (nv:int) 1i (vis:(int)list))`));
+  ACCEPT_TAC(cs[1], mp_rule(mp_rule(mp_rule(spec_rule(`u:int`, sd),
+      assume_rule(`0i <= (u:int)`)), ult), assume_rule(`marked (vis:(int)list) (u:int)`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_fresh_stkok(void) {
+  gnode root = gnode_new_with_ccl(`!(vis:(int)list) (stk:(int)list) (sp:int) (nv:int).
+      0i <= sp ==> sp < ilength stk ==> 0i <= nv ==> nv < ilength vis ==>
+      stkok vis stk sp ==>
+      stkok (replace_inth nv 1i vis) (replace_inth sp nv stk) (sp + 1i)`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(stkok_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm lenV = specl_rule(TERM_LIST(`nv:int`, `1i:int`, `(vis:(int)list)`),
+                        mk_replace_inth_length_int());
+  thm em = mp_rule(mp_rule(int_arith_rule(
+      `0i <= (k:int) ==> (k:int) < (sp:int) + 1i ==> (k < sp) || (k == sp)`),
+      assume_rule(`0i <= (k:int)`)), assume_rule(`(k:int) < (sp:int) + 1i`));
+  gnode_list cs = DISJ_CASES_TAC(l3, em, "Hc");
+  thm kne = mp_rule(mp_rule(int_arith_rule(`(k:int) < (sp:int) ==> 0i <= sp ==> ~(k == sp)`),
+      assume_rule(`(k:int) < (sp:int)`)), assume_rule(`0i <= (sp:int)`));
+  thm same = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`k:int`, `sp:int`, `nv:int`, `(stk:(int)list)`), mk_inth_replace_other()),
+      assume_rule(`0i <= (k:int)`)), assume_rule(`0i <= (sp:int)`)), kne);
+  thm sk = mp_rule(mp_rule(spec_rule(`k:int`,
+      unfold_at(stkok_def, `stkok (vis:(int)list) (stk:(int)list) (sp:int)`)),
+      assume_rule(`0i <= (k:int)`)), assume_rule(`(k:int) < (sp:int)`));
+  thm mono = mp_rule(mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis:(int)list)`, `nv:int`, `inth (k:int) (stk:(int)list)`),
+                 mk_marked_mono()),
+      assume_rule(`0i <= (nv:int)`)), assume_rule(`(nv:int) < ilength (vis:(int)list)`)),
+      conjunct1_rule(sk)), conjunct2_rule(conjunct2_rule(sk)));
+  ACCEPT_TAC(CONV_TAC(cs[0], rewrite_conv(THM_LIST(same, lenV))),
+             conj_rule(conjunct1_rule(sk), conj_rule(conjunct1_rule(conjunct2_rule(sk)), mono)));
+  thm here = mp_rule(mp_rule(specl_rule(TERM_LIST(`sp:int`, `nv:int`, `(stk:(int)list)`),
+      mk_inth_replace_inth_int()), assume_rule(`0i <= (sp:int)`)),
+      assume_rule(`(sp:int) < ilength (stk:(int)list)`));
+  thm mrk = mp_rule(mp_rule(specl_rule(TERM_LIST(`(vis:(int)list)`, `nv:int`), mk_mark_marks()),
+      assume_rule(`0i <= (nv:int)`)), assume_rule(`(nv:int) < ilength (vis:(int)list)`));
+  ACCEPT_TAC(CONV_TAC(cs[1], rewrite_conv(THM_LIST(assume_rule(`(k:int) == (sp:int)`), here, lenV))),
+             conj_rule(assume_rule(`0i <= (nv:int)`),
+                       conj_rule(assume_rule(`(nv:int) < ilength (vis:(int)list)`), mrk)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_fresh_clox(void) {
+  term V = `replace_inth (nv:int) 1i (vis:(int)list)`;
+  term A = `onstk (replace_inth (sp:int) (nv:int) (stk:(int)list)) ((sp:int) + 1i) (w:int)`;
+  term B = `(w:int) == (pu:int)`;
+  term C = `!(v:int). has_edge (rows:((int)list)list) (w:int) v ==>
+              marked (replace_inth (nv:int) 1i (vis:(int)list)) v`;
+  term Cvis = `!(v:int). has_edge (rows:((int)list)list) (w:int) v ==> marked (vis:(int)list) v`;
+  gnode root = gnode_new_with_ccl(`!(rows:((int)list)list) (vis:(int)list) (stk:(int)list)
+      (sp:int) (pu:int) (nv:int).
+      wf_graph (rows:((int)list)list) ==> ilength vis == ilength rows ==>
+      0i <= sp ==> sp < ilength stk ==> 0i <= nv ==> nv < ilength vis ==>
+      clox rows vis stk sp pu ==>
+      clox rows (replace_inth nv 1i vis) (replace_inth sp nv stk) (sp + 1i) pu`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(clox_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm lenV = specl_rule(TERM_LIST(`nv:int`, `1i:int`, `(vis:(int)list)`),
+                        mk_replace_inth_length_int());
+  thm inv = mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis:(int)list)`, `nv:int`, `w:int`), mk_marked_inv()),
+      assume_rule(`0i <= (nv:int)`)), assume_rule(`0i <= (w:int)`)),
+      assume_rule(`marked (replace_inth (nv:int) 1i (vis:(int)list)) (w:int)`));
+  gnode_list cs = DISJ_CASES_TAC(l3, inv, "Hc");
+  thm here = mp_rule(mp_rule(specl_rule(TERM_LIST(`(stk:(int)list)`, `sp:int`, `nv:int`),
+      mk_onstk_here()), assume_rule(`0i <= (sp:int)`)),
+      assume_rule(`(sp:int) < ilength (stk:(int)list)`));
+  ACCEPT_TAC(CONV_TAC(cs[0], rewrite_conv(THM_LIST(assume_rule(`(w:int) == (nv:int)`)))),
+      disj1_rule(here, mk_disj(`(nv:int) == (pu:int)`,
+          `!(v:int). has_edge (rows:((int)list)list) (nv:int) v ==>
+             marked (replace_inth (nv:int) 1i (vis:(int)list)) v`)));
+  thm wlt = conv_rule(rewrite_conv(THM_LIST(lenV)),
+      assume_rule(`(w:int) < ilength (replace_inth (nv:int) 1i (vis:(int)list))`));
+  thm at_w = mp_rule(mp_rule(mp_rule(spec_rule(`w:int`, unfold_at(clox_def,
+      `clox (rows:((int)list)list) (vis:(int)list) (stk:(int)list) (sp:int) (pu:int)`)),
+      assume_rule(`0i <= (w:int)`)), wlt), assume_rule(`marked (vis:(int)list) (w:int)`));
+  thm caseOn = disj1_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(stk:(int)list)`, `sp:int`, `nv:int`, `w:int`), mk_onstk_mono()),
+      assume_rule(`0i <= (sp:int)`)), assume_rule(`onstk (stk:(int)list) (sp:int) (w:int)`)),
+      mk_disj(B, C));
+  thm caseB = disj2_rule(A, disj1_rule(assume_rule(B), C));
+  thm hv = assume_rule(`has_edge (rows:((int)list)list) (w:int) (v:int)`);
+  thm rngv = mp_rule(mp_rule(specl_rule(TERM_LIST(`(rows:((int)list)list)`, `w:int`, `v:int`),
+      mk_edge_target_range()), assume_rule(`wf_graph (rows:((int)list)list)`)), hv);
+  thm mV = mp_rule(mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis:(int)list)`, `nv:int`, `v:int`), mk_marked_mono()),
+      assume_rule(`0i <= (nv:int)`)), assume_rule(`(nv:int) < ilength (vis:(int)list)`)),
+      conjunct1_rule(rngv)), mp_rule(spec_rule(`v:int`, assume_rule(Cvis)), hv));
+  thm Cth = gen_rule(`v:int`, disch_rule(`has_edge (rows:((int)list)list) (w:int) (v:int)`, mV));
+  thm caseC = disj2_rule(A, disj2_rule(B, Cth));
+  thm caseBC = disj_cases_rule(assume_rule(mk_disj(B, Cvis)), caseB, caseC);
+  ACCEPT_TAC(cs[1], disj_cases_rule(at_w, caseOn, caseBC));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_pref_step_fresh(void) {
+  gnode root = gnode_new_with_ccl(`!(rows:((int)list)list) (vis:(int)list) (pu:int) (nv:int) (jj:int).
+      wf_graph (rows:((int)list)list) ==> 0i <= pu ==> pu < ilength rows ==> 0i <= jj ==>
+      jj < ilength (inth pu rows) ==> inth jj (inth pu rows) == nv ==>
+      0i <= nv ==> nv < ilength vis ==> prefdone rows vis pu jj ==>
+      prefdone rows (replace_inth nv 1i vis) pu (jj + 1i)`);
+  gnode l2 = CONV_TAC(AUTO_INTROS_TAC(root), rewrite_conv(THM_LIST(prefdone_def)));
+  gnode l3 = AUTO_INTROS_TAC(l2);
+  thm em = mp_rule(mp_rule(int_arith_rule(
+      `0i <= (k:int) ==> (k:int) < (jj:int) + 1i ==> (k < jj) || (k == jj)`),
+      assume_rule(`0i <= (k:int)`)), assume_rule(`(k:int) < (jj:int) + 1i`));
+  gnode_list cs = DISJ_CASES_TAC(l3, em, "Hc");
+  thm kltrow = mp_rule(mp_rule(int_arith_rule(
+      `(k:int) < (jj:int) ==> (jj:int) < ilength (inth (pu:int) (rows:((int)list)list)) ==>
+         k < ilength (inth pu rows)`), assume_rule(`(k:int) < (jj:int)`)),
+      assume_rule(`(jj:int) < ilength (inth (pu:int) (rows:((int)list)list))`));
+  thm rngk = mp_rule(mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`pu:int`, `k:int`),
+                 unfold_at(wf_graph_def, `wf_graph (rows:((int)list)list)`)),
+      assume_rule(`0i <= (pu:int)`)), assume_rule(`(pu:int) < ilength (rows:((int)list)list)`)),
+      assume_rule(`0i <= (k:int)`)), kltrow);
+  thm pdk = mp_rule(mp_rule(spec_rule(`k:int`, unfold_at(prefdone_def,
+      `prefdone (rows:((int)list)list) (vis:(int)list) (pu:int) (jj:int)`)),
+      assume_rule(`0i <= (k:int)`)), assume_rule(`(k:int) < (jj:int)`));
+  ACCEPT_TAC(cs[0], mp_rule(mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`(vis:(int)list)`, `nv:int`,
+                           `inth (k:int) (inth (pu:int) (rows:((int)list)list))`), mk_marked_mono()),
+      assume_rule(`0i <= (nv:int)`)), assume_rule(`(nv:int) < ilength (vis:(int)list)`)),
+      conjunct1_rule(rngk)), pdk));
+  thm mrk = mp_rule(mp_rule(specl_rule(TERM_LIST(`(vis:(int)list)`, `nv:int`), mk_mark_marks()),
+      assume_rule(`0i <= (nv:int)`)), assume_rule(`(nv:int) < ilength (vis:(int)list)`));
+  ACCEPT_TAC(CONV_TAC(cs[1], rewrite_conv(THM_LIST(assume_rule(`(k:int) == (jj:int)`),
+      assume_rule(`inth (jj:int) (inth (pu:int) (rows:((int)list)list)) == (nv:int)`)))), mrk);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_dfs_complete(void) {
+  term CC = `!(v:int). has_edge (rows:((int)list)list) (w:int) v ==> marked (vis:(int)list) v`;
+  thm cl = unfold_at(clo_def, `clo (rows:((int)list)list) (vis:(int)list) (stk:(int)list) 0i`);
+  thm at_w = mp_rule(mp_rule(mp_rule(spec_rule(`w:int`, cl), assume_rule(`0i <= (w:int)`)),
+      assume_rule(`(w:int) < ilength (vis:(int)list)`)),
+      assume_rule(`marked (vis:(int)list) (w:int)`));
+  thm noon = specl_rule(TERM_LIST(`(stk:(int)list)`, `w:int`), mk_onstk_empty());
+  thm c1 = false_elim_rule(contra(noon, assume_rule(`onstk (stk:(int)list) 0i (w:int)`)), CC);
+  thm ccw = disj_cases_rule(at_w, c1, assume_rule(CC));
+  thm clos = gen_rule(`w:int`, disch_rule(`0i <= (w:int)`,
+                 disch_rule(`(w:int) < ilength (vis:(int)list)`,
+                     disch_rule(`marked (vis:(int)list) (w:int)`, ccw))));
+  thm hr = unfold_at(reachable_def, `reachable (rows:((int)list)list) (s:int) (t:int)`);
+  thm bp = assume_rule(`~((p_:(int)list) == ([]:(int)list)) && walk (rows:((int)list)list) p_ &&
+                        HD p_ == (s:int) && LAST p_ == (t:int)`);
+  thm hne = conjunct1_rule(bp);
+  thm hw = conjunct1_rule(conjunct2_rule(bp));
+  thm sh = sym_rule(conjunct1_rule(conjunct2_rule(conjunct2_rule(bp))));
+  thm hla = conjunct2_rule(conjunct2_rule(conjunct2_rule(bp)));
+  thm h0 = conv_rule(rewrite_conv(THM_LIST(sh)), assume_rule(`0i <= (s:int)`));
+  thm h1 = conv_rule(rewrite_conv(THM_LIST(sh)),
+                     assume_rule(`(s:int) < ilength (rows:((int)list)list)`));
+  thm h2 = conv_rule(rewrite_conv(THM_LIST(sh)),
+                     assume_rule(`marked (vis:(int)list) (s:int)`));
+  thm last = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`p_:(int)list`, `(rows:((int)list)list)`, `(vis:(int)list)`),
+                 mk_closed_last()),
+      clos), assume_rule(`wf_graph (rows:((int)list)list)`)),
+      assume_rule(`ilength (vis:(int)list) == ilength (rows:((int)list)list)`)),
+      hw), hne), h0), h1), h2);
+  thm fls = contra(assume_rule(`~(marked (vis:(int)list) (t:int))`),
+                   conv_rule(rewrite_conv(THM_LIST(hla)), last));
+  thm f2 = choose_rule(`p_:(int)list`, hr, fls);
+  return close_implication(`!(rows:((int)list)list) (vis:(int)list) (stk:(int)list) (s:int) (t:int).
+      wf_graph rows ==> ilength vis == ilength rows ==> clo rows vis stk 0i ==>
+      marked vis s ==> 0i <= s ==> s < ilength rows ==> ~(marked vis t) ==>
+      (reachable rows s t <=> F)`,
+      eqf_intro_rule(not_intro(`reachable (rows:((int)list)list) (s:int) (t:int)`, f2)));
+}
+)]];
+
+[[tc::function(
+thm mk_dfs_sound_at(void) {
+  thm got = mp_rule(mp_rule(mp_rule(spec_rule(`t:int`,
+      unfold_at(sound_def, `sound (rows:((int)list)list) (vis:(int)list) (s:int)`)),
+      assume_rule(`0i <= (t:int)`)), assume_rule(`(t:int) < ilength (vis:(int)list)`)),
+      assume_rule(`marked (vis:(int)list) (t:int)`));
+  return close_implication(`!(rows:((int)list)list) (vis:(int)list) (s:int) (t:int).
+      sound rows vis s ==> 0i <= t ==> t < ilength vis ==> marked vis t
+      ==> reachable rows s t`, got);
+}
+)]];

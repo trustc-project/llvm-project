@@ -1,0 +1,203 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+#include "userlib_v1/container.th"
+
+struct link {
+  struct link *next;
+};
+
+struct item {
+  int val;
+  struct link node;
+};
+
+#define container_of_node(lp) \
+  ((struct item *)((char *)(lp) - (char *)&((struct item *)0)->node))
+
+[[tc::global(
+static int _Titem = (new_const("Titem", `:struct_name`), 0);
+static int _Tlink = (new_const("Tlink", `:struct_name`), 0);
+static int _Fval  = (new_const("Fval", `:field`), 0);
+static int _Fnode = (new_const("Fnode", `:field`), 0);
+static int _Fnext = (new_const("Fnext", `:field`), 0);
+
+thm ilist_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(ilist (lp:addr) ([]:(int)list) = fact(lp == 0i)) &&
+     (ilist (lp:addr) (CONS (v:int) (vs:(int)list)) =
+        exists ia nlp. fact(~(lp == 0i)) **
+                  fact(lp == field_addr ia Titem Fnode) **
+                  data_at (field_addr ia Titem Fval) Tint v **
+                  data_at (field_addr (field_addr ia Titem Fnode) Tlink Fnext) Tptr nlp **
+                  ilist nlp vs)`);
+int _e_ilist = cst_add_const_to_header(`ilist`);
+)]];
+
+[[tc::function(
+thm mk_ilist_fold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!ia val nlp vs. ~(field_addr (ia:addr) Titem Fnode == 0i) ==>
+         (data_at (field_addr ia Titem Fval) Tint (val:int) **
+          data_at (field_addr (field_addr ia Titem Fnode) Tlink Fnext) Tptr (nlp:addr) **
+          ilist nlp (vs:(int)list)
+          |-- ilist (field_addr ia Titem Fnode) (val::vs))`);
+  gnode g0 = GEN_TAC(root, "ia");
+  gnode g1 = GEN_TAC(g0, "val");
+  gnode g2 = GEN_TAC(g1, "nlp");
+  gnode g3 = GEN_TAC(g2, "vs");
+  gnode g4 = DISCH_TAC(g3, "Hne");
+  gnode_list sl = SL_MODE(g4, "Hv * Hn * Hs");
+  gnode consq = HCON_CONV_SLTAC(sl[0], rewrite_conv(THM_LIST(ilist_def)));
+  gnode consq2 = LIST_EXISTS_SLTAC(consq, TERM_LIST(`ia:addr`, `nlp:addr`));
+  gnode_list pp = PURE_SLTAC(consq2);
+  ACCEPT_TAC(pp[0], assume_rule(`~(field_addr (ia:addr) Titem Fnode == 0i)`));
+  ACCEPT_TAC(pp[1], refl_rule(`field_addr (ia:addr) Titem Fnode`));
+  AUTO_FRAME_SLTAC(pp[2]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ilist_fold = mk_ilist_fold();
+)]];
+
+[[tc::function(
+thm mk_ilist_unfold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!lp v vs.
+         (ilist lp ((v:int)::(vs:(int)list)) |--
+            exists ia nlp.
+              fact(lp == field_addr ia Titem Fnode) **
+              fact(~(field_addr ia Titem Fnode == 0i)) **
+              data_at (field_addr ia Titem Fval) Tint v **
+              data_at (field_addr lp Tlink Fnext) Tptr nlp **
+              ilist nlp vs)`);
+  gnode g0 = GEN_TAC(root, "lp");
+  gnode g1 = GEN_TAC(g0, "v");
+  gnode g2 = GEN_TAC(g1, "vs");
+  gnode sl = SL_MODE(g2, "H")[0];
+  gnode h2 = HANT_CONV_SLTAC(sl, rewrite_conv(THM_LIST(ilist_def)), CONST_STRING_LIST("H"));
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(h2);
+  gnode intro = INTRO_FACT_SLTAC(dd[0], CONST_STRING_LIST("H", "H_0"));
+  gnode wit = LIST_EXISTS_SLTAC(intro, TERM_LIST(`ia:addr`, `nlp:addr`));
+  gnode_list pp = PURE_SLTAC(wit);
+  ACCEPT_TAC(pp[0], assume_rule(`lp == field_addr ia Titem Fnode`));
+  thm hne = assume_rule(`~((lp:addr) == 0i)`);
+  thm heq = assume_rule(`lp == field_addr ia Titem Fnode`);
+  ACCEPT_TAC(pp[1], rewrite_rule(THM_LIST(heq), hne));
+  gnode pp2cvt = CONV_WITH_ASMP_SLTAC(pp[2], rewrite_conv, THM_LIST());
+  AUTO_FRAME_SLTAC(pp2cvt);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ilist_unfold = mk_ilist_unfold();
+)]];
+
+_Unsafe void push(struct link **head, struct item *it)
+    [[tc::params(`h0:addr`, `vs:(int)list`, `v:int`)]]
+    [[tc::requires(
+        `data_at head Tptr h0 ** ilist h0 vs **
+         data_at (field_addr it Titem Fval) Tint v **
+         undef_data_at (field_addr (field_addr it Titem Fnode) Tlink Fnext) Tptr **
+         fact(~(field_addr it Titem Fnode == 0i))`)]]
+    [[tc::ensures(
+        `data_at head Tptr (field_addr it Titem Fnode) **
+         ilist (field_addr it Titem Fnode) (v::vs)`)]]
+{
+  struct link *lp = &it->node;
+  lp->next = *head;
+  *head = lp;
+  [[tc::proof(
+    thm ent = specl_rule(TERM_LIST(`it__pre:addr`, `v:int`, `h0:addr`, `vs:(int)list`), ilist_fold);
+    apply_entailment_st(ent);
+  )]];
+}
+
+_Unsafe void pop(struct link **head, struct item **out)
+    [[tc::params(`h0:addr`, `vs:(int)list`, `v:int`)]]
+    [[tc::requires(`data_at head Tptr h0 ** ilist h0 (v::vs) ** undef_data_at out Tptr`)]]
+    [[tc::ensures(
+        `exists nlp ia.
+           data_at head Tptr nlp ** ilist nlp vs **
+           data_at out Tptr ia **
+           fact(h0 == field_addr ia Titem Fnode) **
+           data_at (field_addr ia Titem Fval) Tint v **
+           undef_data_at (field_addr (field_addr ia Titem Fnode) Tlink Fnext) Tptr **
+           fact(~(field_addr ia Titem Fnode == 0i))`)]]
+{
+  struct link *lp = *head;
+  [[tc::proof(
+    thm unf = specl_rule(TERM_LIST(`h0:addr`, `v:int`, `vs:(int)list`), ilist_unfold);
+    apply_entailment_st(unf);
+  )]];
+  *head = lp->next;
+  *out = container_of_node(lp);
+  [[tc::proof(
+    term symst = cst_get_symbolic_state();
+    term target = `exists nlp ia.
+                     data_at head__pre Tptr nlp ** ilist nlp vs **
+                     data_at out__pre Tptr ia **
+                     fact(h0 == field_addr ia Titem Fnode) **
+                     data_at (field_addr ia Titem Fval) Tint v **
+                     undef_data_at (field_addr (field_addr ia Titem Fnode) Tlink Fnext) Tptr **
+                     fact(~(field_addr ia Titem Fnode == 0i)) **
+                     data_at lp__addr Tptr h0 **
+                     data_at out__addr Tptr out__pre **
+                     data_at head__addr Tptr head__pre`;
+    term goal_tm = `${symst:hprop} |-- ${target:hprop}`;
+    gnode root = gnode_new_with_ccl(goal_tm);
+    gnode sl = SL_MODE(root, "H")[0];
+    gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(sl);
+    gnode intro = INTRO_FACT_SLTAC(dd[0], CONST_STRING_LIST("H"));
+    gnode wit = LIST_EXISTS_SLTAC(intro, TERM_LIST(`nlp:addr`, `ia:addr`));
+    gnode cvtd = CONV_WITH_ASMP_SLTAC(wit, rewrite_conv, THM_LIST(container_of_inverse));
+    gnode applied = HANT_APPLY_SLTAC(cvtd, CONST_STRING_LIST("H_7"), NULL, get_data_at_to_undef_data_at());
+    AUTO_FRAME_SLTAC(applied);
+    cst_set_symbolic_state(gnode_prove(root));
+  )]];
+}
+
+_Unsafe void push_pop(struct link **head, struct item *it, struct item **out)
+    [[tc::params(`h0:addr`, `vs:(int)list`, `v:int`)]]
+    [[tc::requires(
+        `data_at head Tptr h0 ** ilist h0 vs **
+         data_at (field_addr it Titem Fval) Tint v **
+         undef_data_at (field_addr (field_addr it Titem Fnode) Tlink Fnext) Tptr **
+         undef_data_at out Tptr **
+         fact(~(field_addr it Titem Fnode == 0i))`)]]
+    [[tc::ensures(
+        `exists nlp.
+           data_at head Tptr nlp ** ilist nlp vs **
+           data_at out Tptr it **
+           data_at (field_addr it Titem Fval) Tint v **
+           undef_data_at (field_addr (field_addr it Titem Fnode) Tlink Fnext) Tptr **
+           fact(~(field_addr it Titem Fnode == 0i))`)]]
+{
+  push(head, it);
+  pop(head, out);
+  [[tc::proof(
+    term symst = cst_get_symbolic_state();
+    term target = `exists nlp.
+                     fact(~(field_addr it__pre Titem Fnode == 0i)) **
+                     data_at head__pre Tptr nlp ** ilist nlp vs **
+                     data_at out__pre Tptr it__pre **
+                     data_at (field_addr it__pre Titem Fval) Tint v **
+                     undef_data_at (field_addr (field_addr it__pre Titem Fnode) Tlink Fnext) Tptr **
+                     data_at out__addr Tptr out__pre **
+                     data_at it__addr Tptr it__pre **
+                     data_at head__addr Tptr head__pre`;
+    term goal_tm = `${symst:hprop} |-- ${target:hprop}`;
+    gnode root = gnode_new_with_ccl(goal_tm);
+    gnode sl = SL_MODE(root, "H")[0];
+    gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(sl);
+    gnode intro = INTRO_FACT_SLTAC(dd[0], CONST_STRING_LIST("H"));
+    thm inj = specl_rule(TERM_LIST(`Titem:struct_name`, `Fnode:field`, `it__pre:addr`, `ia:addr`), field_addr_inj);
+    thm heq_fact = assume_rule(`field_addr it__pre Titem Fnode == field_addr ia Titem Fnode`);
+    thm it_eq_ia = mp_rule(inj, heq_fact);
+    gnode wit = LIST_EXISTS_SLTAC(intro, TERM_LIST(`nlp:addr`));
+    gnode cvtd = CONV_SLTAC(wit, rewrite_conv(THM_LIST(sym_rule(it_eq_ia))));
+    AUTO_FRAME_SLTAC(cvtd);
+    cst_set_symbolic_state(gnode_prove(root));
+  )]];
+}

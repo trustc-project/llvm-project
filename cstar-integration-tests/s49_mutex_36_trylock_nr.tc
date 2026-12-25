@@ -1,0 +1,198 @@
+// verify_all: expect-vcs=0
+// Source: SVCOMP goblint-regression/04-mutex_36-trylock_nr, based on trylock.c in Butenhof's "Programming with POSIX Threads" (NoDataRace-Main: no-data- race, expected verdict TRUE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int gMutex;
+int gCounter;
+
+_Safe int time_now(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+[[tc::global(
+thm tn_inv_def = cst_new_fun_definition(
+    "tn_inv",
+    `tn_inv (c:addr) -|-
+        exists (n:int). data_at c Tint n ** fact(0i <= n) ** fact(n <= 100i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm tn_inv_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), tn_inv_def);
+}
+)]];
+
+[[tc::function(
+thm tn_inv_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (n:int). data_at ${c:addr} Tint n ** fact(0i <= n) ** fact(n <= 100i)`,
+        w,
+        refl_slrule(`data_at ${c:addr} Tint ${w:int} **
+                     fact(0i <= ${w:int}) ** fact(${w:int} <= 100i)`));
+    return trans_slrule(fold, eq2ent(sym_rule(tn_inv_at(c))));
+}
+)]];
+
+[[tc::global(
+thm tnpre_def = cst_new_fun_definition(
+    "tnpre", `tnpre (l:addr) (c:addr) (y:addr) -|- is_lock l (tn_inv c)`,
+    `:addr->addr->addr->hprop`);
+thm tnpost_def = cst_new_fun_definition(
+    "tnpost", `tnpost (l:addr) (c:addr) (y:addr) -|- is_lock_frozen l (tn_inv c)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm tnpre_at(const term l, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), tnpre_def);
+}
+)]];
+[[tc::function(
+thm tnpost_at(const term l, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), tnpost_def);
+}
+)]];
+
+_Unsafe int ct_fun(int *x)
+  [[tc::requires(`tnpre gMutex__addr gCounter__addr x`)]]
+  [[tc::ensures(`tnpost gMutex__addr gCounter__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            tnpre_at(`gMutex__addr:addr`, `gCounter__addr:addr`, `x__pre:addr`)));
+    )]];
+
+    int t = time_now();
+    if (t) {
+        spinlock_lock(&_Mut gMutex);
+        [[tc::proof(apply_hconv_st(eq2ent(tn_inv_at(`gCounter__addr:addr`)));)]];
+        int v = gCounter;
+        if (v < 100) {
+            gCounter = v + 1;
+            [[tc::proof(
+                add_fact_st(int_arith_rule(`0i <= n ==> 0i <= n + 1i`));
+                add_fact_st(int_arith_rule(`n < 100i ==> n + 1i <= 100i`));
+                apply_hconv_st(tn_inv_fold_at(`gCounter__addr:addr`, `n + 1i`));
+            )]];
+        } else {
+            [[tc::proof(apply_hconv_st(tn_inv_fold_at(`gCounter__addr:addr`, `n:int`));)]];
+        }
+        [[tc::where(`RI:hprop`, `tn_inv gCounter__addr`)]]
+        spinlock_unlock(&_Mut gMutex);
+        [[tc::proof(
+            apply_hconv_st(eq2ent(sym_rule(
+                is_lock_frozen_at(`gMutex__addr:addr`, `tn_inv gCounter__addr`))));
+            apply_hconv_st(eq2ent(sym_rule(tnpost_at(
+                `gMutex__addr:addr`, `gCounter__addr:addr`, `x__pre:addr`))));
+        )]];
+    } else {
+        [[tc::proof(
+            apply_hconv_st(eq2ent(sym_rule(
+                is_lock_frozen_at(`gMutex__addr:addr`, `tn_inv gCounter__addr`))));
+            apply_hconv_st(eq2ent(sym_rule(tnpost_at(
+                `gMutex__addr:addr`, `gCounter__addr:addr`, `x__pre:addr`))));
+        )]];
+    }
+    return 0;
+}
+
+_Unsafe int mt_fun(int *x)
+  [[tc::requires(`tnpre gMutex__addr gCounter__addr x`)]]
+  [[tc::ensures(`tnpost gMutex__addr gCounter__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            tnpre_at(`gMutex__addr:addr`, `gCounter__addr:addr`, `x__pre:addr`)));
+    )]];
+
+    int t = time_now();
+    if (t) {
+        [[tc::where(`RI:hprop`, `tn_inv gCounter__addr`)]]
+        int ok = mutex_try_lock(&_Mut gMutex);
+
+        if (ok) {
+            [[tc::proof(apply_hconv_st(eq2ent(tn_inv_at(`gCounter__addr:addr`)));)]];
+            int v = gCounter;
+            [[tc::proof(apply_hconv_st(tn_inv_fold_at(`gCounter__addr:addr`, `n:int`));)]];
+            [[tc::where(`RI:hprop`, `tn_inv gCounter__addr`)]]
+            spinlock_unlock(&_Mut gMutex);
+            [[tc::proof(
+                apply_hconv_st(eq2ent(sym_rule(
+                    is_lock_frozen_at(`gMutex__addr:addr`, `tn_inv gCounter__addr`))));
+                apply_hconv_st(eq2ent(sym_rule(tnpost_at(
+                    `gMutex__addr:addr`, `gCounter__addr:addr`, `x__pre:addr`))));
+            )]];
+        } else {
+            [[tc::proof(
+                apply_hconv_st(eq2ent(sym_rule(
+                    is_lock_frozen_at(`gMutex__addr:addr`, `tn_inv gCounter__addr`))));
+                apply_hconv_st(eq2ent(sym_rule(tnpost_at(
+                    `gMutex__addr:addr`, `gCounter__addr:addr`, `x__pre:addr`))));
+            )]];
+        }
+    } else {
+        [[tc::proof(
+            apply_hconv_st(eq2ent(sym_rule(
+                is_lock_frozen_at(`gMutex__addr:addr`, `tn_inv gCounter__addr`))));
+            apply_hconv_st(eq2ent(sym_rule(tnpost_at(
+                `gMutex__addr:addr`, `gCounter__addr:addr`, `x__pre:addr`))));
+        )]];
+    }
+    return 0;
+}
+
+_Unsafe int tn_main(int *t1, int *t2)
+  [[tc::requires(`data_at gCounter__addr Tint 0i`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock gMutex__addr (tn_inv gCounter__addr)`,
+         `tnpost gMutex__addr gCounter__addr t1`,
+         `tnpost gMutex__addr gCounter__addr t2`,
+         `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        add_fact_st(int_arith_rule(`0i <= 100i`));
+        apply_hconv_st(tn_inv_fold_at(`gCounter__addr:addr`, `0i`));
+    )]];
+    [[tc::where(`RI:hprop`, `tn_inv gCounter__addr`)]]
+    spinlock_create(&_Mut gMutex);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`, `tn_inv gCounter__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(tnpre_at(
+            `gMutex__addr:addr`, `gCounter__addr:addr`, `t1__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `tnpre gMutex__addr gCounter__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `tnpost gMutex__addr gCounter__addr`)]]
+    int c1 = thread_create(t1, ct_fun, t1);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gMutex__addr:addr`, `tn_inv gCounter__addr`)));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`, `tn_inv gCounter__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(tnpre_at(
+            `gMutex__addr:addr`, `gCounter__addr:addr`, `t2__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `tnpre gMutex__addr gCounter__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `tnpost gMutex__addr gCounter__addr`)]]
+    int c2 = thread_create(t2, mt_fun, t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gMutex__addr:addr`, `tn_inv gCounter__addr`)));
+    )]];
+
+    thread_join(t1);
+    thread_join(t2);
+    return 0;
+}

@@ -1,0 +1,10 @@
+// RUN: cp %s %t.tc
+// RUN: cp %S/trait_future.th %T/trait_future.th
+// RUN: clangd --check=%t.tc 2>&1 | FileCheck %s
+
+#include "trait_future.th"
+
+void int::f1(int* this) {}
+_Impl _Trait TR1 for int;
+
+// CHECK: All checks completed, 0 errors

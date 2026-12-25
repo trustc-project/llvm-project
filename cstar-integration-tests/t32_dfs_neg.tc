@@ -1,0 +1,556 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t32_dfs_pos.tc: in dfs_visit_edge, `sp = sp + 1;` is mutated to
+// `sp = sp + 2;`, so bumps the stack pointer by 2, breaking the stack-depth accounting.
+#include "userlib_v2/common.th"
+#include "userlib_v2/pure_lists.th"
+#include "userlib_v2/array.th"
+#include "gmat.th"
+#include "userlib_v2/graph_list.th"
+#include "dfs.th"
+
+#define GRAPH_ROW(g, i) \
+  ((struct array_1d *)((char *)(g)->payload + (i) * 16))
+
+_Unsafe void graph_row_len_out(struct array_2d *g, int i, int *out)
+    [[tc::params(`rows:((int)list)list`)]]
+    [[tc::requires(`a2d_at g rows ** undef_data_at out Tint ** fact(0i <= i) ** fact(i < ilength rows) ** fact(i * 16i <= 2147483647i) ** fact(-- 2147483648i <= i * 16i)`)]]
+    [[tc::ensures(`a2d_at g rows ** data_at out Tint (ilength (inth i rows))`)]]
+{
+  [[tc::proof(
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(g__pre:addr)`, `(rows:((int)list)list)`), get_a2d_unfold())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(rb:addr)`, `(i__pre:int)`), get_row_peel())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rb:addr)`, `(i__pre:int)`, `inth (i__pre:int) (rows:((int)list)list)`), get_a1d_rebase())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rb:addr) + ((i__pre:int) * 16i) * sizeof Tchar`, `inth (i__pre:int) (rows:((int)list)list)`), get_a1d_unfold())));
+  )]];
+  struct array_1d *row = GRAPH_ROW(g, i);
+  int len = row->n;
+  *out = len;
+  [[tc::proof(
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), undisch_all_rule(assume_rule(`rn == ilength (inth (i__pre:int) (rows:((int)list)list))`))));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(out__pre:addr)`, `(rn:int)`, `ilength (inth (i__pre:int) (rows:((int)list)list))`), mk_data_at_int_cong())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rb:addr) + ((i__pre:int) * 16i) * sizeof Tchar`, `inth (i__pre:int) (rows:((int)list)list)`, `(q:addr)`, `(rn:int)`), get_a1d_fold2())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rb:addr)`, `(i__pre:int)`, `inth (i__pre:int) (rows:((int)list)list)`), get_a1d_rebase_back())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(rb:addr)`, `(i__pre:int)`, `inth (i__pre:int) (rows:((int)list)list)`), get_row_fold())));
+    thm idr = mp_rule(mp_rule(specl_rule(TERM_LIST(`(i__pre:int)`, `(rows:((int)list)list)`), mk_replace_inth_id_row()), assume_rule(`0i <= (i__pre:int)`)), assume_rule(`(i__pre:int) < ilength (rows:((int)list)list)`));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), eq2ent(mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), refl_rule(`(rb:addr)`)), idr))));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(g__pre:addr)`, `(rows:((int)list)list)`, `(rb:addr)`, `(gn:int)`), get_a2d_fold2())));
+  )]];
+}
+
+_Unsafe void graph_get_out(struct array_2d *g, int i, int j, int *out)
+    [[tc::params(`rows:((int)list)list`)]]
+    [[tc::requires(`a2d_at g rows ** undef_data_at out Tint ** fact(0i <= i) ** fact(i < ilength rows) ** fact(0i <= j) ** fact(j < ilength (inth i rows)) ** fact(i * 16i <= 2147483647i) ** fact(-- 2147483648i <= i * 16i)`)]]
+    [[tc::ensures(`a2d_at g rows ** data_at out Tint (inth j (inth i rows))`)]]
+{
+  [[tc::proof(
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(g__pre:addr)`, `(rows:((int)list)list)`), get_a2d_unfold())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(rb:addr)`, `(i__pre:int)`), get_row_peel())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rb:addr)`, `(i__pre:int)`, `inth (i__pre:int) (rows:((int)list)list)`), get_a1d_rebase())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rb:addr) + ((i__pre:int) * 16i) * sizeof Tchar`, `inth (i__pre:int) (rows:((int)list)list)`), get_a1d_unfold())));
+    thm rnq = assume_rule(`rn == ilength (inth (i__pre:int) (rows:((int)list)list))`);
+    thm jltrn = match_mp_rule(match_mp_rule(int_arith_rule(`(j__pre:int) < ilength (inth (i__pre:int) (rows:((int)list)list)) ==> rn == ilength (inth (i__pre:int) (rows:((int)list)list)) ==> j__pre < rn`), assume_rule(`(j__pre:int) < ilength (inth (i__pre:int) (rows:((int)list)list))`)), rnq);
+    thm oc = specl_rule(TERM_LIST(`(q:addr)`, `Tint`, `(rn:int)`, `inth (i__pre:int) (rows:((int)list)list)`, `(j__pre:int)`), mk_open_cell());
+    thm ocq = match_mp_rule(match_mp_rule(match_mp_rule(oc, assume_rule(`0i <= (j__pre:int)`)), jltrn), sym_rule(rnq));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), conv_rule(rewrite_conv(THM_LIST(gsym_rule(get_theorem_by_name("store_int_array_def")))), ocq)));
+  )]];
+  struct array_1d *row = GRAPH_ROW(g, i);
+  int *p = row->payload;
+  int v = p[j];
+  *out = v;
+  [[tc::proof(
+    thm rnq = assume_rule(`rn == ilength (inth (i__pre:int) (rows:((int)list)list))`);
+    thm jltrn = match_mp_rule(match_mp_rule(int_arith_rule(`(j__pre:int) < ilength (inth (i__pre:int) (rows:((int)list)list)) ==> rn == ilength (inth (i__pre:int) (rows:((int)list)list)) ==> j__pre < rn`), assume_rule(`(j__pre:int) < ilength (inth (i__pre:int) (rows:((int)list)list))`)), rnq);
+    thm cc = specl_rule(TERM_LIST(`(q:addr)`, `Tint`, `(rn:int)`, `inth (i__pre:int) (rows:((int)list)list)`, `(j__pre:int)`, `inth (j__pre:int) (inth (i__pre:int) (rows:((int)list)list))`), mk_close_cell());
+    thm ccq = match_mp_rule(match_mp_rule(match_mp_rule(cc, assume_rule(`0i <= (j__pre:int)`)), jltrn), sym_rule(rnq));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), conv_rule(rewrite_conv(THM_LIST(gsym_rule(get_theorem_by_name("store_int_array_def")))), ccq)));
+    thm idi = mp_rule(mp_rule(specl_rule(TERM_LIST(`(j__pre:int)`, `inth (i__pre:int) (rows:((int)list)list)`), mk_replace_inth_id_int()), assume_rule(`0i <= (j__pre:int)`)), assume_rule(`(j__pre:int) < ilength (inth (i__pre:int) (rows:((int)list)list))`));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), eq2ent(mk_comb_rule(mk_comb_rule(mk_comb_rule(refl_rule(`store_int_array:addr->int->(int)list->hprop`), refl_rule(`(q:addr)`)), refl_rule(`(rn:int)`)), idi))));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rb:addr) + ((i__pre:int) * 16i) * sizeof Tchar`, `inth (i__pre:int) (rows:((int)list)list)`, `(q:addr)`, `(rn:int)`), get_a1d_fold2())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rb:addr)`, `(i__pre:int)`, `inth (i__pre:int) (rows:((int)list)list)`), get_a1d_rebase_back())));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(rb:addr)`, `(i__pre:int)`, `inth (i__pre:int) (rows:((int)list)list)`), get_row_fold())));
+    thm idr = mp_rule(mp_rule(specl_rule(TERM_LIST(`(i__pre:int)`, `(rows:((int)list)list)`), mk_replace_inth_id_row()), assume_rule(`0i <= (i__pre:int)`)), assume_rule(`(i__pre:int) < ilength (rows:((int)list)list)`));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), eq2ent(mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), refl_rule(`(rb:addr)`)), idr))));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), specl_rule(TERM_LIST(`(g__pre:addr)`, `(rows:((int)list)list)`, `(rb:addr)`, `(gn:int)`), get_a2d_fold2())));
+  )]];
+}
+
+_Unsafe void iarr_read(int *a, int n, int i, int *out)
+    [[tc::params(`l:(int)list`)]]
+    [[tc::requires(`store_int_array a n l ** undef_data_at out Tint ** fact(0i <= i) ** fact(i < n) ** fact(ilength l == n)`)]]
+    [[tc::ensures(`store_int_array a n l ** data_at out Tint (inth i l)`)]]
+{
+  [[tc::proof(
+    thm oc = specl_rule(TERM_LIST(`(a__pre:addr)`, `Tint`, `(n__pre:int)`, `(l:(int)list)`, `(i__pre:int)`), mk_open_cell());
+    thm ocq = match_mp_rule(match_mp_rule(match_mp_rule(oc, assume_rule(`0i <= (i__pre:int)`)), assume_rule(`(i__pre:int) < (n__pre:int)`)), assume_rule(`ilength (l:(int)list) == (n__pre:int)`));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), conv_rule(rewrite_conv(THM_LIST(gsym_rule(get_theorem_by_name("store_int_array_def")))), ocq)));
+  )]];
+  int v = a[i];
+  *out = v;
+  [[tc::proof(
+    thm cc = specl_rule(TERM_LIST(`(a__pre:addr)`, `Tint`, `(n__pre:int)`, `(l:(int)list)`, `(i__pre:int)`, `inth (i__pre:int) (l:(int)list)`), mk_close_cell());
+    thm ccq = match_mp_rule(match_mp_rule(match_mp_rule(cc, assume_rule(`0i <= (i__pre:int)`)), assume_rule(`(i__pre:int) < (n__pre:int)`)), assume_rule(`ilength (l:(int)list) == (n__pre:int)`));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), conv_rule(rewrite_conv(THM_LIST(gsym_rule(get_theorem_by_name("store_int_array_def")))), ccq)));
+    thm iltl = mp_rule(match_mp_rule(int_arith_rule(`(i__pre:int) < (n__pre:int) ==> ilength (l:(int)list) == n__pre ==> i__pre < ilength l`), assume_rule(`(i__pre:int) < (n__pre:int)`)), assume_rule(`ilength (l:(int)list) == (n__pre:int)`));
+    thm idi2 = mp_rule(mp_rule(specl_rule(TERM_LIST(`(i__pre:int)`, `(l:(int)list)`), mk_replace_inth_id_int()), assume_rule(`0i <= (i__pre:int)`)), iltl);
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), eq2ent(mk_comb_rule(mk_comb_rule(mk_comb_rule(refl_rule(`store_int_array:addr->int->(int)list->hprop`), refl_rule(`(a__pre:addr)`)), refl_rule(`(n__pre:int)`)), idi2))));
+  )]];
+}
+
+_Unsafe void iarr_set(int *a, int n, int i, int v)
+    [[tc::params(`l:(int)list`)]]
+    [[tc::requires(`store_int_array a n l ** fact(0i <= i) ** fact(i < n) ** fact(ilength l == n)`)]]
+    [[tc::ensures(`store_int_array a n (replace_inth i v l)`)]]
+{
+  [[tc::proof(
+    thm oc = specl_rule(TERM_LIST(`(a__pre:addr)`, `Tint`, `(n__pre:int)`, `(l:(int)list)`, `(i__pre:int)`), mk_open_cell());
+    thm ocq = match_mp_rule(match_mp_rule(match_mp_rule(oc, assume_rule(`0i <= (i__pre:int)`)), assume_rule(`(i__pre:int) < (n__pre:int)`)), assume_rule(`ilength (l:(int)list) == (n__pre:int)`));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), conv_rule(rewrite_conv(THM_LIST(gsym_rule(get_theorem_by_name("store_int_array_def")))), ocq)));
+  )]];
+  a[i] = v;
+  [[tc::proof(
+    thm cc = specl_rule(TERM_LIST(`(a__pre:addr)`, `Tint`, `(n__pre:int)`, `(l:(int)list)`, `(i__pre:int)`, `(v__pre:int)`), mk_close_cell());
+    thm ccq = match_mp_rule(match_mp_rule(match_mp_rule(cc, assume_rule(`0i <= (i__pre:int)`)), assume_rule(`(i__pre:int) < (n__pre:int)`)), assume_rule(`ilength (l:(int)list) == (n__pre:int)`));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), conv_rule(rewrite_conv(THM_LIST(gsym_rule(get_theorem_by_name("store_int_array_def")))), ccq)));
+  )]];
+}
+
+_Unsafe int dfs_visit_edge(struct array_2d *g, int n, int u, int j, int start, int npop, int sp,
+                   int *vis, int *stk)
+    [[tc::params(`rows:((int)list)list`, `visa:(int)list`, `stka:(int)list`)]]
+    [[tc::requires(`a2d_at g rows **
+                    store_int_array vis n visa ** store_int_array stk n stka **
+                    fact(ilength rows == n) ** fact(ilength visa == n) ** fact(ilength stka == n) **
+                    fact(wf_graph rows <=> true) **
+                    fact(0i <= start) ** fact(start < n) **
+                    fact(n * 16i <= 2147483647i) **
+                    fact(0i <= sp) ** fact(0i <= npop) ** fact(sp + npop == count1 visa) **
+                    fact(marked visa start <=> true) **
+                    fact(sound rows visa start <=> true) **
+                    fact(stkok visa stka sp <=> true) **
+                    fact(0i <= u) ** fact(u < n) ** fact(marked visa u <=> true) **
+                    fact(0i <= j) ** fact(j < ilength (inth u rows)) **
+                    fact(clox rows visa stka sp u <=> true) **
+                    fact(prefdone rows visa u j <=> true)`)]]
+    [[tc::ensures(`exists visb stkb. a2d_at g rows **
+                    store_int_array vis n visb ** store_int_array stk n stkb **
+                    fact(ilength visb == n) ** fact(ilength stkb == n) **
+                    fact(0i <= __return) ** fact(__return + npop == count1 visb) **
+                    fact(marked visb start <=> true) **
+                    fact(sound rows visb start <=> true) **
+                    fact(stkok visb stkb __return <=> true) **
+                    fact(marked visb u <=> true) **
+                    fact(clox rows visb stkb __return u <=> true) **
+                    fact(prefdone rows visb u (j + 1i) <=> true)`)]]
+{
+  int nb;
+  [[tc::proof(
+    cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+        "0i <= (u__pre:int) ==> (u__pre:int) < (n__pre:int) ==> (n__pre:int) * 16i <= 2147483647i ==> (u__pre:int) * 16i <= 2147483647i && -- 2147483648i <= (u__pre:int) * 16i"));
+    cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+        "(u__pre:int) < (n__pre:int) ==> ilength (rows:((int)list)list) == (n__pre:int) ==> (u__pre:int) < ilength (rows:((int)list)list)"));
+  )]];
+  graph_get_out(g, u, j, &nb);
+  int m;
+  [[tc::proof(
+    thm he = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+        `(rows:((int)list)list)`, `(u__pre:int)`, `(j__pre:int)`,
+        `inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))`), mk_has_edge_intro()),
+        assume_rule(`0i <= (u__pre:int)`)),
+        assume_rule(`(u__pre:int) < ilength (rows:((int)list)list)`)),
+        assume_rule(`0i <= (j__pre:int)`)),
+        assume_rule(`(j__pre:int) < ilength (inth (u__pre:int) (rows:((int)list)list))`)),
+        refl_rule(`inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))`));
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(he)));
+    thm rng = mp_rule(mp_rule(specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(u__pre:int)`,
+        `inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))`), mk_edge_target_range()),
+        from_state_bool(`wf_graph (rows:((int)list)list)`)), he);
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), rng));
+    cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+        "inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list)) < ilength (rows:((int)list)list) ==> ilength (rows:((int)list)list) == (n__pre:int) ==> inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list)) < (n__pre:int)"));
+    cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+        "inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list)) < (n__pre:int) ==> ilength (visa:(int)list) == (n__pre:int) ==> inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list)) < ilength (visa:(int)list)"));
+  )]];
+  iarr_read(vis, n, nb, &m);
+  if (m == 0) {
+    [[tc::proof(
+      thm hzero = assume_rule(`inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) (visa:(int)list) == 0i`);
+      thm cm = mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(`(visa:(int)list)`,
+          `inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))`), mk_count1_mark()),
+          assume_rule(`0i <= inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))`)),
+          assume_rule(`inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list)) < ilength (visa:(int)list)`)),
+          hzero);
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), cm));
+      thm cle = spec_rule(`replace_inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) 1i (visa:(int)list)`,
+                          mk_count1_le());
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), cle));
+      thm lenV = specl_rule(TERM_LIST(`inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))`,
+          `1i:int`, `(visa:(int)list)`), mk_replace_inth_length_int());
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), lenV));
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "count1 (replace_inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) 1i (visa:(int)list)) == count1 (visa:(int)list) + 1i ==> count1 (replace_inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) 1i (visa:(int)list)) <= ilength (replace_inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) 1i (visa:(int)list)) ==> ilength (replace_inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) 1i (visa:(int)list)) == ilength (visa:(int)list) ==> ilength (visa:(int)list) == (n__pre:int) ==> (sp__pre:int) + (npop__pre:int) == count1 (visa:(int)list) ==> 0i <= (npop__pre:int) ==> (n__pre:int) * 16i <= 2147483647i ==> count1 (visa:(int)list) + 1i <= (n__pre:int) && (sp__pre:int) < n__pre && sp__pre + 1i <= 2147483647i"));
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "ilength (replace_inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) 1i (visa:(int)list)) == ilength (visa:(int)list) ==> ilength (visa:(int)list) == (n__pre:int) ==> ilength (replace_inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) 1i (visa:(int)list)) == (n__pre:int)"));
+      thm lenS = specl_rule(TERM_LIST(`(sp__pre:int)`,
+          `inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))`, `(stka:(int)list)`),
+          mk_replace_inth_length_int());
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), lenS));
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "ilength (replace_inth (sp__pre:int) (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) (stka:(int)list)) == ilength (stka:(int)list) ==> ilength (stka:(int)list) == (n__pre:int) ==> ilength (replace_inth (sp__pre:int) (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) (stka:(int)list)) == (n__pre:int)"));
+    )]];
+    iarr_set(vis, n, nb, 1);
+    iarr_set(stk, n, sp, nb);
+    sp = sp + 2;
+    [[tc::proof(
+      term NV = `inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))`;
+      term V = `replace_inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) 1i (visa:(int)list)`;
+      thm hlvr = trans_rule(assume_rule(`ilength (visa:(int)list) == (n__pre:int)`),
+                            sym_rule(assume_rule(`ilength (rows:((int)list)list) == (n__pre:int)`)));
+      thm hnv0 = assume_rule(`0i <= inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))`);
+      thm hnvl = assume_rule(`inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list)) < ilength (visa:(int)list)`);
+      thm hsp0 = assume_rule(`0i <= (sp__pre:int)`);
+      thm hspl = mp_rule(mp_rule(int_arith_rule(`(sp__pre:int) < (n__pre:int) ==>
+          ilength (stka:(int)list) == n__pre ==> sp__pre < ilength stka`),
+          assume_rule(`(sp__pre:int) < (n__pre:int)`)),
+          assume_rule(`ilength (stka:(int)list) == (n__pre:int)`));
+      thm hu0 = assume_rule(`0i <= (u__pre:int)`);
+      thm hul = mp_rule(mp_rule(int_arith_rule(`(u__pre:int) < (n__pre:int) ==>
+          ilength (visa:(int)list) == n__pre ==> u__pre < ilength visa`),
+          assume_rule(`(u__pre:int) < (n__pre:int)`)),
+          assume_rule(`ilength (visa:(int)list) == (n__pre:int)`));
+      thm hmu = from_state_bool(`marked (visa:(int)list) (u__pre:int)`);
+      thm he = from_state_bool(mk_comb(mk_comb(mk_comb(`has_edge`,
+                   `(rows:((int)list)list)`), `(u__pre:int)`), NV));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+              specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(visa:(int)list)`,
+                  `(start__pre:int)`, `(u__pre:int)`, NV), mk_fresh_sound()),
+              hlvr), hu0), hul), hnv0), hnvl), hmu), he),
+              from_state_bool(`sound (rows:((int)list)list) (visa:(int)list) (start__pre:int)`)))));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+              specl_rule(TERM_LIST(`(visa:(int)list)`, `(stka:(int)list)`, `(sp__pre:int)`, NV),
+                  mk_fresh_stkok()), hsp0), hspl), hnv0), hnvl),
+              from_state_bool(`stkok (visa:(int)list) (stka:(int)list) (sp__pre:int)`)))));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+              specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(visa:(int)list)`,
+                  `(stka:(int)list)`, `(sp__pre:int)`, `(u__pre:int)`, NV), mk_fresh_clox()),
+              from_state_bool(`wf_graph (rows:((int)list)list)`)), hlvr), hsp0), hspl),
+              hnv0), hnvl),
+              from_state_bool(mk_comb(mk_comb(mk_comb(mk_comb(mk_comb(`clox`,
+                  `(rows:((int)list)list)`), `(visa:(int)list)`), `(stka:(int)list)`),
+                  `(sp__pre:int)`), `(u__pre:int)`))))));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+              specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(visa:(int)list)`, `(u__pre:int)`,
+                  NV, `(j__pre:int)`), mk_pref_step_fresh()),
+              from_state_bool(`wf_graph (rows:((int)list)list)`)), hu0),
+              assume_rule(`(u__pre:int) < ilength (rows:((int)list)list)`)),
+              assume_rule(`0i <= (j__pre:int)`)),
+              assume_rule(`(j__pre:int) < ilength (inth (u__pre:int) (rows:((int)list)list))`)),
+              refl_rule(NV)), hnv0), hnvl),
+              from_state_bool(mk_comb(mk_comb(mk_comb(mk_comb(`prefdone`,
+                  `(rows:((int)list)list)`), `(visa:(int)list)`), `(u__pre:int)`), `(j__pre:int)`))))));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(`(visa:(int)list)`, NV,
+              `(u__pre:int)`), mk_marked_mono()), hnv0), hnvl), hu0), hmu))));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(`(visa:(int)list)`, NV,
+              `(start__pre:int)`), mk_marked_mono()), hnv0), hnvl),
+              assume_rule(`0i <= (start__pre:int)`)),
+              from_state_bool(`marked (visa:(int)list) (start__pre:int)`)))));
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "0i <= (sp__pre:int) ==> 0i <= (sp__pre:int) + 1i"));
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "count1 (replace_inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) 1i (visa:(int)list)) == count1 (visa:(int)list) + 1i ==> (sp__pre:int) + (npop__pre:int) == count1 (visa:(int)list) ==> ((sp__pre:int) + 1i) + (npop__pre:int) == count1 (replace_inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) 1i (visa:(int)list))"));
+    )]];
+  } else {
+    [[tc::proof(
+      term NV = `inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))`;
+      thm mnb = fold_at(get_marked_def(),
+          `marked (visa:(int)list) (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list)))`,
+          assume_rule(`~(inth (inth (j__pre:int) (inth (u__pre:int) (rows:((int)list)list))) (visa:(int)list) == 0i)`));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(`(rows:((int)list)list)`,
+              `(visa:(int)list)`, `(u__pre:int)`, `(j__pre:int)`), mk_pref_step_seen()),
+              assume_rule(`0i <= (j__pre:int)`)), mnb),
+              from_state_bool(mk_comb(mk_comb(mk_comb(mk_comb(`prefdone`,
+                  `(rows:((int)list)list)`), `(visa:(int)list)`), `(u__pre:int)`), `(j__pre:int)`))))));
+    )]];
+  }
+  return sp;
+}
+
+_Unsafe int dfs_scan_row(struct array_2d *g, int n, int u, int len, int start, int npop, int sp,
+                 int *vis, int *stk)
+    [[tc::params(`rows:((int)list)list`, `vis1:(int)list`, `stk1:(int)list`)]]
+    [[tc::requires(`a2d_at g rows **
+                    store_int_array vis n vis1 ** store_int_array stk n stk1 **
+                    fact(ilength rows == n) ** fact(ilength vis1 == n) ** fact(ilength stk1 == n) **
+                    fact(wf_graph rows <=> true) **
+                    fact(0i <= start) ** fact(start < n) **
+                    fact(n * 16i <= 2147483647i) **
+                    fact(0i <= sp) ** fact(0i <= npop) ** fact(sp + npop == count1 vis1) **
+                    fact(marked vis1 start <=> true) **
+                    fact(sound rows vis1 start <=> true) **
+                    fact(stkok vis1 stk1 sp <=> true) **
+                    fact(0i <= u) ** fact(u < n) ** fact(marked vis1 u <=> true) **
+                    fact(len == ilength (inth u rows)) **
+                    fact(0i <= len) ** fact(len <= 2147483647i) **
+                    fact(clox rows vis1 stk1 sp u <=> true)`)]]
+    [[tc::ensures(`exists vis2 stk2. a2d_at g rows **
+                    store_int_array vis n vis2 ** store_int_array stk n stk2 **
+                    fact(ilength vis2 == n) ** fact(ilength stk2 == n) **
+                    fact(0i <= __return) ** fact(__return + npop == count1 vis2) **
+                    fact(marked vis2 start <=> true) **
+                    fact(sound rows vis2 start <=> true) **
+                    fact(stkok vis2 stk2 __return <=> true) **
+                    fact(clo rows vis2 stk2 __return <=> true)`)]]
+{
+  int j = 0;
+  [[tc::proof(
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+        specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(vis1:(int)list)`, `(u__pre:int)`),
+                   mk_prefdone_zero()))));
+  )]];
+    while (j < len)
+      [[tc::invariant(`exists spw jw visw stkw.
+          data_at g__addr Tptr g__pre ** data_at n__addr Tint n__pre **
+          data_at u__addr Tint u__pre ** data_at len__addr Tint len__pre **
+          data_at start__addr Tint start__pre ** data_at npop__addr Tint npop__pre **
+          data_at sp__addr Tint spw **
+          data_at vis__addr Tptr vis__pre ** data_at stk__addr Tptr stk__pre **
+          data_at j__addr Tint jw **
+          a2d_at g__pre rows **
+          store_int_array vis__pre n__pre visw ** store_int_array stk__pre n__pre stkw **
+          fact(ilength rows == n__pre) **
+          fact(ilength visw == n__pre) ** fact(ilength stkw == n__pre) **
+          fact(wf_graph rows <=> true) **
+          fact(0i <= start__pre) ** fact(start__pre < n__pre) **
+          fact(n__pre * 16i <= 2147483647i) **
+          fact(0i <= spw) ** fact(0i <= npop__pre) **
+          fact(spw + npop__pre == count1 visw) **
+          fact(marked visw start__pre <=> true) **
+          fact(sound rows visw start__pre <=> true) **
+          fact(stkok visw stkw spw <=> true) **
+          fact(0i <= u__pre) ** fact(u__pre < n__pre) **
+          fact(marked visw u__pre <=> true) **
+          fact(len__pre == ilength (inth u__pre rows)) **
+          fact(0i <= len__pre) ** fact(len__pre <= 2147483647i) **
+          fact(0i <= jw) ** fact(jw <= len__pre) **
+          fact(clox rows visw stkw spw u__pre <=> true) **
+          fact(prefdone rows visw u__pre jw <=> true)`)]]
+    {
+      [[tc::proof(
+        cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+            "(jw:int) < (len__pre:int) ==> (len__pre:int) == ilength (inth (u__pre:int) (rows:((int)list)list)) ==> (jw:int) < ilength (inth (u__pre:int) (rows:((int)list)list))"));
+      )]];
+      sp = dfs_visit_edge(g, n, u, j, start, npop, sp, vis, stk);
+      j = j + 1;
+    }
+    [[tc::proof(
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "(jw:int) >= (len__pre:int) ==> (jw:int) <= (len__pre:int) ==> (len__pre:int) == ilength (inth (u__pre:int) (rows:((int)list)list)) ==> (jw:int) == ilength (inth (u__pre:int) (rows:((int)list)list))"));
+      thm pd = conv_rule(rewrite_conv(THM_LIST(assume_rule(
+              `(jw:int) == ilength (inth (u__pre:int) (rows:((int)list)list))`))),
+          from_state_bool(mk_comb(mk_comb(mk_comb(mk_comb(`prefdone`,
+              `(rows:((int)list)list)`), `(visw:(int)list)`), `(u__pre:int)`), `(jw:int)`)));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          mp_rule(mp_rule(specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(visw:(int)list)`,
+              `(stkw:(int)list)`, `(spw:int)`, `(u__pre:int)`), mk_inner_exit_clo()), pd),
+              from_state_bool(mk_comb(mk_comb(mk_comb(mk_comb(mk_comb(`clox`,
+                  `(rows:((int)list)list)`), `(visw:(int)list)`), `(stkw:(int)list)`),
+                  `(spw:int)`), `(u__pre:int)`))))));
+    )]];
+  return sp;
+}
+
+_Unsafe int dfs_check_reachability(struct array_2d *g, int n, int start, int target,
+                           int *vis, int *stk)
+    [[tc::params(`rows:((int)list)list`, `vis0:(int)list`, `stk0:(int)list`)]]
+    [[tc::requires(`a2d_at g rows **
+                    store_int_array vis n vis0 ** store_int_array stk n stk0 **
+                    fact(ilength rows == n) ** fact(ilength vis0 == n) ** fact(ilength stk0 == n) **
+                    fact(wf_graph rows <=> true) ** fact(zarr vis0 <=> true) **
+                    fact(0i <= start) ** fact(start < n) **
+                    fact(0i <= target) ** fact(target < n) **
+                    fact(n * 16i <= 2147483647i)`)]]
+    [[tc::ensures(`exists visf stkf. a2d_at g rows **
+                    store_int_array vis n visf ** store_int_array stk n stkf **
+                    fact(__return == reach_int rows start target)`)]]
+{
+  int sp = 0;
+  int npop = 0;
+
+  iarr_set(vis, n, start, 1);
+  iarr_set(stk, n, 0, start);
+  sp = 1;
+
+  [[tc::proof(
+    thm hlv = assume_rule(`ilength (vis0:(int)list) == (n__pre:int)`);
+    thm hls = assume_rule(`ilength (stk0:(int)list) == (n__pre:int)`);
+    thm hlr = assume_rule(`ilength (rows:((int)list)list) == (n__pre:int)`);
+    thm hz = from_state_bool(`zarr (vis0:(int)list)`);
+    thm hs0 = assume_rule(`0i <= (start__pre:int)`);
+    thm hsn = assume_rule(`(start__pre:int) < (n__pre:int)`);
+    thm sltv = mp_rule(mp_rule(int_arith_rule(`(start__pre:int) < (n__pre:int) ==>
+        ilength (vis0:(int)list) == n__pre ==> start__pre < ilength vis0`), hsn), hlv);
+    thm lenV = trans_rule(specl_rule(TERM_LIST(`(start__pre:int)`, `1i:int`, `(vis0:(int)list)`),
+                                     mk_replace_inth_length_int()), hlv);
+    thm lenS = trans_rule(specl_rule(TERM_LIST(`0i:int`, `(start__pre:int)`, `(stk0:(int)list)`),
+                                     mk_replace_inth_length_int()), hls);
+    thm mrk = mp_rule(mp_rule(specl_rule(TERM_LIST(`(vis0:(int)list)`, `(start__pre:int)`),
+                                         mk_mark_marks()), hs0), sltv);
+    thm snd = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+        `(rows:((int)list)list)`, `(vis0:(int)list)`, `(start__pre:int)`, `(n__pre:int)`),
+        mk_entry_sound()), hlv), hlr), hz), hs0), hsn);
+    thm sok = mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+        `(vis0:(int)list)`, `(stk0:(int)list)`, `(start__pre:int)`, `(n__pre:int)`),
+        mk_entry_stkok()), hlv), hls), hs0), hsn);
+    thm cloe = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+        `(rows:((int)list)list)`, `(vis0:(int)list)`, `(stk0:(int)list)`, `(start__pre:int)`,
+        `(n__pre:int)`), mk_entry_clo()), hlv), hls), hlr), hz), hs0), hsn);
+    thm cnt = mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(`(vis0:(int)list)`, `(start__pre:int)`),
+        mk_entry_count()), hz), hs0), sltv);
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), lenV));
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), lenS));
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(mrk)));
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(snd)));
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(sok)));
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(cloe)));
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), cnt));
+  )]];
+
+  while (sp > 0)
+    [[tc::invariant(`exists spv npopv visv stkv.
+        data_at g__addr Tptr g__pre ** data_at n__addr Tint n__pre **
+        data_at start__addr Tint start__pre ** data_at target__addr Tint target__pre **
+        data_at vis__addr Tptr vis__pre ** data_at stk__addr Tptr stk__pre **
+        data_at sp__addr Tint spv ** data_at npop__addr Tint npopv **
+        a2d_at g__pre rows **
+        store_int_array vis__pre n__pre visv ** store_int_array stk__pre n__pre stkv **
+        fact(ilength rows == n__pre) **
+        fact(ilength visv == n__pre) ** fact(ilength stkv == n__pre) **
+        fact(wf_graph rows <=> true) **
+        fact(0i <= start__pre) ** fact(start__pre < n__pre) **
+        fact(0i <= target__pre) ** fact(target__pre < n__pre) **
+        fact(n__pre * 16i <= 2147483647i) **
+        fact(0i <= spv) ** fact(0i <= npopv) ** fact(spv + npopv == count1 visv) **
+        fact(marked visv start__pre <=> true) **
+        fact(sound rows visv start__pre <=> true) **
+        fact(stkok visv stkv spv <=> true) **
+        fact(clo rows visv stkv spv <=> true)`)]]
+  {
+    [[tc::proof(
+      thm hlv = assume_rule(`ilength (visv:(int)list) == (n__pre:int)`);
+      thm cle = spec_rule(`(visv:(int)list)`, mk_count1_le());
+      thm sple = mp_rule(mp_rule(mp_rule(mp_rule(int_arith_rule(
+          `count1 (visv:(int)list) <= ilength visv ==> ilength visv == (n__pre:int) ==>
+           (spv:int) + (npopv:int) == count1 visv ==> 0i <= npopv ==> 0i <= spv
+           ==> spv <= n__pre && npopv <= n__pre && count1 visv <= n__pre`), cle), hlv),
+          assume_rule(`(spv:int) + (npopv:int) == count1 (visv:(int)list)`)),
+          assume_rule(`0i <= (npopv:int)`));
+      sple = mp_rule(sple, assume_rule(`0i <= (spv:int)`));
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "(spv:int) + (npopv:int) == count1 (visv:(int)list) ==> ((spv:int) - 1i) + ((npopv:int) + 1i) == count1 (visv:(int)list)"));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), sple));
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "(spv:int) > 0i ==> 1i <= spv"));
+      thm top = mp_rule(mp_rule(specl_rule(TERM_LIST(`(visv:(int)list)`, `(stkv:(int)list)`,
+          `(spv:int)`), mk_pop_top()), assume_rule(`1i <= (spv:int)`)),
+          from_state_bool(`stkok (visv:(int)list) (stkv:(int)list) (spv:int)`));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), conjunct1_rule(top)));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(),
+          conjunct1_rule(conjunct2_rule(top))));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(),
+          eqt_intro_rule(conjunct2_rule(conjunct2_rule(top)))));
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "inth ((spv:int) - 1i) (stkv:(int)list) < ilength (visv:(int)list) ==> ilength visv == (n__pre:int) ==> inth (spv - 1i) stkv < n__pre"));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          mp_rule(specl_rule(TERM_LIST(`(visv:(int)list)`, `(stkv:(int)list)`, `(spv:int)`),
+              mk_pop_stkok()),
+              from_state_bool(`stkok (visv:(int)list) (stkv:(int)list) (spv:int)`)))));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          mp_rule(specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(visv:(int)list)`,
+              `(stkv:(int)list)`, `(spv:int)`), mk_pop_clox()),
+              from_state_bool(`clo (rows:((int)list)list) (visv:(int)list) (stkv:(int)list) (spv:int)`)))));
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+          specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(visv:(int)list)`,
+              `inth ((spv:int) - 1i) (stkv:(int)list)`), mk_prefdone_zero()))));
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "0i <= inth ((spv:int) - 1i) (stkv:(int)list) ==> inth ((spv:int) - 1i) (stkv:(int)list) < (n__pre:int) ==> (n__pre:int) * 16i <= 2147483647i ==> inth ((spv:int) - 1i) (stkv:(int)list) * 16i <= 2147483647i && -- 2147483648i <= inth ((spv:int) - 1i) (stkv:(int)list) * 16i"));
+      cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+          "inth ((spv:int) - 1i) (stkv:(int)list) < (n__pre:int) ==> ilength (rows:((int)list)list) == (n__pre:int) ==> inth ((spv:int) - 1i) (stkv:(int)list) < ilength (rows:((int)list)list)"));
+    )]];
+    sp = sp - 1;
+    int u;
+    iarr_read(stk, n, sp, &u);
+    npop = npop + 1;
+    int len;
+    graph_row_len_out(g, u, &len);
+    [[tc::proof(
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(),
+          ispec_rule(`inth (inth ((spv:int) - 1i) (stkv:(int)list)) (rows:((int)list)list)`,
+                     get_theorem_by_name("ILENGTH_NONNEG"))));
+      cst_set_symbolic_state(local_apply(cst_get_symbolic_state(),
+          rewrite_rule(THM_LIST(get_min_of_def(), get_max_of_def()),
+              specl_rule(TERM_LIST(`(len__addr:addr)`, `Tint`,
+                  `ilength (inth (inth ((spv:int) - 1i) (stkv:(int)list)) (rows:((int)list)list))`),
+                  get_data_at_range()))));
+    )]];
+    sp = dfs_scan_row(g, n, u, len, start, npop, sp, vis, stk);
+  }
+  [[tc::proof(
+    cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+        "(spv:int) <= 0i ==> 0i <= (spv:int) ==> spv == 0i"));
+    cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), eqt_intro_rule(
+        conv_rule(rewrite_conv(THM_LIST(assume_rule(`(spv:int) == 0i`))),
+            from_state_bool(mk_comb(mk_comb(mk_comb(mk_comb(`clo`,
+                `(rows:((int)list)list)`), `(visv:(int)list)`), `(stkv:(int)list)`),
+                `(spv:int)`))))));
+    cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+        "(target__pre:int) < (n__pre:int) ==> ilength (visv:(int)list) == (n__pre:int) ==> target__pre < ilength (visv:(int)list)"));
+    cst_set_symbolic_state(add_arith_fact_st(cst_get_symbolic_state(),
+        "(start__pre:int) < (n__pre:int) ==> ilength (rows:((int)list)list) == (n__pre:int) ==> start__pre < ilength (rows:((int)list)list)"));
+  )]];
+  int r;
+  iarr_read(vis, n, target, &r);
+  if (r == 0) {
+    [[tc::proof(
+      thm hlvr = trans_rule(assume_rule(`ilength (visv:(int)list) == (n__pre:int)`),
+                            sym_rule(assume_rule(`ilength (rows:((int)list)list) == (n__pre:int)`)));
+      thm nmt = not_intro(`marked (visv:(int)list) (target__pre:int)`,
+          contra(unfold_at(get_marked_def(), `marked (visv:(int)list) (target__pre:int)`),
+                 assume_rule(`inth (target__pre:int) (visv:(int)list) == 0i`)));
+      thm rF = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+          specl_rule(TERM_LIST(`(rows:((int)list)list)`, `(visv:(int)list)`, `(stkv:(int)list)`,
+              `(start__pre:int)`, `(target__pre:int)`), mk_dfs_complete()),
+          from_state_bool(`wf_graph (rows:((int)list)list)`)), hlvr),
+          from_state_bool(mk_comb(mk_comb(mk_comb(mk_comb(`clo`, `(rows:((int)list)list)`),
+              `(visv:(int)list)`), `(stkv:(int)list)`), `0i:int`))),
+          from_state_bool(`marked (visv:(int)list) (start__pre:int)`)),
+          assume_rule(`0i <= (start__pre:int)`)),
+          assume_rule(`(start__pre:int) < ilength (rows:((int)list)list)`)), nmt);
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(),
+          sym_rule(apply_conversion(rewrite_conv(THM_LIST(get_reach_int_def(), rF)),
+              `reach_int (rows:((int)list)list) (start__pre:int) (target__pre:int)`))));
+    )]];
+    return 0;
+  } else {
+    [[tc::proof(
+      thm mt = fold_at(get_marked_def(), `marked (visv:(int)list) (target__pre:int)`,
+          assume_rule(`~(inth (target__pre:int) (visv:(int)list) == 0i)`));
+      thm rT = mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(`(rows:((int)list)list)`,
+          `(visv:(int)list)`, `(start__pre:int)`, `(target__pre:int)`), mk_dfs_sound_at()),
+          from_state_bool(`sound (rows:((int)list)list) (visv:(int)list) (start__pre:int)`)),
+          assume_rule(`0i <= (target__pre:int)`)),
+          assume_rule(`(target__pre:int) < ilength (visv:(int)list)`)), mt);
+      thm rTe = eqt_intro_rule(rT);
+      thm rq = apply_conversion(rewrite_conv(THM_LIST(get_reach_int_def(), rTe)),
+          `reach_int (rows:((int)list)list) (start__pre:int) (target__pre:int)`);
+      cst_set_symbolic_state(add_fact_st_sym(cst_get_symbolic_state(), sym_rule(rq)));
+    )]];
+    return 1;
+  }
+}

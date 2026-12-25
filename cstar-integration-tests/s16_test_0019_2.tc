@@ -1,0 +1,36 @@
+// verify_all: expect-vcs=1
+// Source: SVCOMP `memsafety/test-0019-2.c`.
+#include "alloc.th"
+
+_Unsafe void test_0019_free_data2(struct ms_int_box *lo, struct ms_int_box *hi)
+  [[tc::requires(Hconj(TERM_LIST(`fact(~(lo == 0i))`,
+          `ms_int_token lo`,
+          `undef_data_at (field_addr lo Tms_int_box Fv) Tint`,
+          `fact(~(hi == 0i))`,
+          `ms_int_token hi`,
+          `undef_data_at (field_addr hi Tms_int_box Fv) Tint`)))]]
+  [[tc::ensures(`emp`)]]
+{
+  [[tc::proof(ms_box_distinct(`lo__pre:addr`, `hi__pre:addr`);)]];
+
+  if (lo == hi)
+  {
+    ms_free_int(__take_from_raw(lo));
+    ms_free_int(__take_from_raw(hi));
+  }
+  else
+  {
+  }
+}
+
+_Unsafe int test_0019_2_main(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+  struct ms_int_box *lo = __move_to_raw(ms_malloc_int());
+  struct ms_int_box *hi = __move_to_raw(ms_malloc_int());
+
+  test_0019_free_data2(lo, hi);
+
+  return 0;
+}

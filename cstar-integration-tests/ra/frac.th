@@ -1,0 +1,457 @@
+#pragma once
+
+#include "ra.th"
+#include "num.th"
+
+[[tc::global(
+indtype frac_type = new_datatype_definition("frac = FR real A | FR_E");
+int _ra_real_frac_type = cst_add_type_to_header("real", 0);
+int _ra_real_of_num_frac = cst_add_const_to_header(`real_of_num`);
+int _ra_real_add_frac = cst_add_const_to_header(`real_add`);
+int _ra_frac_type = cst_add_type_to_header("frac", 1);
+int _ra_FR_reg = cst_add_const_to_header(`FR:real->A->(A)frac`);
+int _ra_FR_E_reg = cst_add_const_to_header(`FR_E:(A)frac`);
+
+thm frac_weight_valid_def = cst_new_fun_definition(
+    "frac_weight_valid",
+    `frac_weight_valid (p: real) <=> real_of_num 0 < p && p <= real_of_num 1`,
+    `:real->bool`
+);
+
+thm frac_prod_def = cst_new_fun_definition(
+    "frac_prod",
+    `frac_prod (prod: A->A->A) (FR_E: (A)frac) (fy: (A)frac) = FR_E
+    && frac_prod prod (FR (p: real) (x: A)) (FR_E: (A)frac) = FR_E
+    && frac_prod prod (FR (p: real) (x: A)) (FR (q: real) (yval: A)) =
+        (if frac_weight_valid p && frac_weight_valid q &&
+            frac_weight_valid (p + q)
+         then FR (p + q) (prod x yval)
+         else FR_E)`,
+    `: (A->A->A)->(A)frac->(A)frac->(A)frac`
+);
+
+thm frac_valid_def = cst_new_fun_definition(
+    "frac_valid",
+    `frac_valid (valid: A->bool) (FR_E: (A)frac) = F
+    && frac_valid valid (FR (p: real) (x: A)) =
+        (frac_weight_valid p && valid x)`,
+    `: (A->bool)->(A)frac->bool`
+);
+
+static thm frac_q_def = cst_new_fun_definition(
+    "frac_q",
+    `frac_q (FR (p: real) (x: A)) = p
+    && frac_q (FR_E: (A)frac) = real_of_num 0`,
+    `: (A)frac->real`
+);
+
+static thm frac_payload_def = cst_new_fun_definition(
+    "frac_payload",
+    `frac_payload (default: A) (FR (p: real) (x: A)) = x
+    && frac_payload default (FR_E: (A)frac) = default`,
+    `: A->(A)frac->A`
+);
+
+thm frac_FR_inj = meson_solver(
+    THM_LIST(frac_q_def, frac_payload_def),
+    `!(p: real) q (x: A) y.
+        FR p x = FR q y ==> p = q && x = y`
+);
+)]];
+
+[[tc::function(
+thm get_frac_full_no_frame(void)
+{
+    thm frac_full_guard_false;
+    {
+        gnode guard_root = gnode_new_with_ccl(
+            `!(q: real).
+                ~(frac_weight_valid (real_of_num 1) &&
+                  frac_weight_valid q &&
+                  frac_weight_valid ((real_of_num 1) + q))`
+        );
+        gnode guard = CONV_TAC(
+            guard_root,
+            rewrite_conv(THM_LIST(frac_weight_valid_def))
+        );
+        RULE_TAC(guard, real_arith_rule);
+        frac_full_guard_false = gnode_prove(guard_root);
+    }
+
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (x: A) f.
+            frac_prod prod (FR (real_of_num 1) x) f = FR_E`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list cases = LIST_GNODE(g);
+    cases = CASES_LIST_TAC(cases, `f:(A)frac`, "Cf");
+    REWRITE_MESON_ALL_TAC(
+        cases,
+        THM_LIST(frac_prod_def, frac_full_guard_false)
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm _frac_full_no_frame = get_frac_full_no_frame();
+
+static thm _frac_pcs_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm frac_pcs_lift(thm is_pcs)
+{
+    if(IS_NULL(_frac_pcs_lift))
+    {
+        thm frac_assoc_guard;
+        {
+            gnode guard_root = gnode_new_with_ccl(
+                `!(p: real) q r.
+                    ((frac_weight_valid p && frac_weight_valid q &&
+                      frac_weight_valid (p + q)) &&
+                     frac_weight_valid r &&
+                     frac_weight_valid ((p + q) + r))
+                    <=>
+                    (frac_weight_valid p &&
+                     (frac_weight_valid q && frac_weight_valid r &&
+                      frac_weight_valid (q + r)) &&
+                     frac_weight_valid (p + (q + r)))`
+            );
+            gnode guard = CONV_TAC(
+                guard_root,
+                rewrite_conv(THM_LIST(frac_weight_valid_def))
+            );
+            RULE_TAC(guard, real_arith_rule);
+            frac_assoc_guard = gnode_prove(guard_root);
+        }
+        thm frac_add_assoc = real_arith_rule(
+            `!(p: real) q r. (p + q) + r = p + (q + r)`
+        );
+        thm frac_add_comm = real_arith_rule(
+            `!(p: real) q. p + q = q + p`
+        );
+
+        gnode root = gnode_new_with_ccl(
+            `!(prod: A->A->A) (valid: A->bool).
+                is_pcs prod valid
+                ==> is_pcs
+                    (frac_prod prod)
+                    (frac_valid valid)`
+        );
+        thm_list rules = THM_LIST(
+            is_pcs_def, frac_prod_def, frac_valid_def,
+            frac_weight_valid_def,
+            get_datatype_cases("frac"),
+            get_datatype_distinctness("frac"),
+            frac_assoc_guard,
+            frac_add_assoc,
+            frac_add_comm
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        g = CONV_TAC(g, rewrite_conv(THM_LIST(is_pcs_def)));
+        gnode_list pcs_parts1 = CONJ_TAC(g);
+        gnode assoc = pcs_parts1[0];
+        gnode_list pcs_parts2 = CONJ_TAC(pcs_parts1[1]);
+        gnode comm = pcs_parts2[0];
+        gnode valid_down = pcs_parts2[1];
+
+        assoc = AUTO_INTROS_TAC(assoc);
+        gnode_list assoc_cases = LIST_GNODE(assoc);
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `a:(A)frac`, "Ca");
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `b:(A)frac`, "Cb");
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `c:(A)frac`, "Cc");
+        gnode_list hard_assoc = LIST_GNODE(assoc_cases[0]);
+        hard_assoc = BOOL_CASES_LIST_TAC(
+            hard_assoc,
+            `frac_weight_valid (a0:real) &&
+             frac_weight_valid (a0_:real) &&
+             frac_weight_valid (a0 + a0_)`,
+            "Hab"
+        );
+        hard_assoc = BOOL_CASES_LIST_TAC(
+            hard_assoc,
+            `frac_weight_valid (a0_:real) &&
+             frac_weight_valid (a0__:real) &&
+             frac_weight_valid (a0_ + a0__)`,
+            "Hbc"
+        );
+        hard_assoc = BOOL_CASES_LIST_TAC(
+            hard_assoc,
+            `frac_weight_valid ((a0:real) + a0_) &&
+             frac_weight_valid (a0__:real) &&
+             frac_weight_valid ((a0 + a0_) + a0__)`,
+            "Hab_c"
+        );
+        hard_assoc = BOOL_CASES_LIST_TAC(
+            hard_assoc,
+            `frac_weight_valid (a0:real) &&
+             frac_weight_valid (a0_ + a0__) &&
+             frac_weight_valid (a0 + (a0_ + a0__))`,
+            "Ha_bc"
+        );
+        REWRITE_MESON_ALL_TAC(hard_assoc, rules);
+        for(size_t i = 1; i < vector_size(assoc_cases); ++i)
+        {
+            REWRITE_MESON_TAC(assoc_cases[i], rules);
+        }
+
+        comm = AUTO_INTROS_TAC(comm);
+        gnode_list comm_cases = LIST_GNODE(comm);
+        comm_cases = CASES_LIST_TAC(comm_cases, `a:(A)frac`, "Ca");
+        comm_cases = CASES_LIST_TAC(comm_cases, `b:(A)frac`, "Cb");
+        REWRITE_MESON_ALL_TAC(comm_cases, rules);
+
+        valid_down = AUTO_INTROS_TAC(valid_down);
+        gnode_list valid_cases = LIST_GNODE(valid_down);
+        valid_cases = CASES_LIST_TAC(valid_cases, `a:(A)frac`, "Ca");
+        valid_cases = CASES_LIST_TAC(valid_cases, `b:(A)frac`, "Cb");
+        REWRITE_MESON_ALL_TAC(valid_cases, rules);
+
+        _frac_pcs_lift = gnode_prove(root);
+    }
+    return match_mp_rule(_frac_pcs_lift, is_pcs);
+}
+)]];
+
+[[tc::global(
+static thm _frac_cancellative_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm frac_cancellative_lift(thm is_cancellative)
+{
+    if(IS_NULL(_frac_cancellative_lift))
+    {
+        thm frac_add_cancel_left = real_arith_rule(
+            `!(p: real) q r. p + q = p + r ==> q = r`
+        );
+        thm frac_cancel_core = meson_solver(
+            THM_LIST(is_cancellative_def, frac_FR_inj, frac_add_cancel_left),
+            `is_cancellative (prod: A->A->A) valid
+             ==> valid (prod x y)
+             ==> FR (p + q) (prod x y) = FR (p + r) (prod x z)
+             ==> FR q y = FR r z`
+        );
+        gnode root = gnode_new_with_ccl(
+            `!(prod: A->A->A) (valid: A->bool).
+                is_cancellative prod valid
+                ==> is_cancellative
+                    (frac_prod prod)
+                    (frac_valid valid)`
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        g = CONV_TAC(g, rewrite_conv(THM_LIST(is_cancellative_def)));
+        g = AUTO_INTROS_TAC(g);
+
+        thm_list rules = THM_LIST(
+            is_cancellative_def,
+            frac_prod_def, frac_valid_def,
+            get_datatype_cases("frac"),
+            get_datatype_distinctness("frac"),
+            frac_FR_inj,
+            frac_add_cancel_left
+        );
+
+        gnode_list cases = LIST_GNODE(g);
+        cases = CASES_LIST_TAC(cases, `f:(A)frac`, "Cf");
+        cases = CASES_LIST_TAC(cases, `a:(A)frac`, "Ca");
+
+        gnode hard = cases[0];
+        gnode_list hard_cases = LIST_GNODE(hard);
+        hard_cases = CASES_LIST_TAC(hard_cases, `b:(A)frac`, "Cb");
+        hard_cases = BOOL_CASES_LIST_TAC(
+            hard_cases,
+            `frac_weight_valid (a0:real) &&
+             frac_weight_valid (a0_:real) &&
+             frac_weight_valid (a0 + a0_)`,
+            "Ha"
+        );
+        hard_cases = BOOL_CASES_LIST_TAC(
+            hard_cases,
+            `frac_weight_valid (a0:real) && frac_weight_valid (a0__:real) && frac_weight_valid (a0 + a0__)`,
+            "Hb"
+        );
+        REWRITE_METIS_ALL_TAC(
+            hard_cases,
+            THM_LIST(
+                frac_prod_def, frac_valid_def,
+                get_datatype_distinctness("frac"),
+                frac_FR_inj,
+                frac_cancel_core
+            )
+        );
+
+        for(int i = 1; i < vector_size(cases); ++i)
+        {
+            REWRITE_METIS_TAC(cases[i], rules);
+        }
+
+        _frac_cancellative_lift = gnode_prove(root);
+    }
+    return match_mp_rule(_frac_cancellative_lift, is_cancellative);
+}
+)]];
+
+
+[[tc::global(
+thm frac_full_update = meson_solver(
+    THM_LIST(frame_preserve_singleton_singleton_eq, frac_valid_def, _frac_full_no_frame),
+    `!(prod: A->A->A) (valid: A->bool) x y.
+        valid y
+        ==> frame_preserve_singleton
+            (frac_prod prod)
+            (frac_valid valid)
+            (FR (real_of_num 1) x) (FR (real_of_num 1) y)`
+);
+
+
+thm frac_prod_token_iff = meson_solver(
+    THM_LIST(frac_prod_def, get_datatype_distinctness("frac")),
+    `!(prod: A->A->A) (p1: real) p2 (x: A) y.
+        (frac_weight_valid p1 && frac_weight_valid p2 &&
+         frac_weight_valid (p1 + p2))
+        <=>
+        frac_prod prod (FR p1 x) (FR p2 y) = FR (p1 + p2) (prod x y)`
+);
+
+thm frac_prod_token_valid = meson_solver(
+    THM_LIST(frac_prod_def, frac_valid_def, get_datatype_distinctness("frac")),
+    `!(prod: A->A->A) (valid: A->bool) p q x y.
+        frac_valid valid (frac_prod prod (FR p x) (FR q y))
+        ==> frac_weight_valid p && frac_weight_valid q &&
+            frac_weight_valid (p + q) && valid (prod x y)`
+);
+)]];
+
+[[tc::function(
+thm get_frac_incl(void)
+{
+    thm frac_remainder_gt;
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(p: real) q r.
+                frac_weight_valid r
+                ==> q = p + r
+                ==> q > p`
+        );
+        gnode g = CONV_TAC(
+            root,
+            rewrite_conv(THM_LIST(frac_weight_valid_def))
+        );
+        RULE_TAC(g, real_arith_rule);
+        frac_remainder_gt = gnode_prove(root);
+    }
+
+    thm frac_gt_remainder_valid;
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(p: real) q.
+                frac_weight_valid p && frac_weight_valid q && q > p
+                ==> frac_weight_valid (q - p) && q = p + (q - p)`
+        );
+        gnode g = CONV_TAC(
+            root,
+            rewrite_conv(THM_LIST(frac_weight_valid_def))
+        );
+        RULE_TAC(g, real_arith_rule);
+        frac_gt_remainder_valid = gnode_prove(root);
+    }
+
+    thm frac_incl_with_remainder;
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(prod: A->A->A) (x: (A)frac) y.
+                pcs_incl (frac_prod prod) x y
+                <=>
+                y = FR_E ||
+                (?p q a b r.
+                    x = FR p a &&
+                    y = FR q b &&
+                    frac_weight_valid p &&
+                    frac_weight_valid r &&
+                    frac_weight_valid q &&
+                    q = p + r &&
+                    pcs_incl prod a b)`
+        );
+        thm_list rules = THM_LIST(
+            pcs_incl_def,
+            frac_prod_def,
+            frac_FR_inj,
+            get_datatype_cases("frac"),
+            get_datatype_distinctness("frac")
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        gnode_list dirs = EQ_TAC(g);
+
+        gnode fwd = CONV_TAC(dirs[0], rewrite_conv(THM_LIST(pcs_incl_def)));
+        fwd = AUTO_INTROS_TAC(fwd);
+        fwd = ASMP_EXISTS_TAC(fwd, "H", "frame");
+        gnode_list fwd_cases = LIST_GNODE(fwd);
+        fwd_cases = CASES_LIST_TAC(fwd_cases, `x:(A)frac`, "Cx");
+        fwd_cases = CASES_LIST_TAC(fwd_cases, `frame:(A)frac`, "Cframe");
+        gnode_list hard_fwd = BOOL_CASES_TAC(
+            fwd_cases[0],
+            `frac_weight_valid (a0:real) &&
+             frac_weight_valid (a0_:real) &&
+             frac_weight_valid (a0 + a0_)`,
+            "Hguard"
+        );
+        REWRITE_MESON_ALL_TAC(hard_fwd, rules);
+        for(size_t i = 1; i < vector_size(fwd_cases); ++i)
+        {
+            REWRITE_MESON_TAC(fwd_cases[i], rules);
+        }
+
+        gnode rev = CONV_TAC(dirs[1], rewrite_conv(THM_LIST(pcs_incl_def)));
+        rev = AUTO_INTROS_TAC(rev);
+        gnode_list rev_cases = ASMP_DISJ_TAC(rev, "H", "H_e", "H_tok");
+        gnode rev_e = EXISTS_TAC(rev_cases[0], `FR_E:(A)frac`);
+        rev_e = AUTO_INTROS_TAC(rev_e);
+        gnode_list rev_e_cases = LIST_GNODE(rev_e);
+        rev_e_cases = CASES_LIST_TAC(rev_e_cases, `x:(A)frac`, "Cx");
+        REWRITE_MESON_ALL_TAC(rev_e_cases, rules);
+        REWRITE_MESON_TAC(rev_cases[1], rules);
+
+        frac_incl_with_remainder = gnode_prove(root);
+    }
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (x: (A)frac) y.
+            pcs_incl (frac_prod prod) x y
+            <=>
+            y = FR_E ||
+            (?p q a b.
+                x = FR p a &&
+                y = FR q b &&
+                frac_weight_valid p &&
+                frac_weight_valid q &&
+                q > p &&
+                pcs_incl prod a b)`
+    );
+    thm_list rules = THM_LIST(
+        frac_incl_with_remainder,
+        frac_remainder_gt,
+        frac_gt_remainder_valid
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list dirs = EQ_TAC(g);
+    REWRITE_MESON_TAC(dirs[0], rules);
+    REWRITE_MESON_TAC(dirs[1], rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm frac_incl = get_frac_incl();
+
+thm frac_full_no_frame = _frac_full_no_frame;
+
+thm frac_full_incl_agree = meson_solver(
+    THM_LIST(pcs_incl_def, frac_full_no_frame, get_datatype_distinctness("frac")),
+    `!(prod: A->A->A) x y.
+        pcs_incl (frac_prod prod)
+            (FR (real_of_num 1) x)
+            (FR (real_of_num 1) y)
+        ==> x = y`
+);
+)]];

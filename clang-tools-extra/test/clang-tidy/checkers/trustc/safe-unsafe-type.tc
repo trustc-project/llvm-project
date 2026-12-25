@@ -1,0 +1,80 @@
+// RUN: %check_clang_tidy %s trustc-safeunsafetype %t
+
+// ===== 违规：_Safe 函数参数为裸指针 =====
+
+_Safe void safe_raw_param(int *p) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:32: warning: '_Safe' function parameter has unsafe type 'int *' [trustc-safeunsafetype]
+  (void)p;
+}
+
+// ===== 违规：_Safe 函数返回值为裸指针（仅声明，避免 body 中类型转换被 Sema 拦截）=====
+
+_Safe int *safe_raw_return(void);
+// CHECK-MESSAGES: :[[@LINE-1]]:12: warning: '_Safe' function return type is unsafe type 'int *' [trustc-safeunsafetype]
+
+// ===== 违规：_Safe 函数多个裸指针参数 =====
+
+_Safe void safe_multi_raw(int *a, int *b) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:32: warning: '_Safe' function parameter has unsafe type 'int *' [trustc-safeunsafetype]
+  // CHECK-MESSAGES: :[[@LINE-2]]:40: warning: '_Safe' function parameter has unsafe type 'int *' [trustc-safeunsafetype]
+  (void)a;
+  (void)b;
+}
+
+// ===== 正常：_Safe 函数参数为 _Owned 指针 =====
+
+_Safe void safe_owned_param(int *_Owned p);
+// no body — checker only inspects signature
+
+// ===== 正常：_Safe 函数参数为 _Borrow 指针 =====
+
+_Safe void safe_borrow_param(int *_Borrow p);
+
+
+// ===== 正常：_Safe 函数参数为基础类型 =====
+
+_Safe void safe_int_param(int x) {
+  (void)x;
+}
+
+// ===== 正常：非 _Safe 函数可以有裸指针参数 =====
+
+void normal_raw_param(int *p) {
+  (void)p;
+}
+
+_Unsafe void unsafe_raw_param(int *p) {
+  (void)p;
+}
+
+// ===== 违规：_Safe 函数参数为含裸指针字段的 struct（递归判定）=====
+
+struct HasRawPointer {
+  int *p;
+};
+
+_Safe void safe_struct_param(struct HasRawPointer b) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:{{[0-9]+}}: warning: '_Safe' function parameter has unsafe type 'struct HasRawPointer' [trustc-safeunsafetype]
+  (void)b;
+}
+
+// ===== 违规：再嵌套一层 struct =====
+
+struct Outer {
+  struct HasRawPointer inner;
+};
+
+_Safe void safe_nested_param(struct Outer o) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:{{[0-9]+}}: warning: '_Safe' function parameter has unsafe type 'struct Outer' [trustc-safeunsafetype]
+  (void)o;
+}
+
+// ===== 正常：只含值字段的 struct =====
+
+struct Plain {
+  int a;
+};
+
+_Safe void safe_plain_param(struct Plain p) {
+  (void)p;
+}

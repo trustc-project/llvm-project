@@ -1,0 +1,158 @@
+// verify_all: expect-vcs=1
+// Source: Juliet CWE366_Race_Condition_Within_Thread -- BAD, lost-update lock-granularity flaw.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int gInt;
+int gLock;
+
+[[tc::global(
+thm jinv_def = cst_new_fun_definition(
+    "jinv",
+    `jinv (c:addr) -|-
+        exists (n:int). data_at c Tint n ** fact(0i <= n) ** fact(n <= 100i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm jinv_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), jinv_def);
+}
+)]];
+
+[[tc::function(
+thm jinv_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (n:int). data_at ${c:addr} Tint n ** fact(0i <= n) ** fact(n <= 100i)`,
+        w,
+        refl_slrule(`data_at ${c:addr} Tint ${w:int} **
+                     fact(0i <= ${w:int}) ** fact(${w:int} <= 100i)`));
+    return trans_slrule(fold, eq2ent(sym_rule(jinv_at(c))));
+}
+)]];
+
+[[tc::global(
+thm jgpre_def = cst_new_fun_definition(
+    "jgpre", `jgpre (l:addr) (c:addr) (y:addr) -|- is_lock l (jinv c)`,
+    `:addr->addr->addr->hprop`);
+
+thm jgpost_def = cst_new_fun_definition(
+    "jgpost", `jgpost (l:addr) (c:addr) (y:addr) -|- is_lock_frozen l (jinv c)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm jgpre_at(const term l, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), jgpre_def);
+}
+)]];
+
+[[tc::function(
+thm jgpost_at(const term l, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), jgpost_def);
+}
+)]];
+
+_Unsafe int helper_bad(int *x)
+  [[tc::requires(`jgpre gLock__addr gInt__addr x`)]]
+  [[tc::ensures(`jgpost gLock__addr gInt__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            jgpre_at(`gLock__addr:addr`, `gInt__addr:addr`, `x__pre:addr`)));
+    )]];
+
+    spinlock_lock(&_Mut gLock);
+    [[tc::proof(apply_hconv_st(eq2ent(jinv_at(`gInt__addr:addr`)));)]];
+    int v = gInt;
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= n ==> 0i <= n`));
+        apply_hconv_st(jinv_fold_at(`gInt__addr:addr`, `n:int`));
+    )]];
+    [[tc::where(`RI:hprop`, `jinv gInt__addr`)]]
+    spinlock_unlock(&_Mut gLock);
+
+    spinlock_lock(&_Mut gLock);
+    [[tc::proof(apply_hconv_st(eq2ent(jinv_at(`gInt__addr:addr`)));)]];
+    if (v < 100) {
+        gInt = v + 1;
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= n ==> 0i <= n + 1i`));
+            add_fact_st(int_arith_rule(`n < 100i ==> n + 1i <= 100i`));
+            apply_hconv_st(jinv_fold_at(`gInt__addr:addr`, `n + 1i`));
+        )]];
+    } else {
+        [[tc::proof(apply_hconv_st(jinv_fold_at(`gInt__addr:addr`, `n_1:int`));)]];
+    }
+    [[tc::where(`RI:hprop`, `jinv gInt__addr`)]]
+    spinlock_unlock(&_Mut gLock);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gLock__addr:addr`, `jinv gInt__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(
+            jgpost_at(`gLock__addr:addr`, `gInt__addr:addr`, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int race_bad(int *t1, int *t2)
+  [[tc::requires(`data_at gInt__addr Tint 0i`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock gLock__addr (jinv gInt__addr)`,
+         `jgpost gLock__addr gInt__addr t1`,
+         `jgpost gLock__addr gInt__addr t2`,
+         `fact(__return == 2i)`)))]]
+{
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        add_fact_st(int_arith_rule(`0i <= 100i`));
+        apply_hconv_st(jinv_fold_at(`gInt__addr:addr`, `0i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `jinv gInt__addr`)]]
+    spinlock_create(&_Mut gLock);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gLock__addr:addr`, `jinv gInt__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(
+            jgpre_at(`gLock__addr:addr`, `gInt__addr:addr`, `t1__pre:addr`))));
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gLock__addr:addr`, `jinv gInt__addr`)));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gLock__addr:addr`, `jinv gInt__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(
+            jgpre_at(`gLock__addr:addr`, `gInt__addr:addr`, `t2__pre:addr`))));
+    )]];
+
+    [[tc::where(`P:addr->hprop`, `jgpre gLock__addr gInt__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `jgpost gLock__addr gInt__addr`)]]
+    int r1 = thread_create(t1, helper_bad, t1);
+
+    [[tc::where(`P:addr->hprop`, `jgpre gLock__addr gInt__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `jgpost gLock__addr gInt__addr`)]]
+    int r2 = thread_create(t2, helper_bad, t2);
+
+    thread_join(t1);
+    thread_join(t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gLock__addr:addr`, `jinv gInt__addr`)));
+    )]];
+
+    spinlock_lock(&_Mut gLock);
+    [[tc::proof(apply_hconv_st(eq2ent(jinv_at(`gInt__addr:addr`)));)]];
+    int r = gInt;
+    [[tc::proof(apply_hconv_st(jinv_fold_at(`gInt__addr:addr`, `n:int`));)]];
+    [[tc::where(`RI:hprop`, `jinv gInt__addr`)]]
+    spinlock_unlock(&_Mut gLock);
+
+    return r;
+}

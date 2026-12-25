@@ -1,0 +1,100 @@
+// RUN: %clang_cc1 -verify -Wthread-safety -Wthread-safety-beta %s
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+#define PT_GUARDED_BY(x) __attribute__((pt_guarded_by(x)))
+#define REQUIRES(...) __attribute__((requires_capability(__VA_ARGS__)))
+#define ACQUIRE(...) __attribute__((acquire_capability(__VA_ARGS__)))
+#define RELEASE(...) __attribute__((release_capability(__VA_ARGS__)))
+#define CAPABILITY(x) __attribute__((capability(x)))
+#define EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
+#define TRY_ACQUIRE(...) __attribute__((try_acquire_capability(__VA_ARGS__)))
+#define NO_THREAD_SAFETY_ANALYSIS __attribute__((no_thread_safety_analysis))
+#define ACQUIRE_SHARED(...) __attribute__((acquire_shared_capability(__VA_ARGS__)))
+#define RELEASE_SHARED(...) __attribute__((release_shared_capability(__VA_ARGS__)))
+#define REQUIRES_SHARED(...) __attribute__((requires_shared_capability(__VA_ARGS__)))
+#define ACQUIRED_AFTER(...) __attribute__((acquired_after(__VA_ARGS__)))
+
+struct DemoMutex {
+    int state;
+} CAPABILITY("demo_mutex");
+
+void demo_lock(struct DemoMutex *mu)
+    ACQUIRE(mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+}
+
+void demo_unlock(struct DemoMutex *mu)
+    RELEASE(mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+}
+
+void demo_read_lock(struct DemoMutex *mu)
+    ACQUIRE_SHARED(mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+}
+
+void demo_read_unlock(struct DemoMutex *mu)
+    RELEASE_SHARED(mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+}
+
+_Bool demo_try_lock(struct DemoMutex *mu)
+    TRY_ACQUIRE(1, mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+    return 0;
+}
+
+void requires_write(struct DemoMutex *mu) REQUIRES(mu) {
+    (void)mu;
+}
+
+void requires_read(struct DemoMutex *mu) REQUIRES_SHARED(mu) {
+    (void)mu;
+}
+
+void starts_unlocked(struct DemoMutex *mu) EXCLUDES(mu) {
+    (void)mu;
+}
+
+struct Protected {
+    struct DemoMutex mu;
+    int value GUARDED_BY(mu);
+    int *ptr PT_GUARDED_BY(mu);
+};
+
+struct DemoMutex ORDER_FIRST;
+struct DemoMutex ORDER_SECOND ACQUIRED_AFTER(ORDER_FIRST);
+
+void missing_requirements(struct Protected *p) {
+    requires_write(&p->mu); // expected-error {{calling function 'requires_write' requires holding demo_mutex 'p->mu' exclusively}}
+    requires_read(&p->mu); // expected-error {{calling function 'requires_read' requires holding demo_mutex 'p->mu'}}
+    p->value = 1; // expected-error {{writing variable 'value' requires holding demo_mutex 'p->mu' exclusively}}
+    (void)*p->ptr; // expected-error {{reading the value pointed to by 'ptr' requires holding demo_mutex 'p->mu'}}
+}
+
+void wrong_mode(struct Protected *p) {
+    demo_read_lock(&p->mu); // expected-note {{demo_mutex acquired here}}
+    p->value = 1; // expected-error {{writing variable 'value' requires holding demo_mutex 'p->mu' exclusively}}
+    demo_unlock(&p->mu); // expected-error {{releasing demo_mutex 'p->mu' using exclusive access, expected shared access}}
+}
+
+void false_try_branch(struct Protected *p) {
+    if (!demo_try_lock(&p->mu)) {
+        requires_write(&p->mu); // expected-error {{calling function 'requires_write' requires holding demo_mutex 'p->mu' exclusively}}
+    } else {
+        demo_unlock(&p->mu);
+    }
+}
+
+void wrong_order(void) EXCLUDES(ORDER_FIRST, ORDER_SECOND) {
+    demo_lock(&ORDER_SECOND);
+    demo_lock(&ORDER_FIRST); // expected-error {{demo_mutex 'ORDER_FIRST' must be acquired before 'ORDER_SECOND'}}
+    demo_unlock(&ORDER_FIRST);
+    demo_unlock(&ORDER_SECOND);
+}
+
+void violates_excludes(struct DemoMutex *mu) {
+    demo_lock(mu);
+    starts_unlocked(mu); // expected-error {{cannot call function 'starts_unlocked' while demo_mutex 'mu' is held}}
+    demo_unlock(mu);
+}

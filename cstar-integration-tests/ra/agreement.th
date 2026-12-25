@@ -1,0 +1,152 @@
+#pragma once
+
+#include "ra.th"
+
+[[tc::global(
+indtype ag_type = new_datatype_definition("ag = AG A | AG_E");
+int _ra_ag_type = cst_add_type_to_header("ag", 1);
+int _ra_AG_reg = cst_add_const_to_header(`AG:A->(A)ag`);
+int _ra_AG_E_reg = cst_add_const_to_header(`AG_E:(A)ag`);
+
+thm ag_prod_def = cst_new_fun_definition(
+    "ag_prod",
+    `ag_prod (AG_E: (A)ag) (ay: (A)ag) = AG_E
+    && ag_prod (AG (x: A)) (AG_E: (A)ag) = AG_E
+    && ag_prod (AG (x: A)) (AG (yval: A)) =
+        (if x = yval then AG x else AG_E)`,
+    `: (A)ag->(A)ag->(A)ag`
+);
+
+thm ag_valid_def = cst_new_fun_definition(
+    "ag_valid",
+    `ag_valid (AG (x: A)) = T
+    && ag_valid (AG_E: (A)ag) = F`,
+    `: (A)ag->bool`
+);
+)]];
+
+[[tc::function(
+thm get_ag_is_pcs(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `is_pcs (ag_prod: (A)ag->(A)ag->(A)ag) ag_valid`
+    );
+    thm_list rules = THM_LIST(
+        is_pcs_def, ag_prod_def, ag_valid_def,
+        get_datatype_cases("ag"),
+        get_datatype_distinctness("ag")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(is_pcs_def)));
+    gnode_list pcs_parts1 = CONJ_TAC(g);
+    gnode assoc = pcs_parts1[0];
+    gnode_list pcs_parts2 = CONJ_TAC(pcs_parts1[1]);
+    gnode comm = pcs_parts2[0];
+    gnode valid_down = pcs_parts2[1];
+
+    assoc = AUTO_INTROS_TAC(assoc);
+    gnode_list assoc_cases = LIST_GNODE(assoc);
+    assoc_cases = CASES_LIST_TAC(assoc_cases, `a:(A)ag`, "Ca");
+    assoc_cases = CASES_LIST_TAC(assoc_cases, `b:(A)ag`, "Cb");
+    assoc_cases = CASES_LIST_TAC(assoc_cases, `c:(A)ag`, "Cc");
+    assoc_cases = BOOL_CASES_LIST_TAC(assoc_cases, `a:A = a_`, "Hab");
+    assoc_cases = BOOL_CASES_LIST_TAC(assoc_cases, `a_:A = a__`, "Hbc");
+    assoc_cases = BOOL_CASES_LIST_TAC(assoc_cases, `a:A = a__`, "Hac");
+    REWRITE_MESON_ALL_TAC(assoc_cases, rules);
+
+    comm = AUTO_INTROS_TAC(comm);
+    gnode_list comm_cases = LIST_GNODE(comm);
+    comm_cases = CASES_LIST_TAC(comm_cases, `a:(A)ag`, "Ca");
+    comm_cases = CASES_LIST_TAC(comm_cases, `b:(A)ag`, "Cb");
+    comm_cases = BOOL_CASES_LIST_TAC(comm_cases, `a:A = a_`, "Heq");
+    REWRITE_MESON_ALL_TAC(comm_cases, rules);
+
+    valid_down = AUTO_INTROS_TAC(valid_down);
+    gnode_list valid_cases = LIST_GNODE(valid_down);
+    valid_cases = CASES_LIST_TAC(valid_cases, `a:(A)ag`, "Ca");
+    valid_cases = CASES_LIST_TAC(valid_cases, `b:(A)ag`, "Cb");
+    valid_cases = BOOL_CASES_LIST_TAC(valid_cases, `a:A = a_`, "Heq");
+    REWRITE_MESON_ALL_TAC(valid_cases, rules);
+
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ag_is_pcs = get_ag_is_pcs();
+
+
+thm ag_valid_inv = meson_solver(
+    THM_LIST(
+        ag_valid_def,
+        get_datatype_cases("ag"),
+        get_datatype_distinctness("ag")
+    ),
+    `!(x: (A)ag).
+        ag_valid x ==> ?a. x = AG a`
+);
+)]];
+
+[[tc::function(
+thm get_ag_prod_valid_agree(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(x: (A)ag) y.
+            ag_valid (ag_prod x y) ==> ?a. x = AG a && y = AG a`
+    );
+    thm_list rules = THM_LIST(
+        ag_prod_def,
+        ag_valid_def,
+        get_datatype_cases("ag"),
+        get_datatype_distinctness("ag")
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list cases = LIST_GNODE(g);
+    cases = CASES_LIST_TAC(cases, `x:(A)ag`, "Cx");
+    cases = CASES_LIST_TAC(cases, `y:(A)ag`, "Cy");
+    cases = BOOL_CASES_LIST_TAC(cases, `a:A = a_`, "Heq");
+    REWRITE_MESON_ALL_TAC(cases, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ag_prod_valid_agree = get_ag_prod_valid_agree();
+
+thm ag_prod_same = meson_solver(
+    THM_LIST(ag_prod_def),
+    `!(a: A). ag_prod (AG a) (AG a) = AG a`
+);
+
+thm ag_prod_diff = meson_solver(
+    THM_LIST(ag_prod_def),
+    `!(a: A) b. ~(a = b) ==> ag_prod (AG a) (AG b) = AG_E`
+);
+
+thm ag_valid_prod_iff = meson_solver(
+    THM_LIST(ag_prod_def, ag_valid_def),
+    `!(a: A) b. ag_valid (ag_prod (AG a) (AG b)) <=> a = b`
+);
+)]];
+
+[[tc::function(
+thm get_ag_duplicate(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(x: (A)ag). ag_prod x x = x`
+    );
+    thm_list rules = THM_LIST(
+        ag_prod_def,
+        get_datatype_cases("ag"),
+        get_datatype_distinctness("ag")
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list cases = LIST_GNODE(g);
+    cases = CASES_LIST_TAC(cases, `x:(A)ag`, "Cx");
+    REWRITE_MESON_ALL_TAC(cases, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ag_duplicate = get_ag_duplicate();
+)]];

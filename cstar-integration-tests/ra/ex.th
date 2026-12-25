@@ -1,0 +1,92 @@
+#pragma once
+
+#include "ra.th"
+
+[[tc::global(
+indtype ex_type = new_datatype_definition("ex = EXC A | EX_E");
+int _ra_ex_type = cst_add_type_to_header("ex", 1);
+int _ra_EXC_reg = cst_add_const_to_header(`EXC:A->(A)ex`);
+int _ra_EX_E_reg = cst_add_const_to_header(`EX_E:(A)ex`);
+
+thm ex_prod_def = cst_new_fun_definition(
+    "ex_prod",
+    `ex_prod (a: (A)ex) (b: (A)ex) = (EX_E: (A)ex)`,
+    `: (A)ex->(A)ex->(A)ex`
+);
+
+thm ex_valid_def = cst_new_fun_definition(
+    "ex_valid",
+    `ex_valid (EXC (a: A)) = T
+    && ex_valid (EX_E: (A)ex) = F`,
+    `: (A)ex->bool`
+);
+)]];
+
+[[tc::function(
+thm get_ex_is_pcs(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `is_pcs (ex_prod: (A)ex->(A)ex->(A)ex) ex_valid`
+    );
+    thm_list rules = THM_LIST(
+        is_pcs_def, ex_prod_def, ex_valid_def,
+        get_datatype_cases("ex"),
+        get_datatype_distinctness("ex")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(is_pcs_def)));
+    gnode_list pcs_parts1 = CONJ_TAC(g);
+    gnode assoc = pcs_parts1[0];
+    gnode_list pcs_parts2 = CONJ_TAC(pcs_parts1[1]);
+    gnode comm = pcs_parts2[0];
+    gnode valid_down = pcs_parts2[1];
+
+    assoc = AUTO_INTROS_TAC(assoc);
+    gnode_list assoc_cases = LIST_GNODE(assoc);
+    assoc_cases = CASES_LIST_TAC(assoc_cases, `a:(A)ex`, "Ca");
+    assoc_cases = CASES_LIST_TAC(assoc_cases, `b:(A)ex`, "Cb");
+    assoc_cases = CASES_LIST_TAC(assoc_cases, `c:(A)ex`, "Cc");
+    REWRITE_MESON_ALL_TAC(assoc_cases, rules);
+
+    comm = AUTO_INTROS_TAC(comm);
+    gnode_list comm_cases = LIST_GNODE(comm);
+    comm_cases = CASES_LIST_TAC(comm_cases, `a:(A)ex`, "Ca");
+    comm_cases = CASES_LIST_TAC(comm_cases, `b:(A)ex`, "Cb");
+    REWRITE_MESON_ALL_TAC(comm_cases, rules);
+
+    valid_down = AUTO_INTROS_TAC(valid_down);
+    gnode_list valid_cases = LIST_GNODE(valid_down);
+    valid_cases = CASES_LIST_TAC(valid_cases, `a:(A)ex`, "Ca");
+    valid_cases = CASES_LIST_TAC(valid_cases, `b:(A)ex`, "Cb");
+    REWRITE_MESON_ALL_TAC(valid_cases, rules);
+
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ex_is_pcs = get_ex_is_pcs();
+
+
+thm ex_update = meson_solver(
+    THM_LIST(frame_preserve_singleton_singleton_eq, ex_prod_def, ex_valid_def),
+    `!(a: A) b.
+        frame_preserve_singleton ex_prod ex_valid (EXC a) (EXC b)`
+);
+
+
+thm ex_conflict = meson_solver(
+    THM_LIST(ex_prod_def, ex_valid_def),
+    `!(x: (A)ex) y.
+        ~(ex_valid (ex_prod x y))`
+);
+
+thm ex_valid_inv = meson_solver(
+    THM_LIST(
+        ex_valid_def,
+        get_datatype_cases("ex"),
+        get_datatype_distinctness("ex")
+    ),
+    `!(x: (A)ex).
+        ex_valid x ==> ?a. x = EXC a`
+);
+)]];

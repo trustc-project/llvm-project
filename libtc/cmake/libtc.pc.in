@@ -1,0 +1,12 @@
+prefix=${pcfiledir}/@LIBTC_PC_TO_PREFIX@
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+compiler_identity=@LIBTC_COMPILER_IDENTITY@
+target=@LIBTC_TARGET@
+
+Name: libtc
+Description: TrustC standard library (requires matching TrustC compiler)
+Version: @LIBTC_SDK_VERSION@
+Libs: -L${libdir} -lstdtc
+Libs.private: -pthread
+Cflags: @LIBTC_PC_INCLUDES@ -pthread

@@ -1,0 +1,408 @@
+#pragma once
+
+#include "common.th"
+
+[[tc::global(
+thm num_lt_suc = arith_rule(`!m n. SUC m < SUC n <=> m < n`);
+thm num_le_suc = arith_rule(`!m n. SUC m <= SUC n <=> m <= n`);
+)]];
+
+[[tc::function(
+thm mk_firstn_snoc_num(void) {
+  gnode root = gnode_new_with_ccl(`!l m. (m:num) < LENGTH (l:(int)list) ==> FIRSTN m l ++ [NTH m l] == FIRSTN (SUC m) l`);
+  gnode_list cases = INDUCT_TAC(root, `l:(int)list`);
+  gnode b0 = AUTO_INTROS_TAC(cases[0]);
+  thm h0 = assume_rule(goal_lasmps(b0->g)[0].tm);
+  thm h0b = conv_rule(rewrite_conv(THM_LIST(conjunct1_rule(get_theorem_by_name("LENGTH")))), h0);
+  CONTR_TAC(b0, match_mp_rule(arith_rule(`(m:num) < 0 ==> F`), h0b));
+  gnode s0 = AUTO_INTROS_TAC(cases[1]);
+  gnode_list mc = CASES_TAC(s0, `(m:num)`, "M");
+  CONV_WITH_ASMP_TAC(mc[0], rewrite_conv, THM_LIST(get_theorem_by_name("FIRSTN_DEF"), get_theorem_by_name("NTH_DEF"), get_theorem_by_name("APPEND")));
+  gnode b2 = mc[1];
+  labeled_term_list asmps = goal_lasmps(b2->g);
+  thm ih = assume_rule(asmps[0].tm);
+  thm hcons = assume_rule(asmps[2].tm);
+  thm hlt = assume_rule(asmps[1].tm);
+  thm hlt2 = conv_rule(rewrite_conv(THM_LIST(hcons, conjunct2_rule(get_theorem_by_name("LENGTH")))), hlt);
+  thm hlt3 = conv_rule(rewrite_conv(THM_LIST(num_lt_suc)), hlt2);
+  thm ih_eq = match_mp_rule(ih, hlt3);
+  CONV_TAC(b2, rewrite_conv(THM_LIST(hcons, ih_eq, get_theorem_by_name("FIRSTN_DEF"), get_theorem_by_name("NTH_DEF"), get_theorem_by_name("APPEND"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_length_firstn_num(void) {
+  gnode root = gnode_new_with_ccl(`!m l. (m:num) <= LENGTH (l:(int)list) ==> LENGTH (FIRSTN m l) == m`);
+  gnode_list cases = INDUCT_TAC(root, `m:num`);
+  gnode b0 = AUTO_INTROS_TAC(cases[0]);
+  CONV_TAC(b0, rewrite_conv(THM_LIST(get_theorem_by_name("FIRSTN_DEF"), get_theorem_by_name("LENGTH"))));
+  gnode s0 = AUTO_INTROS_TAC(cases[1]);
+  gnode_list lc = CASES_TAC(s0, `(l:(int)list)`, "L");
+  gnode z0 = lc[0];
+  labeled_term_list zasmps = goal_lasmps(z0->g);
+  thm h_eq = assume_rule(zasmps[2].tm);
+  thm h_le = assume_rule(zasmps[1].tm);
+  thm h_le2 = conv_rule(rewrite_conv(THM_LIST(h_eq, conjunct1_rule(get_theorem_by_name("LENGTH")))), h_le);
+  CONTR_TAC(z0, match_mp_rule(arith_rule(`SUC (m:num) <= 0 ==> F`), h_le2));
+  gnode z1 = lc[1];
+  labeled_term_list casmps = goal_lasmps(z1->g);
+  thm cih = assume_rule(casmps[0].tm);
+  thm ccons = assume_rule(casmps[2].tm);
+  thm cle = assume_rule(casmps[1].tm);
+  thm cle2 = conv_rule(rewrite_conv(THM_LIST(ccons, conjunct2_rule(get_theorem_by_name("LENGTH")))), cle);
+  thm cle3 = conv_rule(rewrite_conv(THM_LIST(num_le_suc)), cle2);
+  thm cih_eq = match_mp_rule(cih, cle3);
+  CONV_TAC(z1, rewrite_conv(THM_LIST(ccons, cih_eq, get_theorem_by_name("FIRSTN_DEF"), get_theorem_by_name("LENGTH"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_firstn_full_num(void) {
+  return induct_rewrite_close(`!l. FIRSTN (LENGTH l) (l:(int)list) == l`,
+      `l:(int)list`,
+      THM_LIST(get_theorem_by_name("LENGTH"), get_theorem_by_name("FIRSTN_DEF")),
+      THM_LIST(get_theorem_by_name("LENGTH"), get_theorem_by_name("FIRSTN_DEF")));
+}
+)]];
+
+[[tc::function(
+thm mk_replicate_append_num(void) {
+  return induct_rewrite_close(`!n m (x:int). REPLICATE n x ++ REPLICATE m x == REPLICATE (n + m) x`,
+      `n:num`,
+      THM_LIST(get_theorem_by_name("REPLICATE"), get_theorem_by_name("APPEND"), get_theorem_by_name("ADD_CLAUSES")),
+      THM_LIST(get_theorem_by_name("REPLICATE"), get_theorem_by_name("APPEND"), get_theorem_by_name("ADD_CLAUSES")));
+}
+)]];
+
+[[tc::function(
+thm mk_length_skipn_num(void) {
+  gnode root = gnode_new_with_ccl(`!n l. LENGTH (SKIPN n (l:(int)list)) == LENGTH l - n`);
+  gnode_list cases = INDUCT_TAC(root, `l:(int)list`);
+  gnode b0 = AUTO_INTROS_TAC(cases[0]);
+  gnode_list bcases = CASES_TAC(b0, `(n:num)`, "N");
+  CONV_WITH_ASMP_TAC(bcases[0], rewrite_conv, THM_LIST(get_theorem_by_name("LENGTH"), get_theorem_by_name("SKIPN_DEF"), arith_rule(`(0:num) - 0 == 0`)));
+  CONV_WITH_ASMP_TAC(bcases[1], rewrite_conv, THM_LIST(get_theorem_by_name("LENGTH"), get_theorem_by_name("SKIPN_DEF"), arith_rule(`!n. (0:num) - SUC n == 0`)));
+  gnode s0 = AUTO_INTROS_TAC(cases[1]);
+  gnode_list scases = CASES_TAC(s0, `(n:num)`, "N");
+  CONV_WITH_ASMP_TAC(scases[0], rewrite_conv, THM_LIST(get_theorem_by_name("LENGTH"), get_theorem_by_name("SKIPN_DEF"), arith_rule(`!m. (m:num) - 0 == m`)));
+  gnode s1 = scases[1];
+  thm ih = assume_rule(goal_lasmps(s1->g)[0].tm);
+  CONV_WITH_ASMP_TAC(s1, rewrite_conv, THM_LIST(get_theorem_by_name("LENGTH"), get_theorem_by_name("SKIPN_DEF"), ih, arith_rule(`!m n. (SUC m) - (SUC n) == m - n`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_skipn_firstn_nth_num(void) {
+  gnode root = gnode_new_with_ccl(`!l a b. (a:num) < b ==> b <= LENGTH (l:(int)list) ==> SKIPN a (FIRSTN b l) == NTH a l :: SKIPN (SUC a) (FIRSTN b l)`);
+  gnode_list cases = INDUCT_TAC(root, `l:(int)list`);
+  gnode b0 = AUTO_INTROS_TAC(cases[0]);
+  labeled_term_list b0as = goal_lasmps(b0->g);
+  thm b0_lt = assume_rule(b0as[0].tm);
+  thm b0_le = conv_rule(rewrite_conv(THM_LIST(conjunct1_rule(get_theorem_by_name("LENGTH")))), assume_rule(b0as[1].tm));
+  CONTR_TAC(b0, match_mp_rule(match_mp_rule(arith_rule(`(a:num) < b ==> b <= 0 ==> F`), b0_lt), b0_le));
+  gnode s0 = AUTO_INTROS_TAC(cases[1]);
+  gnode_list bcases = CASES_TAC(s0, `(b:num)`, "B");
+  gnode bz = bcases[0];
+  labeled_term_list bzas = goal_lasmps(bz->g);
+  thm bz_eq = assume_rule(bzas[3].tm);
+  thm bz_lt = conv_rule(rewrite_conv(THM_LIST(bz_eq)), assume_rule(bzas[1].tm));
+  CONTR_TAC(bz, match_mp_rule(arith_rule(`(a:num) < 0 ==> F`), bz_lt));
+  gnode bs = bcases[1];
+  gnode_list acases = CASES_TAC(bs, `(a:num)`, "A");
+  CONV_WITH_ASMP_TAC(acases[0], rewrite_conv, THM_LIST(get_theorem_by_name("SKIPN_DEF"), get_theorem_by_name("NTH_DEF"), get_theorem_by_name("FIRSTN_DEF")));
+  gnode as1 = acases[1];
+  labeled_term_list asas = goal_lasmps(as1->g);
+  thm a_eq = assume_rule(asas[4].tm);
+  thm b_eq = assume_rule(asas[3].tm);
+  thm ih = assume_rule(asas[0].tm);
+  thm lt2 = conv_rule(rewrite_conv(THM_LIST(a_eq, b_eq)), assume_rule(asas[1].tm));
+  thm lt3 = conv_rule(rewrite_conv(THM_LIST(num_lt_suc)), lt2);
+  thm le2 = conv_rule(rewrite_conv(THM_LIST(b_eq, conjunct2_rule(get_theorem_by_name("LENGTH")))), assume_rule(asas[2].tm));
+  thm le3 = conv_rule(rewrite_conv(THM_LIST(num_le_suc)), le2);
+  thm ih_eq = match_mp_rule(match_mp_rule(ih, lt3), le3);
+  CONV_TAC(as1, rewrite_conv(THM_LIST(a_eq, b_eq, ih_eq, get_theorem_by_name("SKIPN_DEF"), get_theorem_by_name("NTH_DEF"), get_theorem_by_name("FIRSTN_DEF"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_replace_nth_split_num(void) {
+  gnode root = gnode_new_with_ccl(`!n a l. (n:num) < LENGTH (l:(int)list) ==> REPLACE_NTH n a l == FIRSTN n l ++ [a] ++ SKIPN (SUC n) l`);
+  gnode_list cases = INDUCT_TAC(root, `l:(int)list`);
+  gnode b0 = AUTO_INTROS_TAC(cases[0]);
+  thm b0_lt = conv_rule(rewrite_conv(THM_LIST(conjunct1_rule(get_theorem_by_name("LENGTH")))), assume_rule(goal_lasmps(b0->g)[0].tm));
+  CONTR_TAC(b0, match_mp_rule(arith_rule(`(n:num) < 0 ==> F`), b0_lt));
+  gnode s0 = AUTO_INTROS_TAC(cases[1]);
+  gnode_list nc = CASES_TAC(s0, `(n:num)`, "N");
+  CONV_WITH_ASMP_TAC(nc[0], rewrite_conv, THM_LIST(get_theorem_by_name("REPLACE_NTH_DEF"), get_theorem_by_name("FIRSTN_DEF"), get_theorem_by_name("SKIPN_DEF"), get_theorem_by_name("APPEND"), get_theorem_by_name("APPEND_SING")));
+  gnode s1 = nc[1];
+  labeled_term_list sas = goal_lasmps(s1->g);
+  thm n_eq = assume_rule(sas[2].tm);
+  thm ih = assume_rule(sas[0].tm);
+  thm lt2 = conv_rule(rewrite_conv(THM_LIST(n_eq, conjunct2_rule(get_theorem_by_name("LENGTH")))), assume_rule(sas[1].tm));
+  thm lt3 = conv_rule(rewrite_conv(THM_LIST(num_lt_suc)), lt2);
+  thm ih_eq = match_mp_rule(ih, lt3);
+  CONV_TAC(s1, rewrite_conv(THM_LIST(n_eq, ih_eq, get_theorem_by_name("REPLACE_NTH_DEF"), get_theorem_by_name("FIRSTN_DEF"), get_theorem_by_name("SKIPN_DEF"), get_theorem_by_name("APPEND"), get_theorem_by_name("APPEND_SING"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_int_lt_num_of_num(void) {
+  thm h1 = assume_rule(`0i <= (n:int)`);
+  thm h2 = assume_rule(`(n:int) < &(m:num)`);
+  thm eq = mp_rule(spec_rule(`n:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h1);
+  thm raw = apply_conversion(rewrite_conv(THM_LIST(eq)), `&(num_of_int (n:int)) < &(m:num)`);
+  thm h2b = eq_mp_rule(sym_rule(raw), h2);
+  thm iff = spec_rule(`m:num`, spec_rule(`num_of_int (n:int)`, get_theorem_by_name("INT_OF_NUM_LT")));
+  return close_implication(`!n m. 0i <= n ==> n < &m ==> num_of_int n < m`, eq_mp_rule(iff, h2b));
+}
+)]];
+
+[[tc::function(
+thm mk_int_le_num_of_num(void) {
+  thm h1 = assume_rule(`0i <= (n:int)`);
+  thm h2 = assume_rule(`(n:int) <= &(m:num)`);
+  thm eq = mp_rule(spec_rule(`n:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h1);
+  thm raw = apply_conversion(rewrite_conv(THM_LIST(eq)), `&(num_of_int (n:int)) <= &(m:num)`);
+  thm h2b = eq_mp_rule(sym_rule(raw), h2);
+  thm iff = spec_rule(`m:num`, spec_rule(`num_of_int (n:int)`, get_theorem_by_name("INT_OF_NUM_LE")));
+  return close_implication(`!n m. 0i <= n ==> n <= &m ==> num_of_int n <= m`, eq_mp_rule(iff, h2b));
+}
+)]];
+
+[[tc::function(
+thm mk_num_of_int_suc(void) {
+  thm h1 = assume_rule(`0i <= (n:int)`);
+  thm noa = spec_rule(`1i:int`, spec_rule(`n:int`, get_theorem_by_name("NUM_OF_INT_ADD")));
+  thm noa2 = conv_rule(rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))), noa);
+  thm add_eq = mp_rule(noa2, conj_rule(h1, int_arith_rule(`0i <= 1i`)));
+  thm add1 = spec_rule(`num_of_int (n:int)`, get_theorem_by_name("ADD1"));
+  return close_implication(`!n. 0i <= n ==> num_of_int (n + 1i) == SUC (num_of_int n)`, trans_rule(add_eq, sym_rule(add1)));
+}
+)]];
+
+[[tc::function(
+thm mk_sublist_0_firstn(void) {
+  gnode root = gnode_new_with_ccl(`!n l. sublist 0i (n:int) (l:(int)list) == FIRSTN (num_of_int n) l`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  CONV_TAC(leaf, rewrite_conv(THM_LIST(get_theorem_by_name("SUBLIST_DEF"), get_theorem_by_name("NUM_OF_INT_OF_NUM"), conjunct1_rule(get_theorem_by_name("SKIPN_DEF")))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_inth_nth(void) {
+  gnode root = gnode_new_with_ccl(`!n l. inth n l == NTH (num_of_int n) (l:(int)list)`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  CONV_TAC(leaf, rewrite_conv(THM_LIST(get_theorem_by_name("INTH_DEF"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_ilength_of_num_length(void) {
+  gnode root = gnode_new_with_ccl(`!l. ilength (l:(int)list) == &(LENGTH l)`);
+  gnode_list cases = INDUCT_TAC(root, `l:(int)list`);
+  CONV_TAC(cases[0], rewrite_conv(THM_LIST(get_theorem_by_name("ILENGTH_DEF"), get_theorem_by_name("LENGTH"))));
+  thm suc1 = spec_rule(`LENGTH (t:(int)list)`, get_theorem_by_name("INT_OF_NUM_SUC"));
+  thm comm = spec_rule(`&(LENGTH (t:(int)list))`, spec_rule(`1i:int`, get_theorem_by_name("INT_ADD_SYM")));
+  thm step_eq = trans_rule(comm, suc1);
+  CONV_WITH_ASMP_TAC(cases[1], rewrite_conv, THM_LIST(get_theorem_by_name("ILENGTH_DEF"), get_theorem_by_name("LENGTH"), step_eq));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_sublist_cons(void) {
+  thm h1 = assume_rule(`0i <= (i:int)`);
+  thm h2 = assume_rule(`(i:int) < n`);
+  thm h3 = assume_rule(`(n:int) <= ilength (vs:(int)list)`);
+  thm h_n = mp_rule(match_mp_rule(int_arith_rule(`0i <= (i:int) ==> i < n ==> 0i <= n`), h1), h2);
+  thm i_eq = mp_rule(spec_rule(`i:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h1);
+  thm n_eq = mp_rule(spec_rule(`n:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h_n);
+  thm lt_int = eq_mp_rule(mk_binop_rule(`(<):int->int->bool`, sym_rule(i_eq), sym_rule(n_eq)), h2);
+  thm i_lt_n_num = conv_rule(rewrite_conv(THM_LIST(get_theorem_by_name("INT_OF_NUM_LT"))), lt_int);
+  thm h3_len = conv_rule(rewrite_conv(THM_LIST(mk_ilength_of_num_length())), h3);
+  thm n_le_len_num = mp_rule(mp_rule(spec_rule(`LENGTH (vs:(int)list)`, spec_rule(`n:int`, mk_int_le_num_of_num())), h_n), h3_len);
+  thm nl2 = mp_rule(mp_rule(spec_rule(`num_of_int (n:int)`, spec_rule(`num_of_int (i:int)`, spec_rule(`vs:(int)list`, mk_skipn_firstn_nth_num()))), i_lt_n_num), n_le_len_num);
+  thm lhs_eq = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("SUBLIST_DEF"))), `sublist (i:int) (n:int) (vs:(int)list)`);
+  thm suc_eq = sym_rule(mp_rule(spec_rule(`i:int`, mk_num_of_int_suc()), h1));
+  thm inth_inst = sym_rule(spec_rule(`vs:(int)list`, spec_rule(`i:int`, mk_inth_nth())));
+  thm sub_inst = sym_rule(apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("SUBLIST_DEF"))), `sublist ((i:int) + 1i) (n:int) (vs:(int)list)`));
+  thm nl3 = conv_rule(rewrite_conv(THM_LIST(inth_inst, suc_eq, sub_inst)), nl2);
+  return close_implication(`!i n (vs:(int)list). 0i <= i ==> i < n ==> n <= ilength vs ==> sublist i n vs == inth i vs :: sublist (i + 1i) n vs`, trans_rule(lhs_eq, nl3));
+}
+)]];
+
+[[tc::function(
+thm mk_sublist_length(void) {
+  thm h1 = assume_rule(`0i <= (lo:int)`);
+  thm h2 = assume_rule(`(lo:int) <= hi`);
+  thm h3 = assume_rule(`(hi:int) <= ilength (l:(int)list)`);
+  thm h_hi = mp_rule(match_mp_rule(int_arith_rule(`0i <= (lo:int) ==> lo <= hi ==> 0i <= hi`), h1), h2);
+  thm lo_eq = mp_rule(spec_rule(`lo:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h1);
+  thm hi_eq = mp_rule(spec_rule(`hi:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h_hi);
+  thm lo_le_hi_int = eq_mp_rule(mk_binop_rule(`(<=):int->int->bool`, sym_rule(lo_eq), sym_rule(hi_eq)), h2);
+  thm lo_le_hi_num = conv_rule(rewrite_conv(THM_LIST(get_theorem_by_name("INT_OF_NUM_LE"))), lo_le_hi_int);
+  thm hi_le_len = conv_rule(rewrite_conv(THM_LIST(mk_ilength_of_num_length())), h3);
+  thm hi_num_le = mp_rule(mp_rule(spec_rule(`LENGTH (l:(int)list)`, spec_rule(`hi:int`, mk_int_le_num_of_num())), h_hi), hi_le_len);
+  thm lf = mp_rule(spec_rule(`(l:(int)list)`, spec_rule(`num_of_int (hi:int)`, mk_length_firstn_num())), hi_num_le);
+  thm ios = sym_rule(mp_rule(spec_rule(`num_of_int (hi:int)`, spec_rule(`num_of_int (lo:int)`, get_theorem_by_name("INT_OF_NUM_SUB"))), lo_le_hi_num));
+  thm u = apply_conversion(rewrite_conv(THM_LIST(mk_ilength_of_num_length(), get_theorem_by_name("SUBLIST_DEF"))), `ilength (sublist (lo:int) (hi:int) (l:(int)list))`);
+  thm ls = spec_rule(`FIRSTN (num_of_int (hi:int)) (l:(int)list)`, spec_rule(`num_of_int (lo:int)`, mk_length_skipn_num()));
+  thm w = conv_rule(rewrite_conv(THM_LIST(ls)), u);
+  thm w2 = conv_rule(rewrite_conv(THM_LIST(lf)), w);
+  thm w3 = conv_rule(rewrite_conv(THM_LIST(ios)), w2);
+  thm w4 = conv_rule(rewrite_conv(THM_LIST(hi_eq, lo_eq)), w3);
+  return close_implication(`!lo hi (l:(int)list). 0i <= lo ==> lo <= hi ==> hi <= ilength l ==> ilength (sublist lo hi l) == hi - lo`, w4);
+}
+)]];
+
+[[tc::function(
+thm mk_replace_inth_split(void) {
+  thm h1 = assume_rule(`0i <= (i:int)`);
+  thm h2 = assume_rule(`(i:int) < ilength (vs:(int)list)`);
+  thm h2_len = conv_rule(rewrite_conv(THM_LIST(mk_ilength_of_num_length())), h2);
+  thm i_lt_len = mp_rule(mp_rule(spec_rule(`LENGTH (vs:(int)list)`, spec_rule(`i:int`, mk_int_lt_num_of_num())), h1), h2_len);
+  thm rn2 = mp_rule(spec_rule(`vs:(int)list`, spec_rule(`(v:int)`, spec_rule(`num_of_int (i:int)`, mk_replace_nth_split_num()))), i_lt_len);
+  thm rid = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("REPLACE_INTH_DEF"))), `replace_inth (i:int) (v:int) (vs:(int)list)`);
+  thm firstn_inst = sym_rule(spec_rule(`vs:(int)list`, spec_rule(`i:int`, mk_sublist_0_firstn())));
+  thm suc_eq = sym_rule(mp_rule(spec_rule(`i:int`, mk_num_of_int_suc()), h1));
+  thm il_len = conv_rule(rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))), apply_conversion(rewrite_conv(THM_LIST(mk_ilength_of_num_length())), `num_of_int (ilength (vs:(int)list))`));
+  thm firstn_full = spec_rule(`vs:(int)list`, mk_firstn_full_num());
+  thm sl3 = conv_rule(rewrite_conv(THM_LIST(il_len, firstn_full)), apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("SUBLIST_DEF"))), `sublist ((i:int) + 1i) (ilength (vs:(int)list)) vs`));
+  thm sl4 = conv_rule(rewrite_conv(THM_LIST(sym_rule(suc_eq))), sl3);
+  thm rn3 = conv_rule(rewrite_conv(THM_LIST(firstn_inst, sym_rule(sl4))), rn2);
+  return close_implication(`!i (v:int) (vs:(int)list). 0i <= i ==> i < ilength vs ==> sublist 0i i vs ++ [v] ++ sublist (i + 1i) (ilength vs) vs == replace_inth i v vs`, sym_rule(trans_rule(rid, rn3)));
+}
+)]];
+
+[[tc::function(
+thm mk_ilength_ireplicate(void) {
+  thm stock = ispec_rule(`(v:int)`, spec_rule(`(n:int)`, get_theorem_by_name("ILENGTH_IREPLICATE")));
+  return close_implication(`!n (v:int). 0i <= n ==> ilength (ireplicate n v) == n`, undisch_rule(stock));
+}
+)]];
+
+[[tc::function(
+thm mk_ireplicate_empty(void) {
+  gnode root = gnode_new_with_ccl(`!v. ireplicate 0i v == []`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  CONV_TAC(leaf, rewrite_conv(THM_LIST(get_theorem_by_name("IREPLICATE_DEF"), get_theorem_by_name("NUM_OF_INT_OF_NUM"), get_theorem_by_name("REPLICATE"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_ireplicate_snoc(void) {
+  gnode root = gnode_new_with_ccl(`!n v. ireplicate (n + 1i) v == ireplicate n v ++ [v]`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  CONV_TAC(leaf, rewrite_conv(THM_LIST(get_theorem_by_name("IREPLICATE_APPEND"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_ireplicate_append2(void) {
+  thm j1 = assume_rule(`0i <= (n:int)`);
+  thm j2 = assume_rule(`0i <= (m:int)`);
+  thm noa = spec_rule(`m:int`, spec_rule(`n:int`, get_theorem_by_name("NUM_OF_INT_ADD")));
+  thm jadd = mp_rule(noa, conj_rule(j1, j2));
+  thm ra = spec_rule(`(v:int)`, spec_rule(`num_of_int (m:int)`, spec_rule(`num_of_int (n:int)`, mk_replicate_append_num())));
+  thm ra2 = conv_rule(rewrite_conv(THM_LIST(sym_rule(jadd))), ra);
+  thm jl = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("IREPLICATE_DEF"))), `ireplicate (n:int) (v:int) ++ ireplicate (m:int) (v:int)`);
+  thm jr = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("IREPLICATE_DEF"))), `ireplicate ((n:int) + m) (v:int)`);
+  thm jfull = trans_rule(jl, trans_rule(ra2, sym_rule(jr)));
+  return close_implication(`!n m (v:int). 0i <= n ==> 0i <= m ==> ireplicate n v ++ ireplicate m v == ireplicate (n + m) v`, jfull);
+}
+)]];
+
+[[tc::function(
+thm mk_sublist_empty(void) {
+  gnode root = gnode_new_with_ccl(`!l. sublist 0i 0i (l:(int)list) == []`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  CONV_TAC(leaf, rewrite_conv(THM_LIST(get_theorem_by_name("SUBLIST_DEF"), get_theorem_by_name("NUM_OF_INT_OF_NUM"), get_theorem_by_name("FIRSTN_DEF"), get_theorem_by_name("SKIPN_DEF"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_sublist_snoc(void) {
+  thm h1 = assume_rule(`0i <= (n:int)`);
+  thm h2 = assume_rule(`(n:int) < ilength (l:(int)list)`);
+  thm h2_len = conv_rule(rewrite_conv(THM_LIST(mk_ilength_of_num_length())), h2);
+  thm lt_inst = spec_rule(`LENGTH (l:(int)list)`, spec_rule(`n:int`, mk_int_lt_num_of_num()));
+  thm lt_num = mp_rule(mp_rule(lt_inst, h1), h2_len);
+  thm fs = spec_rule(`num_of_int (n:int)`, spec_rule(`(l:(int)list)`, mk_firstn_snoc_num()));
+  thm fs_eq = mp_rule(fs, lt_num);
+  thm suc_inst = mp_rule(spec_rule(`n:int`, mk_num_of_int_suc()), h1);
+  thm fs_eq2 = conv_rule(rewrite_conv(THM_LIST(sym_rule(suc_inst))), fs_eq);
+  thm side_l = apply_conversion(rewrite_conv(THM_LIST(mk_sublist_0_firstn(), mk_inth_nth())), `sublist 0i (n:int) (l:(int)list) ++ [inth n (l:(int)list)]`);
+  thm side_r = apply_conversion(rewrite_conv(THM_LIST(mk_sublist_0_firstn())), `sublist 0i ((n:int) + 1i) (l:(int)list)`);
+  thm eq_full = trans_rule(side_l, trans_rule(fs_eq2, sym_rule(side_r)));
+  return close_implication(`!n (l:(int)list). 0i <= n ==> n < ilength l ==> sublist 0i n l ++ [inth n l] == sublist 0i (n + 1i) l`, eq_full);
+}
+)]];
+
+[[tc::function(
+thm mk_sublist_full(void) {
+  gnode root = gnode_new_with_ccl(`!l. sublist 0i (ilength l) (l:(int)list) == l`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  CONV_TAC(leaf, rewrite_conv(THM_LIST(get_theorem_by_name("SUBLIST_DEF"), get_theorem_by_name("NUM_OF_INT_OF_NUM"), conjunct1_rule(get_theorem_by_name("SKIPN_DEF")), mk_ilength_of_num_length(), mk_firstn_full_num())));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_ilength_sublist(void) {
+  thm g1 = assume_rule(`0i <= (n:int)`);
+  thm g2 = assume_rule(`(n:int) <= ilength (l:(int)list)`);
+  thm g2_len = conv_rule(rewrite_conv(THM_LIST(mk_ilength_of_num_length())), g2);
+  thm le_inst = spec_rule(`LENGTH (l:(int)list)`, spec_rule(`n:int`, mk_int_le_num_of_num()));
+  thm le_num = mp_rule(mp_rule(le_inst, g1), g2_len);
+  thm lf = spec_rule(`(l:(int)list)`, spec_rule(`num_of_int (n:int)`, mk_length_firstn_num()));
+  thm lf_eq = mp_rule(lf, le_num);
+  thm u = apply_conversion(rewrite_conv(THM_LIST(mk_sublist_0_firstn(), mk_ilength_of_num_length())), `ilength (sublist 0i (n:int) (l:(int)list))`);
+  thm w = conv_rule(rewrite_conv(THM_LIST(lf_eq)), u);
+  thm ofn = mp_rule(spec_rule(`n:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), g1);
+  thm len_full = trans_rule(w, ofn);
+  return close_implication(`!n (l:(int)list). 0i <= n ==> n <= ilength l ==> ilength (sublist 0i n l) == n`, len_full);
+}
+)]];
+
+[[tc::function(
+thm mk_sublist_self_empty(void) {
+  thm iil = ispec_rule(`(l:(int)list)`, get_theorem_by_name("ISKIPN_ILENGTH"));
+  thm idef = ispec_rule(`(l:(int)list)`, spec_rule(`ilength (l:(int)list)`, get_theorem_by_name("ISKIPN_DEF")));
+  thm len_eq = apply_conversion(rewrite_conv(THM_LIST(mk_ilength_of_num_length(), get_theorem_by_name("NUM_OF_INT_OF_NUM"))), `num_of_int (ilength (l:(int)list))`);
+  thm skip_eq = conv_rule(rewrite_conv(THM_LIST(len_eq)), idef);
+  thm skipp = trans_rule(sym_rule(skip_eq), iil);
+  gnode root = gnode_new_with_ccl(`!l. sublist (ilength l) (ilength l) (l:(int)list) == []`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  gnode closed = CONV_TAC(leaf, rewrite_conv(THM_LIST(get_theorem_by_name("SUBLIST_DEF"), mk_ilength_of_num_length(), get_theorem_by_name("NUM_OF_INT_OF_NUM"), mk_firstn_full_num(), skipp)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ireplicate_empty = mk_ireplicate_empty();
+thm ireplicate_snoc = mk_ireplicate_snoc();
+thm ireplicate_append2 = mk_ireplicate_append2();
+thm sublist_empty = mk_sublist_empty();
+thm sublist_snoc = mk_sublist_snoc();
+thm sublist_full = mk_sublist_full();
+thm sublist_self_empty = mk_sublist_self_empty();
+thm ilength_ireplicate = mk_ilength_ireplicate();
+thm ilength_sublist = mk_ilength_sublist();
+thm ilength_of_num_length = mk_ilength_of_num_length();
+thm int_lt_num_of_num = mk_int_lt_num_of_num();
+thm int_le_num_of_num = mk_int_le_num_of_num();
+thm num_of_int_suc = mk_num_of_int_suc();
+thm sublist_cons = mk_sublist_cons();
+thm sublist_length = mk_sublist_length();
+thm replace_inth_split = mk_replace_inth_split();
+)]];

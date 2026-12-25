@@ -1,0 +1,370 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "relational/exec.th"
+
+[[tc::global(
+thm sq_body_def = new_fun_definition(
+    `sq_body ((i:int),(acc:int),(x:int)) =
+       Achoice
+         (Aseq ((Atest (i < x)):int->uunit->int->bool)
+               (Areturn ((INL (i + 1i, acc + x, x)):(int#int#int)+int)))
+         (Aseq ((Atest (x <= i)):int->uunit->int->bool)
+               (Areturn ((INR acc):(int#int#int)+int)))`);
+
+thm sq_at_def = cst_new_fun_definition(
+    "sq_at",
+    `sq_at (i:int) (xv:int) (X:int->int->bool) : bool =
+       safeExec ATrue (Awhile sq_body (i,i * xv,xv)) X`,
+    `:int->int->(int->int->bool)->bool`);
+
+thm sq_pre_def = cst_new_fun_definition(
+    "sq_pre",
+    `sq_pre (xv:int) (X:int->int->bool) : bool =
+       safeExec ATrue (Awhile sq_body (0i,0i,xv)) X`,
+    `:int->(int->int->bool)->bool`);
+
+thm sq_post_def = cst_new_fun_definition(
+    "sq_post",
+    `sq_post (r:int) (X:int->int->bool) : bool =
+       safeExec ATrue (Areturn r) X`,
+    `:int->(int->int->bool)->bool`);
+)]];
+
+[[tc::function(
+static term sq_left(const term i, const term ac, const term x) {
+  return `Aseq ((Atest (${i:int} < ${x:int})):int->uunit->int->bool)
+               (Areturn ((INL (${i:int} + 1i, ${ac:int} + ${x:int},
+                               ${x:int})):(int#int#int)+int))`;
+}
+)]];
+
+[[tc::function(
+static term sq_right(const term i, const term ac, const term x) {
+  return `Aseq ((Atest (${x:int} <= ${i:int})):int->uunit->int->bool)
+               (Areturn ((INR (${ac:int}:int)):(int#int#int)+int))`;
+}
+)]];
+
+[[tc::function(
+static thm sq_arm(const term i, const term ac, const term x,
+                        const term res, const term guard, const thm held,
+                        const thm commit) {
+  thm t_test = mp_rule(
+      ispecl_rule(TERM_LIST(`ATrue:int->bool`, guard), hseval_test), held);
+  thm t_ret = ispecl_rule(TERM_LIST(`ATrue:int->bool`, res), hseval_ret);
+  thm t_seq = match_mp_rule(match_mp_rule(hseval_seq, t_test), t_ret);
+  thm rule = ispecl_rule(
+      TERM_LIST(`ATrue:int->bool`, sq_left(i, ac, x), res, `ATrue:int->bool`,
+                sq_right(i, ac, x)),
+      commit);
+  thm t_ch = mp_rule(rule, t_seq);
+  thm body_at = inst_rule(TERM_PAIR_LIST((term_pair){i, `i:int`},
+                                         (term_pair){ac, `acc:int`},
+                                         (term_pair){x, `x:int`}),
+                          sq_body_def);
+  return conv_rule(rewrite_conv(THM_LIST(sym_rule(body_at))), t_ch);
+}
+)]];
+
+[[tc::function(
+static thm sq_result_eq(const term i, const term ac, const term x,
+                              const thm eq) {
+  term f = `hs_eval (ATrue:int->bool)
+                    (Awhile sq_body (${i:int},${ac:int},${x:int}))`;
+  return ap_thm_rule(ap_term_rule(f, eq), `ATrue:int->bool`);
+}
+)]];
+
+[[tc::function(
+static thm prove_sq_fastfwd(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (j:num) (i:int) (acc:int) (x:int).
+      i + &j == x
+      ==> hs_eval (ATrue:int->bool) (Awhile sq_body (i,acc,x))
+                  (acc + &j * x) (ATrue:int->bool)
+  `);
+  gnode_list cases = INDUCT_TAC(root, `j:num`);
+
+
+  gnode base = INTROS_TAC(cases[0],
+                          CONST_STRING_LIST("i", "acc", "x", "Hx"))[0];
+  thm hx0 = assume_rule(`(i:int) + 0i == x`);
+  thm arm0 = sq_arm(`i:int`, `acc:int`, `x:int`,
+                    `(INR (acc:int)):(int#int#int)+int`, `(x:int) <= i`,
+                    mp_rule(int_arith_rule(`(i:int) + 0i == x ==> x <= i`),
+                            hx0),
+                    hseval_choice_right);
+  thm exit0 = match_mp_rule(hseval_awhile_exit, arm0);
+  ACCEPT_TAC(base,
+             eq_mp_rule(sq_result_eq(`i:int`, `acc:int`, `x:int`,
+                                     int_arith_rule(
+                                         `(acc:int) == acc + 0i * x`)),
+                        exit0));
+
+
+  gnode step = CONV_TAC(cases[1], pure_rewrite_conv(THM_LIST(
+      gsym_rule(get_theorem_by_name("INT_OF_NUM_SUC")))));
+  step = INTROS_TAC(step, CONST_STRING_LIST("i", "acc", "x", "Hx"))[0];
+  thm ih = assume_rule(gnode_get_asmps(step, CONST_STRING_LIST("H"))[0]);
+  thm hx = assume_rule(`(i:int) + (&n + 1i) == x`);
+  thm pos = spec_rule(`n:num`, get_theorem_by_name("INT_POS"));
+
+  thm held = mp_rule(
+      mp_rule(int_arith_rule(
+                  `0i <= &n ==> (i:int) + (&n + 1i) == x ==> i < x`),
+              pos),
+      hx);
+  thm arm = sq_arm(`i:int`, `acc:int`, `x:int`,
+                   `(INL ((i:int) + 1i, (acc:int) + x, (x:int))):(int#int#int)+int`,
+                   `(i:int) < x`, held, hseval_choice_left);
+  thm rest = mp_rule(
+      specl_rule(TERM_LIST(`(i:int) + 1i`, `(acc:int) + x`, `x:int`), ih),
+      mp_rule(int_arith_rule(
+                  `(i:int) + (&n + 1i) == x ==> (i + 1i) + &n == x`),
+              hx));
+  thm fin = match_mp_rule(match_mp_rule(hseval_awhile_continue, arm), rest);
+  ACCEPT_TAC(step,
+             eq_mp_rule(sq_result_eq(`i:int`, `acc:int`, `x:int`,
+                                     int_ring_rule(
+                                         `((acc:int) + x) + &n * x
+                                            == acc + (&n + 1i) * x`)),
+                        fin));
+
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm SQ_FASTFWD = prove_sq_fastfwd();
+)]];
+
+[[tc::function(
+static thm sq_at_at(const term i, const term x) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){i, `i:int`},
+                                  (term_pair){x, `xv:int`}),
+                   sq_at_def);
+}
+)]];
+
+[[tc::function(
+static thm sq_at_fold(const term i, const term x, const thm ring_eq,
+                            const thm held) {
+  return eq_mp_rule(
+      sym_rule(conv_rule(pure_rewrite_conv(THM_LIST(ring_eq)),
+                         sq_at_at(i, x))),
+      held);
+}
+)]];
+
+[[tc::function(
+static thm sq_pre_at(const term x) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){x, `xv:int`}), sq_pre_def);
+}
+)]];
+
+[[tc::function(
+static thm sq_post_at(const term r) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){r, `r:int`}), sq_post_def);
+}
+)]];
+
+int mc_ok;
+int mc_tag;
+int mc_val;
+
+[[tc::global(
+thm mc_valid_def = cst_new_fun_definition(
+    "mc_valid",
+    `mc_valid (ok:int) (tg:int) (cv:int) : bool = (ok == 0i \/ cv == tg * tg)`,
+    `:int->int->int->bool`);
+)]];
+
+[[tc::function(
+static thm mc_valid_at(const term ok, const term tg, const term cv) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){ok, `ok:int`},
+                                  (term_pair){tg, `tg:int`},
+                                  (term_pair){cv, `cv:int`}),
+                   mc_valid_def);
+}
+)]];
+
+[[tc::function(
+static thm mc_hit(const term ok, const term tg, const term cv) {
+  thm disj = eq_mp_rule(mc_valid_at(ok, tg, cv),
+                        assume_rule(`mc_valid ${ok:int} ${tg:int} ${cv:int}`));
+  thm step = int_arith_rule(
+      `(${ok:int} == 0i \/ ${cv:int} == ${tg:int} * ${tg:int})
+         ==> ~(${ok:int} == 0i) ==> ${cv:int} == ${tg:int} * ${tg:int}`);
+  return mp_rule(mp_rule(step, disj), assume_rule(`~(${ok:int} == 0i)`));
+}
+)]];
+
+_Safe int sq_memo(int x)
+  [[tc::params(`ok:int`, `tg:int`, `cv:int`, `X:int->int->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at mc_ok__addr Tint ok`,
+          `data_at mc_tag__addr Tint tg`,
+          `data_at mc_val__addr Tint cv`,
+          `fact(mc_valid ok tg cv)`,
+          `fact(sq_pre x X)`,
+          `fact(0i <= x)`,
+          `fact(x <= 100i)`,
+          `fact(0i <= tg)`,
+          `fact(tg <= 100i)`))))]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`ok2:int`, `tg2:int`, `cv2:int`),
+            TERM_LIST(`data_at mc_ok__addr Tint ok2`,
+            `data_at mc_tag__addr Tint tg2`,
+            `data_at mc_val__addr Tint cv2`,
+            `fact(mc_valid ok2 tg2 cv2)`,
+            `fact(sq_post __return X)`))))]]
+{
+  if (mc_ok != 0 && mc_tag == x)
+  {
+    [[tc::proof(
+        thm kx = mp_rule(spec_rule(`x__pre:int`,
+                                   get_theorem_by_name("INT_OF_NUM_OF_INT")),
+                         assume_rule(`0i <= x__pre`));
+        thm cvx = conv_rule(
+            pure_rewrite_conv(THM_LIST(assume_rule(`(tg:int) == x__pre`))),
+            mc_hit(`ok:int`, `tg:int`, `cv:int`));
+        thm ff = mp_rule(
+            specl_rule(TERM_LIST(`num_of_int x__pre`, `0i`, `0i`, `x__pre:int`),
+                       SQ_FASTFWD),
+            mp_rule(int_arith_rule(`&(num_of_int x__pre) == x__pre
+                                      ==> 0i + &(num_of_int x__pre) == x__pre`),
+                    kx));
+        thm res = trans_rule(
+            apply_conversion(pure_rewrite_conv(THM_LIST(kx)),
+                             `0i + &(num_of_int x__pre) * x__pre`),
+            mp_rule(int_arith_rule(`(cv:int) == x__pre * x__pre
+                                      ==> 0i + x__pre * x__pre == cv`),
+                    cvx));
+        thm hs = eq_mp_rule(sq_result_eq(`0i`, `0i`, `x__pre:int`, res), ff);
+        thm pre = eq_mp_rule(sq_pre_at(`x__pre:int`),
+                             assume_rule(`sq_pre x__pre (X:int->int->bool)`));
+        add_fact_st(eq_mp_rule(
+            sym_rule(sq_post_at(`cv:int`)),
+            match_mp_rule(match_mp_rule(highstep_endret, hs), pre)));
+    )]];
+    return mc_val;
+  }
+  else
+  {
+    int i = 0;
+    int acc = 0;
+
+    [[tc::proof(
+        add_fact_st(sq_at_fold(
+            `0i`, `x__pre:int`, int_ring_rule(`0i * x__pre == (0i:int)`),
+            eq_mp_rule(sq_pre_at(`x__pre:int`),
+                       assume_rule(`sq_pre x__pre (X:int->int->bool)`))));
+    )]];
+
+    [[tc::proof(
+        add_fact_st(int_ring_rule(`(0i:int) == 0i * x__pre`));
+    )]];
+
+    while (i < x)
+        [[tc::invariant(bool_calls_for_qcp(`exists i_v acc_v.
+      data_at x__addr Tint x__pre **
+      data_at i__addr Tint i_v **
+      data_at acc__addr Tint acc_v **
+      data_at mc_ok__addr Tint ok **
+      data_at mc_tag__addr Tint tg **
+      data_at mc_val__addr Tint cv **
+      fact(mc_valid ok tg cv) **
+      fact(0i <= x__pre) **
+      fact(x__pre <= 100i) **
+      fact(0i <= i_v) **
+      fact(i_v <= x__pre) **
+      fact(0i <= acc_v) **
+      fact(acc_v <= 10000i) **
+      fact(acc_v == i_v * x__pre) **
+      fact(sq_at i_v x__pre X)`))]]
+    {
+      acc = acc + x;
+      i = i + 1;
+
+      [[tc::proof(
+          thm bound = mp_rule(
+              specl_rule(TERM_LIST(`(i_v:int) + 1i`, `100i`, `x__pre:int`,
+                                   `100i`),
+                         get_theorem_by_name("INT_LE_MUL2")),
+              mp_rule(mp_rule(mp_rule(mp_rule(int_arith_rule(
+                  `0i <= (i_v:int) ==> i_v < x__pre ==> 0i <= x__pre
+                     ==> x__pre <= 100i
+                     ==> (0i <= i_v + 1i /\ i_v + 1i <= 100i /\
+                          0i <= x__pre /\ x__pre <= 100i)`),
+                  assume_rule(`0i <= (i_v:int)`)),
+                  assume_rule(`(i_v:int) < x__pre`)),
+                  assume_rule(`0i <= x__pre`)),
+                  assume_rule(`x__pre <= 100i`)));
+          add_conjuncts_st(mp_rule(
+              mp_rule(mp_rule(int_arith_rule(
+                  `((i_v:int) + 1i) * x__pre <= 100i * 100i
+                     ==> ((i_v:int) + 1i) * x__pre == i_v * x__pre + x__pre
+                     ==> (acc_v:int) == i_v * x__pre
+                     ==> (acc_v + x__pre == (i_v + 1i) * x__pre /\
+                          acc_v + x__pre <= 10000i)`),
+                  bound),
+                  int_ring_rule(`((i_v:int) + 1i) * x__pre
+                                   == i_v * x__pre + x__pre`)),
+              assume_rule(`(acc_v:int) == i_v * x__pre`)));
+
+          thm arm = sq_arm(
+              `i_v:int`, `(i_v:int) * x__pre`, `x__pre:int`,
+              `(INL ((i_v:int) + 1i, (i_v:int) * x__pre + x__pre,
+                     (x__pre:int))):(int#int#int)+int`,
+              `(i_v:int) < x__pre`, assume_rule(`(i_v:int) < x__pre`),
+              hseval_choice_left);
+          thm cur = eq_mp_rule(
+              sq_at_at(`i_v:int`, `x__pre:int`),
+              assume_rule(`sq_at i_v x__pre (X:int->int->bool)`));
+          add_fact_st(sq_at_fold(
+              `(i_v:int) + 1i`, `x__pre:int`,
+              int_ring_rule(`((i_v:int) + 1i) * x__pre
+                               == i_v * x__pre + x__pre`),
+              match_mp_rule(match_mp_rule(highstep_awhile_continue, arm), cur)));
+      )]];
+    }
+
+    [[tc::proof(
+        thm ge = assume_rule(`(i_v:int) >= x__pre`);
+        thm arm = sq_arm(
+            `i_v:int`, `(i_v:int) * x__pre`, `x__pre:int`,
+            `(INR ((i_v:int) * x__pre)):(int#int#int)+int`,
+            `(x__pre:int) <= i_v`,
+            mp_rule(int_arith_rule(`(i_v:int) >= x__pre ==> x__pre <= i_v`), ge),
+            hseval_choice_right);
+        thm cur = eq_mp_rule(
+            sq_at_at(`i_v:int`, `x__pre:int`),
+            assume_rule(`sq_at i_v x__pre (X:int->int->bool)`));
+        add_fact_st(eq_mp_rule(
+            sym_rule(sq_post_at(`acc_v:int`)),
+            conv_rule(
+                pure_rewrite_conv(THM_LIST(sym_rule(
+                    assume_rule(`(acc_v:int) == i_v * x__pre`)))),
+                match_mp_rule(match_mp_rule(highstep_awhile_exit, arm), cur))));
+        add_fact_st(conv_rule(
+            pure_rewrite_conv(THM_LIST(mp_rule(
+                mp_rule(int_arith_rule(`(i_v:int) >= x__pre ==> i_v <= x__pre
+                                          ==> i_v == x__pre`),
+                        ge),
+                assume_rule(`(i_v:int) <= x__pre`)))),
+            assume_rule(`(acc_v:int) == i_v * x__pre`)));
+    )]];
+
+    mc_tag = x;
+    mc_val = acc;
+    mc_ok = 1;
+
+    [[tc::proof(
+        add_fact_st(eq_mp_rule(
+            sym_rule(mc_valid_at(`1i`, `x__pre:int`, `acc_v:int`)),
+            disj2_rule(`(1i:int) == 0i`,
+                       assume_rule(`(acc_v:int) == x__pre * x__pre`))));
+    )]];
+
+    return acc;
+  }
+}

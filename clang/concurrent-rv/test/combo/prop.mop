@@ -1,0 +1,18 @@
+#include <stdio.h>
+
+// Minimal custom property for the combo test (used alongside -frv-deadlock and
+// -frv-datarace). It exists only so -frv= has a valid spec; the asserted
+// behavior in the combo lit test is that the built-in detectors fire together
+// with the custom mop path.
+prop(void* key) {
+    event lock before(void* key) :
+              call(% pthread_mutex_lock(...)) && args(key) {}
+
+    event unlock after(void* key) :
+              call(% pthread_mutex_unlock(...)) && args(key) {}
+
+    pattern: lock unlock
+
+    @match {
+    }
+}

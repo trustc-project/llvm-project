@@ -1,0 +1,286 @@
+// verify_all: expect-error=Cannot derive the precondition of function reach_error
+// Source: SVCOMP pthread/twostage_3 (ConcurrencySafety-Main: unreach-call, expected verdict FALSE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int gData1;
+int gData2;
+int gLock1;
+int gLock2;
+
+_Safe void reach_error(void)
+  [[tc::requires(`fact(0i == 1i)`)]]
+  [[tc::ensures(`fact(0i == 1i)`)]]
+;
+
+[[tc::global(
+thm ts_inv1_def = cst_new_fun_definition(
+    "ts_inv1",
+    `ts_inv1 (c:addr) -|-
+        exists (n:int). data_at c Tint n ** fact(0i <= n) ** fact(n <= 1i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm ts_inv1_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), ts_inv1_def);
+}
+)]];
+
+[[tc::function(
+thm ts_inv1_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (n:int). data_at ${c:addr} Tint n ** fact(0i <= n) ** fact(n <= 1i)`,
+        w,
+        refl_slrule(`data_at ${c:addr} Tint ${w:int} **
+                     fact(0i <= ${w:int}) ** fact(${w:int} <= 1i)`));
+    return trans_slrule(fold, eq2ent(sym_rule(ts_inv1_at(c))));
+}
+)]];
+
+[[tc::global(
+thm ts_inv2_def = cst_new_fun_definition(
+    "ts_inv2",
+    `ts_inv2 (c:addr) -|-
+        exists (n:int). data_at c Tint n ** fact(0i <= n) ** fact(n <= 2i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm ts_inv2_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), ts_inv2_def);
+}
+)]];
+
+[[tc::function(
+thm ts_inv2_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (n:int). data_at ${c:addr} Tint n ** fact(0i <= n) ** fact(n <= 2i)`,
+        w,
+        refl_slrule(`data_at ${c:addr} Tint ${w:int} **
+                     fact(0i <= ${w:int}) ** fact(${w:int} <= 2i)`));
+    return trans_slrule(fold, eq2ent(sym_rule(ts_inv2_at(c))));
+}
+)]];
+
+[[tc::global(
+thm tspre_def = cst_new_fun_definition(
+    "tspre",
+    `tspre (l1:addr) (l2:addr) (c1:addr) (c2:addr) (y:addr) -|-
+        is_lock l1 (ts_inv1 c1) ** is_lock l2 (ts_inv2 c2)`,
+    `:addr->addr->addr->addr->addr->hprop`);
+
+thm tspost_def = cst_new_fun_definition(
+    "tspost",
+    `tspost (l1:addr) (l2:addr) (c1:addr) (c2:addr) (y:addr) -|-
+        is_lock_frozen l1 (ts_inv1 c1) ** is_lock_frozen l2 (ts_inv2 c2)`,
+    `:addr->addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm tsfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`gLock1__addr:addr`, `l1:addr`},
+        (term_pair){`gLock2__addr:addr`, `l2:addr`},
+        (term_pair){`gData1__addr:addr`, `c1:addr`},
+        (term_pair){`gData2__addr:addr`, `c2:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+[[tc::global(
+thm tspost_frozen_def = cst_new_fun_definition(
+    "tspost_frozen",
+    `tspost_frozen (l1:addr) (l2:addr) (c1:addr) (c2:addr) (y:addr) -|-
+        tspost l1 l2 c1 c2 y`,
+    `:addr->addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm mk_tspost_split(void) {
+    thm lhs_eq = apply_conversion(
+        rewrite_conv(THM_LIST(tspost_frozen_def)),
+        `tspost (l1:addr) (l2:addr) (c1:addr) (c2:addr) (y:addr) **
+         tspost l1 l2 c1 c2 y`);
+    thm rhs_eq = apply_conversion(
+        rewrite_conv(THM_LIST(tspost_frozen_def)),
+        `tspost (l1:addr) (l2:addr) (c1:addr) (c2:addr) (y:addr) **
+         tspost_frozen l1 l2 c1 c2 y`);
+    return trans_slrule(eq2ent(lhs_eq), eq2ent(sym_rule(rhs_eq)));
+}
+)]];
+
+[[tc::global(
+thm tspost_split = mk_tspost_split();
+)]];
+
+[[tc::function(
+thm tspost_split_at(const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`gLock1__addr:addr`, `l1:addr`},
+        (term_pair){`gLock2__addr:addr`, `l2:addr`},
+        (term_pair){`gData1__addr:addr`, `c1:addr`},
+        (term_pair){`gData2__addr:addr`, `c2:addr`},
+        (term_pair){y, `y:addr`}), tspost_split);
+}
+)]];
+
+_Unsafe int ts_funcA(int *x)
+  [[tc::requires(`tspre gLock1__addr gLock2__addr gData1__addr gData2__addr x`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`tspost gLock1__addr gLock2__addr gData1__addr gData2__addr x`,
+         `fact(__return == 0i)`)))]]
+{
+  [[tc::proof(apply_hconv_st(eq2ent(tsfam_at(tspre_def, `x__pre:addr`))); )]];
+
+  spinlock_lock(&_Mut gLock1);
+  [[tc::proof(apply_hconv_st(eq2ent(ts_inv1_at(`gData1__addr:addr`))); )]];
+  gData1 = 1;
+  int v = gData1;
+  [[tc::proof(
+      add_fact_st(int_arith_rule(`0i <= 1i`));
+      add_fact_st(int_arith_rule(`1i <= 1i`));
+      apply_hconv_st(ts_inv1_fold_at(`gData1__addr:addr`, `1i`));
+  )]];
+  [[tc::where(`RI:hprop`, `ts_inv1 gData1__addr`)]]
+  spinlock_unlock(&_Mut gLock1);
+
+  spinlock_lock(&_Mut gLock2);
+  [[tc::proof(apply_hconv_st(eq2ent(ts_inv2_at(`gData2__addr:addr`))); )]];
+  gData2 = v + 1;
+  [[tc::proof(
+      add_fact_st(int_arith_rule(`0i <= 1i + 1i`));
+      add_fact_st(int_arith_rule(`1i + 1i <= 2i`));
+      apply_hconv_st(ts_inv2_fold_at(`gData2__addr:addr`, `1i + 1i`));
+  )]];
+  [[tc::where(`RI:hprop`, `ts_inv2 gData2__addr`)]]
+  spinlock_unlock(&_Mut gLock2);
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(sym_rule(
+          is_lock_frozen_at(`gLock1__addr:addr`, `ts_inv1 gData1__addr`))));
+      apply_hconv_st(eq2ent(sym_rule(
+          is_lock_frozen_at(`gLock2__addr:addr`, `ts_inv2 gData2__addr`))));
+      apply_hconv_st(eq2ent(sym_rule(tsfam_at(tspost_def, `x__pre:addr`))));
+  )]];
+  return 0;
+}
+
+_Unsafe int ts_funcB(int *x)
+  [[tc::requires(`tspre gLock1__addr gLock2__addr gData1__addr gData2__addr x`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`tspost gLock1__addr gLock2__addr gData1__addr gData2__addr x`,
+         `fact(__return == 0i)`)))]]
+{
+  [[tc::proof(apply_hconv_st(eq2ent(tsfam_at(tspre_def, `x__pre:addr`))); )]];
+
+  spinlock_lock(&_Mut gLock1);
+  [[tc::proof(apply_hconv_st(eq2ent(ts_inv1_at(`gData1__addr:addr`))); )]];
+  int t1 = gData1;
+  [[tc::proof(apply_hconv_st(ts_inv1_fold_at(`gData1__addr:addr`, `n:int`)); )]];
+  [[tc::where(`RI:hprop`, `ts_inv1 gData1__addr`)]]
+  spinlock_unlock(&_Mut gLock1);
+
+  if (!(t1 == 0)) {
+    spinlock_lock(&_Mut gLock2);
+    [[tc::proof(apply_hconv_st(eq2ent(ts_inv2_at(`gData2__addr:addr`))); )]];
+    int t2 = gData2;
+    [[tc::proof(apply_hconv_st(ts_inv2_fold_at(`gData2__addr:addr`, `n_1:int`)); )]];
+    [[tc::where(`RI:hprop`, `ts_inv2 gData2__addr`)]]
+    spinlock_unlock(&_Mut gLock2);
+
+    if (!(t2 == t1 + 1)) {
+      reach_error();
+    }
+  }
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(sym_rule(
+          is_lock_frozen_at(`gLock1__addr:addr`, `ts_inv1 gData1__addr`))));
+      apply_hconv_st(eq2ent(sym_rule(
+          is_lock_frozen_at(`gLock2__addr:addr`, `ts_inv2 gData2__addr`))));
+      apply_hconv_st(eq2ent(sym_rule(tsfam_at(tspost_def, `x__pre:addr`))));
+  )]];
+  return 0;
+}
+
+_Unsafe int ts_main(int *t1, int *t2, int *t3)
+  [[tc::requires(Hconj(TERM_LIST(`data_at gData1__addr Tint 0i`, `data_at gData2__addr Tint 0i`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock gLock1__addr (ts_inv1 gData1__addr)`,
+         `is_lock gLock2__addr (ts_inv2 gData2__addr)`,
+         `tspost gLock1__addr gLock2__addr gData1__addr gData2__addr t1`,
+         `tspost_frozen gLock1__addr gLock2__addr gData1__addr gData2__addr t1`,
+         `tspost gLock1__addr gLock2__addr gData1__addr gData2__addr t3`,
+         `fact(__return == 0i)`)))]]
+{
+  [[tc::proof(
+      add_fact_st(int_arith_rule(`0i <= 0i`));
+      add_fact_st(int_arith_rule(`0i <= 1i`));
+      apply_hconv_st(ts_inv1_fold_at(`gData1__addr:addr`, `0i`));
+  )]];
+  [[tc::where(`RI:hprop`, `ts_inv1 gData1__addr`)]]
+  spinlock_create(&_Mut gLock1);
+
+  [[tc::proof(
+      add_fact_st(int_arith_rule(`0i <= 0i`));
+      add_fact_st(int_arith_rule(`0i <= 2i`));
+      apply_hconv_st(ts_inv2_fold_at(`gData2__addr:addr`, `0i`));
+  )]];
+  [[tc::where(`RI:hprop`, `ts_inv2 gData2__addr`)]]
+  spinlock_create(&_Mut gLock2);
+
+  [[tc::proof(
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`gLock1__addr:addr`, `ts_inv1 gData1__addr`), is_lock_dup));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`gLock2__addr:addr`, `ts_inv2 gData2__addr`), is_lock_dup));
+      apply_hconv_st(eq2ent(sym_rule(tsfam_at(tspre_def, `t1__pre:addr`))));
+  )]];
+  [[tc::where(`P:addr->hprop`, `tspre gLock1__addr gLock2__addr gData1__addr gData2__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `tspost gLock1__addr gLock2__addr gData1__addr gData2__addr`)]]
+  int c1 = thread_create(t1, ts_funcA, t1);
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(
+          is_lock_frozen_at(`gLock1__addr:addr`, `ts_inv1 gData1__addr`)));
+      apply_hconv_st(eq2ent(
+          is_lock_frozen_at(`gLock2__addr:addr`, `ts_inv2 gData2__addr`)));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`gLock1__addr:addr`, `ts_inv1 gData1__addr`), is_lock_dup));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`gLock2__addr:addr`, `ts_inv2 gData2__addr`), is_lock_dup));
+      apply_hconv_st(eq2ent(sym_rule(tsfam_at(tspre_def, `t1__pre:addr`))));
+  )]];
+  [[tc::where(`P:addr->hprop`, `tspre gLock1__addr gLock2__addr gData1__addr gData2__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `tspost gLock1__addr gLock2__addr gData1__addr gData2__addr`)]]
+  int c2 = thread_create(t2, ts_funcA, t1);
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(
+          is_lock_frozen_at(`gLock1__addr:addr`, `ts_inv1 gData1__addr`)));
+      apply_hconv_st(eq2ent(
+          is_lock_frozen_at(`gLock2__addr:addr`, `ts_inv2 gData2__addr`)));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`gLock1__addr:addr`, `ts_inv1 gData1__addr`), is_lock_dup));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`gLock2__addr:addr`, `ts_inv2 gData2__addr`), is_lock_dup));
+      apply_hconv_st(eq2ent(sym_rule(tsfam_at(tspre_def, `t3__pre:addr`))));
+  )]];
+  [[tc::where(`P:addr->hprop`, `tspre gLock1__addr gLock2__addr gData1__addr gData2__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `tspost gLock1__addr gLock2__addr gData1__addr gData2__addr`)]]
+  int c3 = thread_create(t3, ts_funcB, t3);
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(
+          is_lock_frozen_at(`gLock1__addr:addr`, `ts_inv1 gData1__addr`)));
+      apply_hconv_st(eq2ent(
+          is_lock_frozen_at(`gLock2__addr:addr`, `ts_inv2 gData2__addr`)));
+  )]];
+
+  thread_join(t1);
+  thread_join(t2);
+  thread_join(t3);
+
+  [[tc::proof(apply_hconv_st(tspost_split_at(`t1__pre:addr`)); )]];
+  return 0;
+}

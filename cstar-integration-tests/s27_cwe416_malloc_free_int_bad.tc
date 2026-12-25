@@ -1,0 +1,16 @@
+// verify_all: expect-error=Cannot derive the precondition of Memory Read
+// Source: Juliet CWE416_Use_After_Free__malloc_free_int_01.c, the `_bad` sink.
+#include "alloc.th"
+
+_Unsafe int cwe416_malloc_free_int_bad(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+    struct ms_int_box *data;
+    data = (void *)0;
+    data = __move_to_raw(ms_malloc_int());
+    data->v = 5;
+    ms_free_int_used(__take_from_raw(data));
+    int value = data->v;
+    return value;
+}

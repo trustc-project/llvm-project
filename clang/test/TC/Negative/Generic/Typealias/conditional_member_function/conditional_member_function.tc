@@ -1,0 +1,5 @@
+// RUN: %clang_cc1 -internal-isystem %S/../../../../../../lib/Headers/tc_include -verify %s
+
+#include "tc_conditional.th"
+
+void conditional<int C, T, F>::foo(This* this) {} //expected-error{{extended type of a TC member function cannot be a generic typealias}}

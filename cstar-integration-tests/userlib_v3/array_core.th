@@ -1,0 +1,484 @@
+#pragma once
+
+#include "list.th"
+
+[[tc::global(
+static size_t ARRAY_CORE_AXIOMS_BEFORE =
+    vector_size(get_all_axioms());
+
+typedef struct hol_const core_hol_const;
+
+typedef core_hol_const *core_hol_const_list;
+)]];
+
+[[tc::function(
+static thm define_fresh_function_constant(
+    const char *name, const term equation) {
+  ENSURE_COND(!logical_constant_exists(name),
+              "Logical constant `%s` is already defined", name);
+  return new_fun_definition(equation);
+err:
+  ERR_FUN_PUTS("define_fresh_function_constant", cstr_string(name));
+  return empty_theorem;
+}
+)]];
+
+[[tc::global(
+thm array_seg_def = define_fresh_recursive_constant(
+    "array_seg",
+    get_theorem_by_name("list_RECURSION"),
+    `
+      ((array_seg:(num->A->hprop)->num->(A)list->hprop)
+         (P:num->A->hprop) (s:num) ([]:(A)list) -|- emp) &&
+      ((array_seg:(num->A->hprop)->num->(A)list->hprop)
+         P s ((x:A) :: (xs:(A)list)) -|-
+         P s x **
+         (array_seg:(num->A->hprop)->num->(A)list->hprop)
+           P (SUC s) xs)
+    `);
+
+thm array_focus_def = define_fresh_function_constant(
+    "array_focus",
+    `
+      array_focus (P:num->A->hprop) s (xs:(A)list) k -|-
+        array_seg P s (list_take k xs) **
+        array_seg P (s + SUC k) (list_drop (SUC k) xs)
+    `);
+
+thm undef_seg_def = define_fresh_recursive_constant(
+    "undef_seg",
+    get_theorem_by_name("num_RECURSION"),
+    `
+      (undef_seg (U:num->hprop) s 0 -|- emp) &&
+      (undef_seg U s (SUC n) -|- U s ** undef_seg U (SUC s) n)
+    `);
+
+thm fill_cursor_def = define_fresh_function_constant(
+    "fill_cursor",
+    `
+      fill_cursor (P:num->A->hprop) (U:num->hprop) s
+                  (xs:(A)list) remaining -|-
+        array_seg P s xs **
+        undef_seg U (s + LENGTH xs) remaining
+    `);
+
+thm fill_focus_def = define_fresh_function_constant(
+    "fill_focus",
+    `
+      fill_focus (P:num->A->hprop) (U:num->hprop) s
+                 (xs:(A)list) remaining -|-
+        array_seg P s xs **
+        undef_seg U (SUC (s + LENGTH xs)) remaining
+    `);
+)]];
+
+[[tc::function(
+static thm prove_array_seg_append(void) {
+  term goal_tm = `
+    forall (P:num->A->hprop) (xs:(A)list) s ys.
+      array_seg P s (xs ++ ys) -|-
+        array_seg P s xs ** array_seg P (s + LENGTH xs) ys
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = GEN_TAC(root, "P");
+  g = GEN_TAC(g, "xs");
+  gnode_list cases = INDUCT_TAC(g, `xs:(A)list`);
+
+  g = CONV_TAC(cases[0], rewrite_conv(THM_LIST(
+      array_seg_def,
+      get_APPEND(),
+      get_LENGTH(),
+      get_theorem_by_name("ADD_CLAUSES"),
+      sl_sep_emp_left())));
+
+  thm ih = assume_rule(
+      gnode_get_asmps(cases[1], CONST_STRING_LIST("H"))[0]);
+  g = CONV_TAC(cases[1], rewrite_conv(THM_LIST(
+      array_seg_def,
+      get_APPEND(),
+      get_LENGTH(),
+      get_theorem_by_name("ADD_CLAUSES"),
+      ih,
+      sl_sep_assoc())));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ARRAY_SEG_APPEND = prove_array_seg_append();
+)]];
+
+[[tc::function(
+static thm prove_array_seg_join(void) {
+  term goal_tm = `
+    forall (P:num->A->hprop) (xs:(A)list) s ys.
+      array_seg P s xs ** array_seg P (s + LENGTH xs) ys -|-
+        array_seg P s (xs ++ ys)
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm split = ispecl_rule(
+      TERM_LIST(`P:num->A->hprop`, `xs:(A)list`, `s:num`, `ys:(A)list`),
+      ARRAY_SEG_APPEND);
+  ACCEPT_TAC(g, gsym_rule(split));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ARRAY_SEG_JOIN = prove_array_seg_join();
+)]];
+
+[[tc::function(
+static thm prove_array_seg_split(void) {
+  term goal_tm = `
+    forall (P:num->A->hprop) s (xs:(A)list) k.
+      k <= LENGTH xs ==>
+      (array_seg P s xs -|-
+        array_seg P s (list_take k xs) **
+        array_seg P (s + k) (list_drop k xs))
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm bound = assume_rule(
+      gnode_get_asmps(g, CONST_STRING_LIST("H"))[0]);
+  thm take_length = mp_rule(
+      ispecl_rule(TERM_LIST(`k:num`, `xs:(A)list`), LENGTH_LIST_TAKE),
+      bound);
+  thm decomposition = ispecl_rule(
+      TERM_LIST(`k:num`, `xs:(A)list`), LIST_TAKE_DROP);
+
+  g = CONV_TAC(g, land_conv(rand_conv(rewr_conv(
+      gsym_rule(decomposition)))));
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      ARRAY_SEG_APPEND, take_length)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ARRAY_SEG_SPLIT = prove_array_seg_split();
+)]];
+
+[[tc::function(
+static thm prove_array_seg_open(void) {
+  term goal_tm = `
+    forall (P:num->A->hprop) s (xs:(A)list) k.
+      k < LENGTH xs ==>
+      (array_seg P s xs -|-
+        P (s + k) (EL k xs) ** array_focus P s xs k)
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm bound = assume_rule(
+      gnode_get_asmps(g, CONST_STRING_LIST("H"))[0]);
+  thm weak_bound = match_mp_rule(
+      get_theorem_by_name("LT_IMP_LE"), bound);
+  thm take_length = mp_rule(
+      ispecl_rule(TERM_LIST(`k:num`, `xs:(A)list`), LENGTH_LIST_TAKE),
+      weak_bound);
+  thm decomposition = mp_rule(
+      ispecl_rule(TERM_LIST(`k:num`, `xs:(A)list`), LIST_FOCUS),
+      bound);
+
+  g = CONV_TAC(g, land_conv(rand_conv(rewr_conv(decomposition))));
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      ARRAY_SEG_APPEND,
+      array_seg_def,
+      array_focus_def,
+      take_length,
+      get_LENGTH(),
+      get_theorem_by_name("ADD_CLAUSES"),
+      sl_sep_emp_right())));
+  gnode_list directions = EQ_SLTAC(g, "HL", "HR");
+  AUTO_FRAME_SLTAC(directions[0]);
+  AUTO_FRAME_SLTAC(directions[1]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ARRAY_SEG_OPEN = prove_array_seg_open();
+)]];
+
+[[tc::function(
+static thm prove_array_seg_close_read(void) {
+  term goal_tm = `
+    forall (P:num->A->hprop) s (xs:(A)list) k.
+      k < LENGTH xs ==>
+      (P (s + k) (EL k xs) ** array_focus P s xs k -|-
+        array_seg P s xs)
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = mp_rule(
+      ispecl_rule(
+          TERM_LIST(`P:num->A->hprop`, `s:num`, `xs:(A)list`, `k:num`),
+          ARRAY_SEG_OPEN),
+      assume_rule(gnode_get_asmps(g, CONST_STRING_LIST("H"))[0]));
+  ACCEPT_TAC(g, gsym_rule(opened));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ARRAY_SEG_CLOSE_READ = prove_array_seg_close_read();
+)]];
+
+[[tc::function(
+static thm prove_array_seg_close_write(void) {
+  term goal_tm = `
+    forall (P:num->A->hprop) s (xs:(A)list) k (v:A).
+      k < LENGTH xs ==>
+      (P (s + k) v ** array_focus P s xs k -|-
+        array_seg P s (list_update k v xs))
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm bound = assume_rule(
+      gnode_get_asmps(g, CONST_STRING_LIST("H"))[0]);
+  thm weak_bound = match_mp_rule(
+      get_theorem_by_name("LT_IMP_LE"), bound);
+  thm take_length = mp_rule(
+      ispecl_rule(TERM_LIST(`k:num`, `xs:(A)list`), LENGTH_LIST_TAKE),
+      weak_bound);
+  thm decomposition = mp_rule(
+      ispecl_rule(
+          TERM_LIST(`k:num`, `v:A`, `xs:(A)list`),
+          LIST_UPDATE_FOCUS),
+      bound);
+
+  g = CONV_TAC(g, rand_conv(rand_conv(rewr_conv(decomposition))));
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      ARRAY_SEG_APPEND,
+      array_seg_def,
+      array_focus_def,
+      take_length,
+      get_LENGTH(),
+      get_theorem_by_name("ADD_CLAUSES"),
+      sl_sep_emp_right())));
+  gnode_list directions = EQ_SLTAC(g, "HL", "HR");
+  AUTO_FRAME_SLTAC(directions[0]);
+  AUTO_FRAME_SLTAC(directions[1]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ARRAY_SEG_CLOSE_WRITE = prove_array_seg_close_write();
+)]];
+
+[[tc::function(
+static thm prove_undef_seg_append(void) {
+  term goal_tm = `
+    forall (U:num->hprop) m s n.
+      undef_seg U s (m + n) -|-
+        undef_seg U s m ** undef_seg U (s + m) n
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = GEN_TAC(root, "U");
+  g = GEN_TAC(g, "m");
+  gnode_list cases = INDUCT_TAC(g, `m:num`);
+
+  g = CONV_TAC(cases[0], rewrite_conv(THM_LIST(
+      undef_seg_def,
+      get_theorem_by_name("ADD_CLAUSES"),
+      sl_sep_emp_left())));
+
+  thm ih = assume_rule(
+      gnode_get_asmps(cases[1], CONST_STRING_LIST("H"))[0]);
+  g = CONV_TAC(cases[1], rewrite_conv(THM_LIST(
+      undef_seg_def,
+      get_theorem_by_name("ADD_CLAUSES"),
+      ih,
+      sl_sep_assoc())));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm UNDEF_SEG_APPEND = prove_undef_seg_append();
+)]];
+
+[[tc::function(
+static thm prove_undef_seg_join(void) {
+  term goal_tm = `
+    forall (U:num->hprop) m s n.
+      undef_seg U s m ** undef_seg U (s + m) n -|-
+        undef_seg U s (m + n)
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm split = ispecl_rule(
+      TERM_LIST(`U:num->hprop`, `m:num`, `s:num`, `n:num`),
+      UNDEF_SEG_APPEND);
+  ACCEPT_TAC(g, gsym_rule(split));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm UNDEF_SEG_JOIN = prove_undef_seg_join();
+)]];
+
+[[tc::function(
+static thm prove_undef_seg_split(void) {
+  term goal_tm = `
+    forall (U:num->hprop) s n k.
+      k <= n ==>
+      (undef_seg U s n -|-
+        undef_seg U s k ** undef_seg U (s + k) (n - k))
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm count_decomposition = match_mp_rule(
+      arith_rule(`(k:num) <= n ==> n = k + (n - k)`),
+      assume_rule(`k:num <= n`));
+
+  g = CONV_TAC(g, land_conv(rand_conv(rewr_conv(count_decomposition))));
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(UNDEF_SEG_APPEND)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm UNDEF_SEG_SPLIT = prove_undef_seg_split();
+)]];
+
+[[tc::function(
+static thm prove_fill_begin(void) {
+  term goal_tm = `
+    forall (P:num->A->hprop) (U:num->hprop) s n.
+      undef_seg U s n -|- fill_cursor P U s ([]:(A)list) n
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      fill_cursor_def,
+      array_seg_def,
+      get_LENGTH(),
+      get_theorem_by_name("ADD_CLAUSES"),
+      sl_sep_emp_left())));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FILL_BEGIN = prove_fill_begin();
+)]];
+
+[[tc::function(
+static thm prove_fill_open(void) {
+  term goal_tm = `
+    forall (P:num->A->hprop) (U:num->hprop) s (xs:(A)list) remaining.
+      fill_cursor P U s xs (SUC remaining) -|-
+        U (s + LENGTH xs) ** fill_focus P U s xs remaining
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      fill_cursor_def,
+      fill_focus_def,
+      undef_seg_def)));
+  gnode_list directions = EQ_SLTAC(g, "HL", "HR");
+  AUTO_FRAME_SLTAC(directions[0]);
+  AUTO_FRAME_SLTAC(directions[1]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FILL_OPEN = prove_fill_open();
+)]];
+
+[[tc::function(
+static thm prove_fill_close(void) {
+  term goal_tm = `
+    forall (P:num->A->hprop) (U:num->hprop) s
+           (xs:(A)list) remaining (v:A).
+      P (s + LENGTH xs) v ** fill_focus P U s xs remaining -|-
+        fill_cursor P U s (xs ++ [v]) remaining
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      fill_cursor_def,
+      fill_focus_def,
+      ARRAY_SEG_APPEND,
+      array_seg_def,
+      get_APPEND(),
+      get_LENGTH(),
+      get_theorem_by_name("LENGTH_APPEND"),
+      get_theorem_by_name("ADD_CLAUSES"),
+      sl_sep_emp_right())));
+  dest_binop_results sides = dest_sl_eq(goal_ccl(g->g));
+  ACCEPT_TAC(g, acu_slrule(sides.tm1, sides.tm2));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FILL_CLOSE = prove_fill_close();
+)]];
+
+[[tc::function(
+static thm prove_fill_finish(void) {
+  term goal_tm = `
+    forall (P:num->A->hprop) (U:num->hprop) s (xs:(A)list).
+      fill_cursor P U s xs 0 -|- array_seg P s xs
+  `;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      fill_cursor_def,
+      undef_seg_def,
+      sl_sep_emp_right())));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FILL_FINISH = prove_fill_finish();
+)]];
+
+[[tc::function(
+static int audit_array_core(void) {
+  thm_list public_theorems = THM_LIST(
+      array_seg_def,
+      array_focus_def,
+      undef_seg_def,
+      fill_cursor_def,
+      fill_focus_def,
+      ARRAY_SEG_APPEND,
+      ARRAY_SEG_JOIN,
+      ARRAY_SEG_SPLIT,
+      ARRAY_SEG_OPEN,
+      ARRAY_SEG_CLOSE_READ,
+      ARRAY_SEG_CLOSE_WRITE,
+      UNDEF_SEG_APPEND,
+      UNDEF_SEG_JOIN,
+      UNDEF_SEG_SPLIT,
+      FILL_BEGIN,
+      FILL_OPEN,
+      FILL_CLOSE,
+      FILL_FINISH);
+
+  for (size_t i = 0; i < vector_size(public_theorems); ++i) {
+    ENSURE_COND(!IS_NULL(public_theorems[i]),
+                "array core theorem %zu is empty", i);
+    ENSURE_COND(vector_size(hyp(public_theorems[i])) == 0,
+                "array core theorem %zu has hypotheses", i);
+  }
+  ENSURE_COND(vector_size(get_all_axioms()) ==
+                  ARRAY_CORE_AXIOMS_BEFORE,
+              "array core introduced an axiom");
+  return 0;
+err:
+  ERR_FUN_PUTS("audit_array_core");
+  return -1;
+}
+)]];
+
+[[tc::global(
+static int _ARRAY_CORE_AUDIT = audit_array_core();
+)]];

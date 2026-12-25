@@ -1,0 +1,23 @@
+// verify_all: expect-vcs=1
+#include "userlib_v3/veriftime.th"
+
+_Safe void reconcile_bad(int *_Borrow svc, int *_Borrow cfg, int *_Borrow sts)
+  [[tc::params(`s0:int`, `c0:int`, `t0:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`data_at svc Tint s0`,
+          `data_at cfg Tint c0`,
+          `data_at sts Tint t0`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`data_at svc__pre Tint 1i`,
+         `data_at cfg__pre Tint 1i`,
+         `data_at sts__pre Tint 1i`)))]]
+{
+  if (*svc != 1)
+  {
+    *svc = 1;
+    *cfg = 1;
+  }
+  else
+  {
+  }
+
+  *sts = 1;
+}

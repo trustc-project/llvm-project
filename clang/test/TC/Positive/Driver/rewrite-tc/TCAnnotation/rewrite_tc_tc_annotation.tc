@@ -1,0 +1,96 @@
+// RUN: %clang -std=c2x -rewrite-tc %s -o %t-rw.c -Wno-unknown-attributes
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang -std=c2x -rewrite-tc -line %s -o %t-rw-line.c -Wno-unknown-attributes
+// RUN: FileCheck --input-file=%t-rw-line.c %s
+
+[[tc::function(
+thm helper(term st) {
+  return get_theorem("helper");
+}
+)]];
+
+_Safe int io_try_getchar(void)
+  [[tc::params(`tr:(io_event)list`)]]
+  [[tc::requires(`io_trace tr`)]]
+  [[tc::ensures(`io_read_result tr __return`)]]
+;
+
+_Safe int f(int n)
+  [[tc::requires(`fact(n >= 0i) ** emp`)]]
+  [[tc::ensures(`fact(__return == n) ** emp`)]]
+{
+  [[tc::custom(
+    preserve_any_tc_annotation();
+  )]];
+  int r = n;
+  [[tc::where(`a:int`, `n`)]] [[tc::where(`b:int`, `42i`)]]
+  io_try_getchar();
+  [[tc::where(`c:int`, `1i`)]]
+  r = n;
+  [[tc::where(`e:int`, `3i`)]]
+  int s = io_try_getchar();
+  [[tc::where(`p:int`, `n`)]] [[tc::where(`q:int`, `5i`)]]
+  int t = io_try_getchar();
+  [[tc::where(`w:int`, `n`)]] [[tc::given(`g:int`, `7i`)]];
+  if (n > 0)
+    [[tc::where(`d:int`, `2i`)]]
+    io_try_getchar();
+  [[tc::proof(
+    term st = get_symbolic_state();
+    thm th = get_theorem("p");
+    set_symbolic_state(th);
+  )]];
+  while (n > 0)
+    [[tc::invariant(`exists nv.
+      fact(n == nv && nv > 0i)`)]]
+  {
+    --n;
+  }
+  return r;
+}
+
+// CHECK: {{\[\[}}tc::function(
+// CHECK-NEXT: thm helper(term st) {
+// CHECK-NEXT:   return get_theorem("helper");
+// CHECK-NEXT: }
+// CHECK-NEXT: )]];
+// CHECK-NOT: {{\[\[}}tc::function(
+// CHECK: int io_try_getchar(void)
+// CHECK-NEXT: {{\[\[}}tc::params(`tr:(io_event)list`)]]
+// CHECK-NEXT: {{\[\[}}tc::requires(`io_trace tr`)]]
+// CHECK-NEXT: {{\[\[}}tc::ensures(`io_read_result tr __return`)]];
+// CHECK: int f(int n)
+// CHECK-NEXT: {{\[\[}}tc::requires(`fact(n >= 0i) ** emp`)]]
+// CHECK-NEXT: {{\[\[}}tc::ensures(`fact(__return == n) ** emp`)]]
+// CHECK-NEXT: {
+// CHECK-NEXT: {{\[\[}}tc::custom(
+// CHECK-NEXT:     preserve_any_tc_annotation();
+// CHECK-NEXT:   )]];
+// CHECK-NEXT:     int r = n;
+// CHECK-NEXT: {{\[\[}}tc::where(`a:int`, `n`)]]
+// CHECK-NEXT: {{\[\[}}tc::where(`b:int`, `42i`)]]
+// CHECK-NEXT: io_try_getchar();
+// CHECK-NEXT: {{\[\[}}tc::where(`c:int`, `1i`)]]
+// CHECK-NEXT: r = n;
+// CHECK-NEXT: {{\[\[}}tc::where(`e:int`, `3i`)]]
+// CHECK-NEXT: int s = io_try_getchar();
+// CHECK-NEXT: {{\[\[}}tc::where(`p:int`, `n`)]]
+// CHECK-NEXT: {{\[\[}}tc::where(`q:int`, `5i`)]]
+// CHECK-NEXT: int t = io_try_getchar();
+// CHECK-NEXT: {{\[\[}}tc::where(`w:int`, `n`)]] {{\[\[}}tc::given(`g:int`, `7i`)]];
+// CHECK-NEXT: if (n > 0)
+// CHECK-NEXT: {{\[\[}}tc::where(`d:int`, `2i`)]]
+// CHECK-NEXT: io_try_getchar();
+// CHECK-NEXT: {{\[\[}}tc::proof(
+// CHECK-NEXT:     term st = get_symbolic_state();
+// CHECK-NEXT:     thm th = get_theorem("p");
+// CHECK-NEXT:     set_symbolic_state(th);
+// CHECK-NEXT:   )]];
+// CHECK-NEXT:     while (n > 0)
+// CHECK-NEXT: {{\[\[}}tc::invariant(`exists nv.
+// CHECK-NEXT:       fact(n == nv && nv > 0i)`)]]
+// CHECK-NEXT:         {
+// CHECK-NEXT:             --n;
+// CHECK-NEXT:         }
+// CHECK-NEXT:     return r;
+// CHECK-NEXT: }

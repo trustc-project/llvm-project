@@ -1,0 +1,55 @@
+// verify_all: expect-vcs=0
+#include "temporal/tick.th"
+
+_Safe void cwe835_while_good(void)
+  [[tc::requires(`tk_fuel 11i`)]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`), TERM_LIST(`tk_fuel m`, `fact(0i <= m)`)))]]
+{
+  int i = 0;
+
+  while (i >= 0)
+      [[tc::invariant(`exists k i_v.
+        tk_fuel k **
+        data_at i__addr Tint i_v **
+        fact(k + i_v == 11i) **
+        fact(0i <= i_v) **
+        fact(i_v <= 10i)`)]]
+  {
+    tk_tick();
+
+    if (i == 10)
+    {
+      break;
+    }
+    else
+    {
+    }
+
+    [[tc::proof(
+        thm antecedent = mp_rule(mp_rule(
+            int_arith_rule(`
+              0i <= i_v ==> i_v <= 10i ==>
+              ((~(256i == 0i) ==> 0i <= i_v + 1i) && i_v + 1i < 256i)
+            `),
+            assume_rule(`0i <= i_v`)),
+            assume_rule(`i_v <= 10i`));
+        add_fact_st(mp_rule(
+            ispecl_rule(TERM_LIST(`i_v + 1i`, `256i`),
+                        get_theorem_by_name("INT_REM_LT")),
+            antecedent));
+
+        add_fact_st(int_arith_rule(`
+          (i_v + 1i) % 256i == i_v + 1i ==>
+          k + i_v == 11i ==>
+          0i <= i_v ==>
+          i_v <= 10i ==>
+          ~(i_v == 10i) ==>
+          ((k - 1i) + (i_v + 1i) % 256i == 11i &&
+           0i <= (i_v + 1i) % 256i &&
+           (i_v + 1i) % 256i <= 10i)
+        `));
+    )]];
+
+    i = (i + 1) % 256;
+  }
+}

@@ -1,0 +1,111 @@
+// verify_all: expect-vcs=0
+#include "temporal/tick.th"
+#include "temporal/evtrace.th"
+
+[[tc::global(
+thm sess_shape_def = cst_new_rec_definition(
+    "sess_shape",
+    get_theorem_by_name("num_RECURSION"),
+    `
+      (sess_shape (h:(tp_event)list) 0 = h) &&
+      (sess_shape (h:(tp_event)list) (SUC j) =
+         ((sess_shape h j) ++ [TpAcq]) ++ [TpRel])
+    `,
+    `:(tp_event)list->num->(tp_event)list`);
+
+static int _sess_shape_export = cst_add_const_to_header(
+    `sess_shape:(tp_event)list->num->(tp_event)list`);
+)]];
+
+[[tc::function(
+static thm prove_sess_num_suc(void) {
+  term idx = `i:int`;
+  term premise = `0i <= i`;
+  thm sum = mp_rule(
+      ispecl_rule(TERM_LIST(idx, `1i:int`),
+                  get_theorem_by_name("NUM_OF_INT_ADD")),
+      conj_rule(assume_rule(premise), int_arith_rule(`0i <= 1i`)));
+  thm result = conv_rule(
+      rewrite_conv(THM_LIST(
+          get_theorem_by_name("NUM_OF_INT_OF_NUM"),
+          sym_rule(ispec_rule(`num_of_int i`,
+                              get_theorem_by_name("ADD1"))))),
+      sum);
+  return gen_rule(idx, disch_rule(premise, result));
+}
+)]];
+
+[[tc::global(
+thm SESS_NUM_SUC = prove_sess_num_suc();
+
+thm SESS_ZERO = apply_conversion(
+    rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"),
+                          sess_shape_def)),
+    `sess_shape (tr:(tp_event)list) (num_of_int 0i)`);
+)]];
+
+_Safe void retry_session(int n)
+  [[tc::params(`tr:(tp_event)list`, `k:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`tp_trace tr`,
+          `tk_fuel k`,
+          `fact(0i <= n)`,
+          `fact(n <= k)`,
+          `fact(n <= 1000i)`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`tp_trace (sess_shape tr (num_of_int n))`,
+         `tk_fuel (k - n)`)))]]
+{
+  int i = 0;
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(sym_rule(
+          ap_term_rule(`tp_trace:(tp_event)list->hprop`, SESS_ZERO))));
+      apply_hconv_st(eq2ent(sym_rule(
+          ap_term_rule(`tk_fuel:int->hprop`, int_arith_rule(`k - 0i == k`)))));
+  )]];
+
+  while (i < n)
+      [[tc::invariant(`exists i_v.
+        tp_trace (sess_shape tr (num_of_int i_v)) **
+        tk_fuel (k - i_v) **
+        data_at i__addr Tint i_v **
+        data_at n__addr Tint n__pre **
+        fact(0i <= i_v) **
+        fact(i_v <= n__pre) **
+        fact(n__pre <= k) **
+        fact(n__pre <= 1000i)`)]]
+  {
+    tk_tick();
+    tp_acquire();
+    tp_release();
+
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= i_v ==> 0i <= i_v + 1i`));
+        add_fact_st(int_arith_rule(`i_v < n__pre ==> i_v + 1i <= n__pre`));
+
+        thm suc = mp_rule(spec_rule(`i_v:int`, SESS_NUM_SUC),
+                          assume_rule(`0i <= i_v`));
+        thm step = conv_rule(
+            rewrite_conv(THM_LIST(sym_rule(suc))),
+            inst_rule(TERM_PAIR_LIST(
+                          (term_pair){`tr:(tp_event)list`,
+                                      `h:(tp_event)list`},
+                          (term_pair){`num_of_int i_v`, `j:num`}),
+                      conjunct2_rule(sess_shape_def)));
+        apply_hconv_st(eq2ent(
+            ap_term_rule(`tp_trace:(tp_event)list->hprop`, sym_rule(step))));
+
+        apply_hconv_st(eq2ent(ap_term_rule(
+            `tk_fuel:int->hprop`,
+            int_arith_rule(`k - i_v - 1i == k - (i_v + 1i)`))));
+    )]];
+
+    i = i + 1;
+  }
+
+  [[tc::proof(
+      thm pin = mp_rule(mp_rule(
+          int_arith_rule(`i_v >= n__pre ==> i_v <= n__pre ==> i_v == n__pre`),
+          assume_rule(`i_v >= n__pre`)), assume_rule(`i_v <= n__pre`));
+      substitute_st(pin);
+  )]];
+}

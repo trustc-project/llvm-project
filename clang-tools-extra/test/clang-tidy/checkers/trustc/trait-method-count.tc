@@ -1,0 +1,25 @@
+// RUN: %check_clang_tidy %s trustc-traitmethodcount %t
+
+// _Trait 方法过多时提示拆分（阈值为 5）。
+
+// ===== 违规：6 个方法 =====
+
+_Trait Big {
+  // CHECK-MESSAGES: :[[@LINE-1]]:{{[0-9]+}}: warning: _Trait has 6 methods; consider splitting into smaller traits [trustc-traitmethodcount]
+  void m1(This* this);
+  void m2(This* this);
+  void m3(This* this);
+  void m4(This* this);
+  void m5(This* this);
+  void m6(This* this);
+};
+
+// ===== 正常：5 个方法，阈值内 =====
+
+_Trait Small {
+  void m1(This* this);
+  void m2(This* this);
+  void m3(This* this);
+  void m4(This* this);
+  void m5(This* this);
+};

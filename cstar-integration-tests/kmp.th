@@ -1,0 +1,1045 @@
+#pragma once
+
+#include "userlib_v2/common.th"
+#include "userlib_v2/pure_lists.th"
+#include "userlib_v2/graph_list.th"
+
+ [[tc::global(
+int _e_ilength = cst_add_const_to_header(`ilength:(A)list->int`);
+int _e_inth = cst_add_const_to_header(`inth:int->(A)list->A`);
+int _e_replace = cst_add_const_to_header(`replace_inth:int->A->(A)list->(A)list`);
+int _e_iskipn = cst_add_const_to_header(`iskipn:int->(A)list->(A)list`);
+int _e_ifirstn = cst_add_const_to_header(`ifirstn:int->(A)list->(A)list`);
+int _e_sublist = cst_add_const_to_header(`sublist:int->int->(A)list->(A)list`);
+
+thm eqseg_def = new_fun_definition(
+    `eqseg (t:(int)list) (p:(int)list) (a:int) (k:int) : bool =
+       (!jx. 0i <= jx ==> jx < k ==> inth (a + jx) t == inth jx p)`);
+int _e_eqseg = cst_add_const_to_header(`eqseg`);
+
+thm mat_def = new_fun_definition(
+    `mat (t:(int)list) (p:(int)list) (i:int) : bool =
+       (0i <= i && i + ilength p <= ilength t && eqseg t p i (ilength p))`);
+int _e_mat = cst_add_const_to_header(`mat`);
+
+thm best_def = new_fun_definition(
+    `best (t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int) : bool =
+       (0i <= k && k <= ub && eqseg t p (i - k) k &&
+        (!bx. k < bx ==> bx <= ub ==> ~(eqseg t p (i - bx) bx)))`);
+int _e_best = cst_add_const_to_header(`best`);
+
+thm inner_def = new_fun_definition(
+    `inner (t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (k:int) : bool =
+       (0i <= k && k <= ub && eqseg t p (i - k) k &&
+        (!bx. k < bx ==> bx <= ub ==> ~(eqseg t p (i - bx) bx && inth bx p == c)))`);
+int _e_inner = cst_add_const_to_header(`inner`);
+
+thm imin_def = new_fun_definition(
+    `imin (a:int) (b:int) : int = (if a <= b then a else b)`);
+int _e_imin = cst_add_const_to_header(`imin`);
+
+thm stopat_def = new_fun_definition(
+    `stopat (p:(int)list) (k:int) (c:int) (ct:int) : bool =
+       (~(ct == 0i) || k == 0i || inth k p == c)`);
+int _e_stopat = cst_add_const_to_header(`stopat`);
+
+thm failpre_def = new_fun_definition(
+    `failpre (p:(int)list) (fl:(int)list) (bnd:int) : bool =
+       (!qx. 0i <= qx ==> qx < bnd ==> best p p (qx + 1i) qx (inth qx fl))`);
+int _e_failpre = cst_add_const_to_header(`failpre`);
+
+thm outsnd_def = new_fun_definition(
+    `outsnd (t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) : bool =
+       (!kx. 0i <= kx ==> kx < cv ==> mat t p (inth kx ol))`);
+int _e_outsnd = cst_add_const_to_header(`outsnd`);
+
+thm outnn_def = new_fun_definition(
+    `outnn (ol:(int)list) (cv:int) : bool =
+       (!kx. 0i <= kx ==> kx < cv ==> 0i <= inth kx ol)`);
+int _e_outnn = cst_add_const_to_header(`outnn`);
+
+thm outcmp_def = new_fun_definition(
+    `outcmp (t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) (bnd:int) : bool =
+       (!qy. mat t p qy ==> qy + ilength p <= bnd ==>
+             (?ky. 0i <= ky && ky < cv && inth ky ol == qy))`);
+int _e_outcmp = cst_add_const_to_header(`outcmp`);
+
+thm outcmpl_def = new_fun_definition(
+    `outcmpl (t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) : bool =
+       (!qy. mat t p qy ==> (?ky. 0i <= ky && ky < cv && inth ky ol == qy))`);
+int _e_outcmpl = cst_add_const_to_header(`outcmpl`);
+)]];
+
+[[tc::function(
+thm get_eqseg_def(void) { return eqseg_def; }
+)]];
+[[tc::function(
+thm get_mat_def(void) { return mat_def; }
+)]];
+[[tc::function(
+thm get_best_def(void) { return best_def; }
+)]];
+[[tc::function(
+thm get_inner_def(void) { return inner_def; }
+)]];
+[[tc::function(
+thm get_imin_def(void) { return imin_def; }
+)]];
+[[tc::function(
+thm get_stopat_def(void) { return stopat_def; }
+)]];
+[[tc::function(
+thm get_failpre_def(void) { return failpre_def; }
+)]];
+[[tc::function(
+thm get_outsnd_def(void) { return outsnd_def; }
+)]];
+[[tc::function(
+thm get_outnn_def(void) { return outnn_def; }
+)]];
+[[tc::function(
+thm get_outcmp_def(void) { return outcmp_def; }
+)]];
+[[tc::function(
+thm get_outcmpl_def(void) { return outcmpl_def; }
+)]];
+
+[[tc::function(
+thm mk_eqseg_empty(void) {
+  gnode root = gnode_new_with_ccl(`!(t:(int)list) (p:(int)list) (a:int). eqseg t p a 0i`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(eqseg_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  CONTR_TAC(l, mp_rule(mp_rule(int_arith_rule(`0i <= (jx:int) ==> (jx:int) < 0i ==> F`),
+      assume_rule(`0i <= (jx:int)`)), assume_rule(`(jx:int) < 0i`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_eqseg_extend(void) {
+  gnode root = gnode_new_with_ccl(`!(t:(int)list) (p:(int)list) (a:int) (k:int).
+      0i <= k ==> eqseg t p a k ==> inth (a + k) t == inth k p
+      ==> eqseg t p a (k + 1i)`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(eqseg_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  thm hs = punfold(eqseg_def, `eqseg (t:(int)list) (p:(int)list) (a:int) (k:int)`);
+  thm em = mp_rule(mp_rule(int_arith_rule(
+      `0i <= (jx:int) ==> (jx:int) < (k:int) + 1i ==> ((jx:int) < (k:int)) || ((jx:int) == (k:int))`),
+      assume_rule(`0i <= (jx:int)`)), assume_rule(`(jx:int) < (k:int) + 1i`));
+  thm c1 = mp_rule(mp_rule(spec_rule(`jx:int`, hs), assume_rule(`0i <= (jx:int)`)),
+                   assume_rule(`(jx:int) < (k:int)`));
+  thm c2 = subst_back(`inth ((a:int) + (jx:int)) (t:(int)list) == inth (jx:int) (p:(int)list)`,
+      assume_rule(`(jx:int) == (k:int)`),
+      assume_rule(`inth ((a:int) + (k:int)) (t:(int)list) == inth (k:int) (p:(int)list)`));
+  ACCEPT_TAC(l, disj_cases_rule(em, c1, c2));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_eqseg_shrink1(void) {
+  gnode root = gnode_new_with_ccl(`!(t:(int)list) (p:(int)list) (a:int) (k:int).
+      eqseg t p a (k + 1i) ==> eqseg t p a k`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(eqseg_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  thm hs = punfold(eqseg_def, `eqseg (t:(int)list) (p:(int)list) (a:int) ((k:int) + 1i)`);
+  ACCEPT_TAC(l, mp_rule(mp_rule(spec_rule(`jx:int`, hs), assume_rule(`0i <= (jx:int)`)),
+      mp_rule(int_arith_rule(`(jx:int) < (k:int) ==> (jx:int) < (k:int) + 1i`),
+              assume_rule(`(jx:int) < (k:int)`))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_eqseg_shrink2(void) {
+  thm hs = punfold(eqseg_def, `eqseg (t:(int)list) (p:(int)list) (a:int) ((k:int) + 1i)`);
+  thm got = mp_rule(mp_rule(spec_rule(`k:int`, hs), assume_rule(`0i <= (k:int)`)),
+                    int_arith_rule(`(k:int) < (k:int) + 1i`));
+  return close_implication(`!(t:(int)list) (p:(int)list) (a:int) (k:int).
+      0i <= k ==> eqseg t p a (k + 1i) ==> inth (a + k) t == inth k p`, got);
+}
+)]];
+
+[[tc::function(
+thm mk_eqseg_nest_fwd(void) {
+  gnode root = gnode_new_with_ccl(`!(t:(int)list) (p:(int)list) (i:int) (k:int) (b:int).
+      0i <= b ==> b <= k ==> eqseg t p (i - k) k ==> eqseg t p (i - b) b
+      ==> eqseg p p (k - b) b`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(eqseg_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  thm hk = punfold(eqseg_def, `eqseg (t:(int)list) (p:(int)list) ((i:int) - (k:int)) (k:int)`);
+  thm hb = punfold(eqseg_def, `eqseg (t:(int)list) (p:(int)list) ((i:int) - (b:int)) (b:int)`);
+  thm lo = mp_rule(mp_rule(mp_rule(int_arith_rule(
+      `0i <= (jx:int) ==> 0i <= (b:int) ==> (b:int) <= (k:int)
+       ==> 0i <= ((k:int) - (b:int)) + (jx:int)`),
+      assume_rule(`0i <= (jx:int)`)), assume_rule(`0i <= (b:int)`)),
+      assume_rule(`(b:int) <= (k:int)`));
+  thm hi = mp_rule(int_arith_rule(
+      `(jx:int) < (b:int) ==> ((k:int) - (b:int)) + (jx:int) < (k:int)`),
+      assume_rule(`(jx:int) < (b:int)`));
+  thm e1 = mp_rule(mp_rule(spec_rule(`((k:int) - (b:int)) + (jx:int)`, hk), lo), hi);
+  thm bridge = int_arith_rule(
+      `((i:int) - (k:int)) + (((k:int) - (b:int)) + (jx:int)) == ((i:int) - (b:int)) + (jx:int)`);
+  thm e1r = conv_rule(pure_rewrite_conv(THM_LIST(bridge)), e1);
+  thm e2 = mp_rule(mp_rule(spec_rule(`jx:int`, hb), assume_rule(`0i <= (jx:int)`)),
+                   assume_rule(`(jx:int) < (b:int)`));
+  ACCEPT_TAC(l, trans_rule(sym_rule(e1r), e2));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_eqseg_nest_bwd(void) {
+  gnode root = gnode_new_with_ccl(`!(t:(int)list) (p:(int)list) (i:int) (k:int) (b:int).
+      0i <= b ==> b <= k ==> eqseg t p (i - k) k ==> eqseg p p (k - b) b
+      ==> eqseg t p (i - b) b`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(eqseg_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  thm hk = punfold(eqseg_def, `eqseg (t:(int)list) (p:(int)list) ((i:int) - (k:int)) (k:int)`);
+  thm hp = punfold(eqseg_def, `eqseg (p:(int)list) (p:(int)list) ((k:int) - (b:int)) (b:int)`);
+  thm lo = mp_rule(mp_rule(mp_rule(int_arith_rule(
+      `0i <= (jx:int) ==> 0i <= (b:int) ==> (b:int) <= (k:int)
+       ==> 0i <= ((k:int) - (b:int)) + (jx:int)`),
+      assume_rule(`0i <= (jx:int)`)), assume_rule(`0i <= (b:int)`)),
+      assume_rule(`(b:int) <= (k:int)`));
+  thm hi = mp_rule(int_arith_rule(
+      `(jx:int) < (b:int) ==> ((k:int) - (b:int)) + (jx:int) < (k:int)`),
+      assume_rule(`(jx:int) < (b:int)`));
+  thm e1 = mp_rule(mp_rule(spec_rule(`((k:int) - (b:int)) + (jx:int)`, hk), lo), hi);
+  thm bridge = int_arith_rule(
+      `((i:int) - (k:int)) + (((k:int) - (b:int)) + (jx:int)) == ((i:int) - (b:int)) + (jx:int)`);
+  thm e1r = conv_rule(pure_rewrite_conv(THM_LIST(bridge)), e1);
+  thm e2 = mp_rule(mp_rule(spec_rule(`jx:int`, hp), assume_rule(`0i <= (jx:int)`)),
+                   assume_rule(`(jx:int) < (b:int)`));
+  ACCEPT_TAC(l, trans_rule(e1r, e2));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_imin_le(void) {
+  gnode root = gnode_new_with_ccl(`!(a:int) (b:int). a <= b ==> imin a b == a`);
+  gnode l = AUTO_INTROS_TAC(root);
+  CONV_WITH_ASMP_TAC(l, rewrite_conv, THM_LIST(imin_def));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_imin_ge(void) {
+  gnode root = gnode_new_with_ccl(`!(a:int) (b:int). ~(a <= b) ==> imin a b == b`);
+  gnode l = AUTO_INTROS_TAC(root);
+  CONV_WITH_ASMP_TAC(l, rewrite_conv, THM_LIST(imin_def));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_imin_bounds(void) {
+  gnode root = gnode_new_with_ccl(`!(a:int) (b:int). imin a b <= a && imin a b <= b`);
+  gnode l = AUTO_INTROS_TAC(root);
+  gnode_list bs = BOOL_CASES_TAC(l, `(a:int) <= (b:int)`, "Hb");
+  thm ea = mp_rule(specl_rule(TERM_LIST(`a:int`, `b:int`), mk_imin_le()),
+                   assume_rule(`(a:int) <= (b:int)`));
+  ACCEPT_TAC(bs[0], mp_rule(mp_rule(int_arith_rule(
+      `imin (a:int) (b:int) == (a:int) ==> (a:int) <= (b:int)
+       ==> (imin (a:int) (b:int) <= (a:int) && imin (a:int) (b:int) <= (b:int))`), ea),
+      assume_rule(`(a:int) <= (b:int)`)));
+  thm eb = mp_rule(specl_rule(TERM_LIST(`a:int`, `b:int`), mk_imin_ge()),
+                   assume_rule(`~((a:int) <= (b:int))`));
+  ACCEPT_TAC(bs[1], mp_rule(mp_rule(int_arith_rule(
+      `imin (a:int) (b:int) == (b:int) ==> ~((a:int) <= (b:int))
+       ==> (imin (a:int) (b:int) <= (a:int) && imin (a:int) (b:int) <= (b:int))`), eb),
+      assume_rule(`~((a:int) <= (b:int))`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_imin_glb(void) {
+  gnode root = gnode_new_with_ccl(`!(a:int) (b:int) (c:int). c <= a ==> c <= b ==> c <= imin a b`);
+  gnode l = AUTO_INTROS_TAC(root);
+  gnode_list bs = BOOL_CASES_TAC(l, `(a:int) <= (b:int)`, "Hb");
+  thm ea = mp_rule(specl_rule(TERM_LIST(`a:int`, `b:int`), mk_imin_le()),
+                   assume_rule(`(a:int) <= (b:int)`));
+  ACCEPT_TAC(bs[0], mp_rule(mp_rule(int_arith_rule(
+      `imin (a:int) (b:int) == (a:int) ==> (c:int) <= (a:int) ==> (c:int) <= imin (a:int) (b:int)`),
+      ea), assume_rule(`(c:int) <= (a:int)`)));
+  thm eb = mp_rule(specl_rule(TERM_LIST(`a:int`, `b:int`), mk_imin_ge()),
+                   assume_rule(`~((a:int) <= (b:int))`));
+  ACCEPT_TAC(bs[1], mp_rule(mp_rule(int_arith_rule(
+      `imin (a:int) (b:int) == (b:int) ==> (c:int) <= (b:int) ==> (c:int) <= imin (a:int) (b:int)`),
+      eb), assume_rule(`(c:int) <= (b:int)`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_imin_shift(void) {
+  gnode root = gnode_new_with_ccl(`!(a:int) (b:int). imin (a + 1i) b == imin a (b - 1i) + 1i`);
+  gnode l = AUTO_INTROS_TAC(root);
+  gnode_list bs = BOOL_CASES_TAC(l, `(a:int) + 1i <= (b:int)`, "Hb");
+  thm e1 = mp_rule(specl_rule(TERM_LIST(`(a:int) + 1i`, `b:int`), mk_imin_le()),
+                   assume_rule(`(a:int) + 1i <= (b:int)`));
+  thm e2 = mp_rule(specl_rule(TERM_LIST(`a:int`, `(b:int) - 1i`), mk_imin_le()),
+                   mp_rule(int_arith_rule(`(a:int) + 1i <= (b:int) ==> (a:int) <= (b:int) - 1i`),
+                           assume_rule(`(a:int) + 1i <= (b:int)`)));
+  ACCEPT_TAC(bs[0], mp_rule(mp_rule(int_arith_rule(
+      `imin ((a:int) + 1i) (b:int) == (a:int) + 1i
+       ==> imin (a:int) ((b:int) - 1i) == (a:int)
+       ==> imin ((a:int) + 1i) (b:int) == imin (a:int) ((b:int) - 1i) + 1i`), e1), e2));
+  thm f1 = mp_rule(specl_rule(TERM_LIST(`(a:int) + 1i`, `b:int`), mk_imin_ge()),
+                   assume_rule(`~((a:int) + 1i <= (b:int))`));
+  thm f2 = mp_rule(specl_rule(TERM_LIST(`a:int`, `(b:int) - 1i`), mk_imin_ge()),
+                   mp_rule(int_arith_rule(
+                       `~((a:int) + 1i <= (b:int)) ==> ~((a:int) <= (b:int) - 1i)`),
+                       assume_rule(`~((a:int) + 1i <= (b:int))`)));
+  ACCEPT_TAC(bs[1], mp_rule(mp_rule(int_arith_rule(
+      `imin ((a:int) + 1i) (b:int) == (b:int)
+       ==> imin (a:int) ((b:int) - 1i) == (b:int) - 1i
+       ==> imin ((a:int) + 1i) (b:int) == imin (a:int) ((b:int) - 1i) + 1i`), f1), f2));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_imin_mono(void) {
+  thm bd = specl_rule(TERM_LIST(`a:int`, `b:int`), mk_imin_bounds());
+  thm g = mp_rule(mp_rule(specl_rule(TERM_LIST(`a:int`, `c:int`, `imin (a:int) (b:int)`),
+                                     mk_imin_glb()),
+                          conjunct1_rule(bd)),
+                  mp_rule(mp_rule(int_arith_rule(
+                      `imin (a:int) (b:int) <= (b:int) ==> (b:int) <= (c:int)
+                       ==> imin (a:int) (b:int) <= (c:int)`), conjunct2_rule(bd)),
+                      assume_rule(`(b:int) <= (c:int)`)));
+  return close_implication(`!(a:int) (b:int) (c:int). b <= c ==> imin a b <= imin a c`, g);
+}
+)]];
+
+[[tc::function(
+thm mk_best_zero(void) {
+  gnode root = gnode_new_with_ccl(`!(t:(int)list) (p:(int)list) (i:int). best t p i 0i 0i`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(best_def)));
+  thm fls = mp_rule(mp_rule(int_arith_rule(`0i < (bx:int) ==> (bx:int) <= 0i ==> F`),
+                            assume_rule(`0i < (bx:int)`)), assume_rule(`(bx:int) <= 0i`));
+  thm nn = false_elim_rule(fls,
+      mk_not(`eqseg (t:(int)list) (p:(int)list) ((i:int) - (bx:int)) (bx:int)`));
+  thm mx = gen_rule(`bx:int`, disch_rule(`0i < (bx:int)`, disch_rule(`(bx:int) <= 0i`, nn)));
+  ACCEPT_TAC(g, conj_rule(int_arith_rule(`0i <= (0i:int)`),
+              conj_rule(int_arith_rule(`(0i:int) <= 0i`),
+              conj_rule(specl_rule(TERM_LIST(`t:(int)list`, `p:(int)list`, `(i:int) - 0i`),
+                                   mk_eqseg_empty()), mx))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_best_inner(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (k:int).
+         best t p i ub k ==> inner t p i c ub k`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(inner_def)));
+  thm hb = punfold(best_def, `best (t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int)`);
+  thm mx4 = conjunct2_rule(conjunct2_rule(conjunct2_rule(hb)));
+  thm ne = mp_rule(mp_rule(spec_rule(`bx:int`, mx4), assume_rule(`(k:int) < (bx:int)`)),
+                   assume_rule(`(bx:int) <= (ub:int)`));
+  term E = `eqseg (t:(int)list) (p:(int)list) ((i:int) - (bx:int)) (bx:int)`;
+  term Q = `inth (bx:int) (p:(int)list) == (c:int)`;
+  thm nc = not_intro(mk_conj(E, Q), contra(ne, conjunct1_rule(assume_rule(mk_conj(E, Q)))));
+  thm mx = gen_rule(`bx:int`,
+      disch_rule(`(k:int) < (bx:int)`, disch_rule(`(bx:int) <= (ub:int)`, nc)));
+  ACCEPT_TAC(g, conj_rule(conjunct1_rule(hb),
+              conj_rule(conjunct1_rule(conjunct2_rule(hb)),
+              conj_rule(conjunct1_rule(conjunct2_rule(conjunct2_rule(hb))), mx))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_best_lo(void) {
+  thm hb = punfold(best_def, `best (t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int)`);
+  return close_implication(`!(t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int).
+      best t p i ub k ==> 0i <= k`, conjunct1_rule(hb));
+}
+)]];
+
+[[tc::function(
+thm mk_best_hi(void) {
+  thm hb = punfold(best_def, `best (t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int)`);
+  return close_implication(`!(t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int).
+      best t p i ub k ==> k <= ub`, conjunct1_rule(conjunct2_rule(hb)));
+}
+)]];
+
+[[tc::function(
+thm mk_best_eq(void) {
+  thm hb = punfold(best_def, `best (t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int)`);
+  return close_implication(`!(t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int).
+      best t p i ub k ==> eqseg t p (i - k) k`,
+      conjunct1_rule(conjunct2_rule(conjunct2_rule(hb))));
+}
+)]];
+
+[[tc::function(
+thm mk_inner_lo(void) {
+  thm hb = punfold(inner_def,
+      `inner (t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (k:int)`);
+  return close_implication(`!(t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (k:int).
+      inner t p i c ub k ==> 0i <= k`, conjunct1_rule(hb));
+}
+)]];
+
+[[tc::function(
+thm mk_inner_hi(void) {
+  thm hb = punfold(inner_def,
+      `inner (t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (k:int)`);
+  return close_implication(`!(t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (k:int).
+      inner t p i c ub k ==> k <= ub`, conjunct1_rule(conjunct2_rule(hb)));
+}
+)]];
+
+[[tc::function(
+thm mk_best_shrink(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (i:int) (ub:int) (ub2:int) (k:int).
+         best t p i ub k ==> k <= ub2 ==> ub2 <= ub ==> best t p i ub2 k`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(best_def)));
+  thm hb = punfold(best_def, `best (t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int)`);
+  thm mx4 = conjunct2_rule(conjunct2_rule(conjunct2_rule(hb)));
+  thm ne = mp_rule(mp_rule(spec_rule(`bx:int`, mx4), assume_rule(`(k:int) < (bx:int)`)),
+      mp_rule(mp_rule(int_arith_rule(
+          `(bx:int) <= (ub2:int) ==> (ub2:int) <= (ub:int) ==> (bx:int) <= (ub:int)`),
+          assume_rule(`(bx:int) <= (ub2:int)`)), assume_rule(`(ub2:int) <= (ub:int)`)));
+  thm mx = gen_rule(`bx:int`,
+      disch_rule(`(k:int) < (bx:int)`, disch_rule(`(bx:int) <= (ub2:int)`, ne)));
+  ACCEPT_TAC(g, conj_rule(conjunct1_rule(hb),
+              conj_rule(assume_rule(`(k:int) <= (ub2:int)`),
+              conj_rule(conjunct1_rule(conjunct2_rule(conjunct2_rule(hb))), mx))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_best_nomatch(void) {
+  thm hb = punfold(best_def, `best (t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int)`);
+  thm mx4 = conjunct2_rule(conjunct2_rule(conjunct2_rule(hb)));
+  thm ne = mp_rule(mp_rule(spec_rule(`mm:int`, mx4), assume_rule(`(k:int) < (mm:int)`)),
+                   assume_rule(`(mm:int) <= (ub:int)`));
+  return gen_rule(`t:(int)list`, gen_rule(`p:(int)list`, gen_rule(`i:int`, gen_rule(`ub:int`,
+         gen_rule(`k:int`, gen_rule(`mm:int`,
+           disch_rule(`best (t:(int)list) (p:(int)list) (i:int) (ub:int) (k:int)`,
+           disch_rule(`(k:int) < (mm:int)`,
+           disch_rule(`(mm:int) <= (ub:int)`, ne)))))))));
+}
+)]];
+
+[[tc::function(
+thm mk_inner_fallback(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (k:int) (f:int).
+         inner t p i c ub k ==> 0i < k ==> ~(inth k p == c) ==>
+         best p p k (k - 1i) f ==> inner t p i c ub f`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(inner_def)));
+  thm hi = punfold(inner_def,
+      `inner (t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (k:int)`);
+  thm hb = punfold(best_def,
+      `best (p:(int)list) (p:(int)list) (k:int) ((k:int) - 1i) (f:int)`);
+  thm k0 = conjunct1_rule(hi);
+  thm kub = conjunct1_rule(conjunct2_rule(hi));
+  thm ek = conjunct1_rule(conjunct2_rule(conjunct2_rule(hi)));
+  thm mxi = conjunct2_rule(conjunct2_rule(conjunct2_rule(hi)));
+  thm f0 = conjunct1_rule(hb);
+  thm fk1 = conjunct1_rule(conjunct2_rule(hb));
+  thm ef = conjunct1_rule(conjunct2_rule(conjunct2_rule(hb)));
+  thm mxb = conjunct2_rule(conjunct2_rule(conjunct2_rule(hb)));
+  thm fub = mp_rule(mp_rule(int_arith_rule(
+      `(f:int) <= (k:int) - 1i ==> (k:int) <= (ub:int) ==> (f:int) <= (ub:int)`), fk1), kub);
+  thm e3 = mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+      `t:(int)list`, `p:(int)list`, `i:int`, `k:int`, `f:int`), mk_eqseg_nest_bwd()), f0),
+      mp_rule(int_arith_rule(`(f:int) <= (k:int) - 1i ==> (f:int) <= (k:int)`), fk1)), ek), ef);
+  term E = `eqseg (t:(int)list) (p:(int)list) ((i:int) - (bx:int)) (bx:int)`;
+  term Q = `inth (bx:int) (p:(int)list) == (c:int)`;
+  thm both = assume_rule(mk_conj(E, Q));
+  thm tri = int_arith_rule(
+      `((bx:int) < (k:int)) || ((bx:int) == (k:int)) || ((k:int) < (bx:int))`);
+  thm bx0 = mp_rule(mp_rule(int_arith_rule(
+      `0i <= (f:int) ==> (f:int) < (bx:int) ==> 0i <= (bx:int)`), f0),
+      assume_rule(`(f:int) < (bx:int)`));
+  thm nf = mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+      `t:(int)list`, `p:(int)list`, `i:int`, `k:int`, `bx:int`), mk_eqseg_nest_fwd()), bx0),
+      mp_rule(int_arith_rule(`(bx:int) < (k:int) ==> (bx:int) <= (k:int)`),
+              assume_rule(`(bx:int) < (k:int)`))), ek), conjunct1_rule(both));
+  thm nb = mp_rule(mp_rule(spec_rule(`bx:int`, mxb), assume_rule(`(f:int) < (bx:int)`)),
+      mp_rule(int_arith_rule(`(bx:int) < (k:int) ==> (bx:int) <= (k:int) - 1i`),
+              assume_rule(`(bx:int) < (k:int)`)));
+  thm caseA = contra(nb, nf);
+  thm caseB = contra(assume_rule(mk_not(`inth (k:int) (p:(int)list) == (c:int)`)),
+      subst_back(`inth (k:int) (p:(int)list) == (c:int)`,
+                 sym_rule(assume_rule(`(bx:int) == (k:int)`)), conjunct2_rule(both)));
+  thm nci = mp_rule(mp_rule(spec_rule(`bx:int`, mxi), assume_rule(`(k:int) < (bx:int)`)),
+                    assume_rule(`(bx:int) <= (ub:int)`));
+  thm caseC = contra(nci, both);
+  thm fth = disj_cases_rule(tri, caseA,
+      disj_cases_rule(assume_rule(mk_disj(`(bx:int) == (k:int)`, `(k:int) < (bx:int)`)),
+                      caseB, caseC));
+  thm nc = not_intro(mk_conj(E, Q), fth);
+  thm mx = gen_rule(`bx:int`,
+      disch_rule(`(f:int) < (bx:int)`, disch_rule(`(bx:int) <= (ub:int)`, nc)));
+  ACCEPT_TAC(g, conj_rule(f0, conj_rule(fub, conj_rule(e3, mx))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_inner_advance(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (ub2:int) (k:int).
+         inner t p i c ub k ==> inth k p == c ==> inth i t == c ==>
+         k + 1i <= ub2 ==> ub2 <= ub + 1i ==> best t p (i + 1i) ub2 (k + 1i)`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(best_def)));
+  thm hi = punfold(inner_def,
+      `inner (t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (k:int)`);
+  thm k0 = conjunct1_rule(hi);
+  thm ek = conjunct1_rule(conjunct2_rule(conjunct2_rule(hi)));
+  thm mxi = conjunct2_rule(conjunct2_rule(conjunct2_rule(hi)));
+  thm addr = int_arith_rule(`((i:int) - (k:int)) + (k:int) == (i:int)`);
+  thm cong = mk_comb_rule(mk_comb_rule(refl_rule(`inth:int->(int)list->int`), addr),
+                          refl_rule(`t:(int)list`));
+  thm ch = trans_rule(cong, trans_rule(assume_rule(`inth (i:int) (t:(int)list) == (c:int)`),
+      sym_rule(assume_rule(`inth (k:int) (p:(int)list) == (c:int)`))));
+  thm ext = mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+      `t:(int)list`, `p:(int)list`, `(i:int) - (k:int)`, `k:int`), mk_eqseg_extend()), k0), ek), ch);
+  thm ab2 = int_arith_rule(`((i:int) + 1i) - ((k:int) + 1i) == (i:int) - (k:int)`);
+  thm cgx = mk_comb_rule(mk_comb_rule(mk_comb_rule(mk_comb_rule(
+      refl_rule(`eqseg:(int)list->(int)list->int->int->bool`),
+      refl_rule(`t:(int)list`)), refl_rule(`p:(int)list`)), sym_rule(ab2)),
+      refl_rule(`(k:int) + 1i`));
+  thm e3 = eq_mp_rule(cgx, ext);
+  term E = `eqseg (t:(int)list) (p:(int)list) (((i:int) + 1i) - (bx:int)) (bx:int)`;
+  thm a1 = int_arith_rule(`((i:int) + 1i) - (bx:int) == (i:int) - ((bx:int) - 1i)`);
+  thm a2 = int_arith_rule(`(bx:int) == ((bx:int) - 1i) + 1i`);
+  thm cg = mk_comb_rule(mk_comb_rule(mk_comb_rule(mk_comb_rule(
+      refl_rule(`eqseg:(int)list->(int)list->int->int->bool`),
+      refl_rule(`t:(int)list`)), refl_rule(`p:(int)list`)), a1), a2);
+  thm eshift = eq_mp_rule(cg, assume_rule(E));
+  thm sh1 = mp_rule(specl_rule(TERM_LIST(`t:(int)list`, `p:(int)list`,
+      `(i:int) - ((bx:int) - 1i)`, `(bx:int) - 1i`), mk_eqseg_shrink1()), eshift);
+  thm bm0 = mp_rule(mp_rule(int_arith_rule(
+      `0i <= (k:int) ==> (k:int) + 1i < (bx:int) ==> 0i <= (bx:int) - 1i`), k0),
+      assume_rule(`(k:int) + 1i < (bx:int)`));
+  thm sh2 = mp_rule(mp_rule(specl_rule(TERM_LIST(`t:(int)list`, `p:(int)list`,
+      `(i:int) - ((bx:int) - 1i)`, `(bx:int) - 1i`), mk_eqseg_shrink2()), bm0), eshift);
+  thm a3 = int_arith_rule(
+      `((i:int) - ((bx:int) - 1i)) + ((bx:int) - 1i) == (i:int)`);
+  thm cg3 = mk_comb_rule(mk_comb_rule(refl_rule(`inth:int->(int)list->int`), a3),
+                         refl_rule(`t:(int)list`));
+  thm qb = trans_rule(sym_rule(trans_rule(sym_rule(cg3), sh2)),
+                      assume_rule(`inth (i:int) (t:(int)list) == (c:int)`));
+  thm nci = mp_rule(mp_rule(spec_rule(`(bx:int) - 1i`, mxi),
+      mp_rule(int_arith_rule(`(k:int) + 1i < (bx:int) ==> (k:int) < (bx:int) - 1i`),
+              assume_rule(`(k:int) + 1i < (bx:int)`))),
+      mp_rule(mp_rule(int_arith_rule(
+          `(bx:int) <= (ub2:int) ==> (ub2:int) <= (ub:int) + 1i ==> (bx:int) - 1i <= (ub:int)`),
+          assume_rule(`(bx:int) <= (ub2:int)`)), assume_rule(`(ub2:int) <= (ub:int) + 1i`)));
+  thm nc = not_intro(E, contra(nci, conj_rule(sh1, qb)));
+  thm mx = gen_rule(`bx:int`,
+      disch_rule(`(k:int) + 1i < (bx:int)`, disch_rule(`(bx:int) <= (ub2:int)`, nc)));
+  ACCEPT_TAC(g, conj_rule(
+      mp_rule(int_arith_rule(`0i <= (k:int) ==> 0i <= (k:int) + 1i`), k0),
+      conj_rule(assume_rule(`(k:int) + 1i <= (ub2:int)`), conj_rule(e3, mx))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_inner_none(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) (ub2:int).
+         inner t p i c ub 0i ==> ~(inth 0i p == c) ==> inth i t == c ==>
+         0i <= ub2 ==> ub2 <= ub + 1i ==> best t p (i + 1i) ub2 0i`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(best_def)));
+  thm hi = punfold(inner_def,
+      `inner (t:(int)list) (p:(int)list) (i:int) (c:int) (ub:int) 0i`);
+  thm mxi = conjunct2_rule(conjunct2_rule(conjunct2_rule(hi)));
+  term E = `eqseg (t:(int)list) (p:(int)list) (((i:int) + 1i) - (bx:int)) (bx:int)`;
+  thm a1 = int_arith_rule(`((i:int) + 1i) - (bx:int) == (i:int) - ((bx:int) - 1i)`);
+  thm a2 = int_arith_rule(`(bx:int) == ((bx:int) - 1i) + 1i`);
+  thm cg = mk_comb_rule(mk_comb_rule(mk_comb_rule(mk_comb_rule(
+      refl_rule(`eqseg:(int)list->(int)list->int->int->bool`),
+      refl_rule(`t:(int)list`)), refl_rule(`p:(int)list`)), a1), a2);
+  thm eshift = eq_mp_rule(cg, assume_rule(E));
+  thm sh1 = mp_rule(specl_rule(TERM_LIST(`t:(int)list`, `p:(int)list`,
+      `(i:int) - ((bx:int) - 1i)`, `(bx:int) - 1i`), mk_eqseg_shrink1()), eshift);
+  thm bm0 = mp_rule(int_arith_rule(`0i < (bx:int) ==> 0i <= (bx:int) - 1i`),
+                    assume_rule(`0i < (bx:int)`));
+  thm sh2 = mp_rule(mp_rule(specl_rule(TERM_LIST(`t:(int)list`, `p:(int)list`,
+      `(i:int) - ((bx:int) - 1i)`, `(bx:int) - 1i`), mk_eqseg_shrink2()), bm0), eshift);
+  thm a3 = int_arith_rule(
+      `((i:int) - ((bx:int) - 1i)) + ((bx:int) - 1i) == (i:int)`);
+  thm cg3 = mk_comb_rule(mk_comb_rule(refl_rule(`inth:int->(int)list->int`), a3),
+                         refl_rule(`t:(int)list`));
+  thm qb = trans_rule(sym_rule(trans_rule(sym_rule(cg3), sh2)),
+                      assume_rule(`inth (i:int) (t:(int)list) == (c:int)`));
+  thm q0 = subst_back(`inth 0i (p:(int)list) == (c:int)`,
+      sym_rule(assume_rule(`(bx:int) - 1i == 0i`)), qb);
+  thm caseZ = contra(assume_rule(mk_not(`inth 0i (p:(int)list) == (c:int)`)), q0);
+  thm nci = mp_rule(mp_rule(spec_rule(`(bx:int) - 1i`, mxi),
+      assume_rule(`0i < (bx:int) - 1i`)),
+      mp_rule(mp_rule(int_arith_rule(
+          `(bx:int) <= (ub2:int) ==> (ub2:int) <= (ub:int) + 1i ==> (bx:int) - 1i <= (ub:int)`),
+          assume_rule(`(bx:int) <= (ub2:int)`)), assume_rule(`(ub2:int) <= (ub:int) + 1i`)));
+  thm caseP = contra(nci, conj_rule(sh1, qb));
+  thm split = mp_rule(int_arith_rule(
+      `0i < (bx:int) ==> ((bx:int) - 1i == 0i) || (0i < (bx:int) - 1i)`),
+      assume_rule(`0i < (bx:int)`));
+  thm nc = not_intro(E, disj_cases_rule(split, caseZ, caseP));
+  thm mx = gen_rule(`bx:int`,
+      disch_rule(`0i < (bx:int)`, disch_rule(`(bx:int) <= (ub2:int)`, nc)));
+  ACCEPT_TAC(g, conj_rule(int_arith_rule(`0i <= (0i:int)`),
+              conj_rule(assume_rule(`0i <= (ub2:int)`),
+              conj_rule(specl_rule(TERM_LIST(`t:(int)list`, `p:(int)list`,
+                            `((i:int) + 1i) - 0i`), mk_eqseg_empty()), mx))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_stopat_cont(void) {
+  thm body = disj1_rule(assume_rule(`~((ct:int) == 0i)`),
+      mk_disj(`(k:int) == 0i`, `inth (k:int) (p:(int)list) == (c:int)`));
+  thm got = pfold(stopat_def, `stopat (p:(int)list) (k:int) (c:int) (ct:int)`, body);
+  return close_implication(
+      `!(p:(int)list) (k:int) (c:int) (ct:int). ~(ct == 0i) ==> stopat p k c ct`, got);
+}
+)]];
+
+[[tc::function(
+thm mk_stopat_zero(void) {
+  thm inner2 = disj1_rule(refl_rule(`0i:int`), `inth 0i (p:(int)list) == (c:int)`);
+  thm body = disj2_rule(`~((ct:int) == 0i)`, inner2);
+  thm got = pfold(stopat_def, `stopat (p:(int)list) 0i (c:int) (ct:int)`, body);
+  return gen_rule(`p:(int)list`, gen_rule(`c:int`, gen_rule(`ct:int`, got)));
+}
+)]];
+
+[[tc::function(
+thm mk_stopat_hit(void) {
+  thm inner2 = disj2_rule(`(k:int) == 0i`,
+      assume_rule(`inth (k:int) (p:(int)list) == (c:int)`));
+  thm body = disj2_rule(`~((ct:int) == 0i)`, inner2);
+  thm got = pfold(stopat_def, `stopat (p:(int)list) (k:int) (c:int) (ct:int)`, body);
+  return close_implication(`!(p:(int)list) (k:int) (c:int) (ct:int).
+      inth k p == c ==> stopat p k c ct`, got);
+}
+)]];
+
+[[tc::function(
+thm mk_stopat_elim(void) {
+  thm hs = punfold(stopat_def, `stopat (p:(int)list) (k:int) (c:int) (ct:int)`);
+  thm ctz = assume_rule(`(ct:int) == 0i`);
+  thm caseA = false_elim_rule(
+      contra(assume_rule(`~((ct:int) == 0i)`), ctz), `(k:int) == 0i`);
+  thm caseC = false_elim_rule(
+      contra(assume_rule(mk_not(`inth (k:int) (p:(int)list) == (c:int)`)),
+             assume_rule(`inth (k:int) (p:(int)list) == (c:int)`)), `(k:int) == 0i`);
+  thm got = disj_cases_rule(hs, caseA,
+      disj_cases_rule(assume_rule(mk_disj(`(k:int) == 0i`,
+                                          `inth (k:int) (p:(int)list) == (c:int)`)),
+                      assume_rule(`(k:int) == 0i`), caseC));
+  return close_implication(`!(p:(int)list) (k:int) (c:int) (ct:int).
+      stopat p k c ct ==> ct == 0i ==> ~(inth k p == c) ==> k == 0i`, got);
+}
+)]];
+
+[[tc::function(
+thm mk_drop_to_border(void) {
+  gnode root = gnode_new_with_ccl(`!(t:(int)list) (p:(int)list) (i:int) (mm:int) (f:int).
+      0i < mm ==> eqseg t p (i - mm) mm ==> best p p mm (mm - 1i) f
+      ==> best t p i (mm - 1i) f`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(best_def)));
+  thm hb = punfold(best_def,
+      `best (p:(int)list) (p:(int)list) (mm:int) ((mm:int) - 1i) (f:int)`);
+  thm f0 = conjunct1_rule(hb);
+  thm fm1 = conjunct1_rule(conjunct2_rule(hb));
+  thm ef = conjunct1_rule(conjunct2_rule(conjunct2_rule(hb)));
+  thm mxb = conjunct2_rule(conjunct2_rule(conjunct2_rule(hb)));
+  thm em = assume_rule(`eqseg (t:(int)list) (p:(int)list) ((i:int) - (mm:int)) (mm:int)`);
+  thm e3 = mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+      `t:(int)list`, `p:(int)list`, `i:int`, `mm:int`, `f:int`), mk_eqseg_nest_bwd()), f0),
+      mp_rule(int_arith_rule(`(f:int) <= (mm:int) - 1i ==> (f:int) <= (mm:int)`), fm1)), em), ef);
+  term E = `eqseg (t:(int)list) (p:(int)list) ((i:int) - (bx:int)) (bx:int)`;
+  thm bx0 = mp_rule(mp_rule(int_arith_rule(
+      `0i <= (f:int) ==> (f:int) < (bx:int) ==> 0i <= (bx:int)`), f0),
+      assume_rule(`(f:int) < (bx:int)`));
+  thm nf = mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+      `t:(int)list`, `p:(int)list`, `i:int`, `mm:int`, `bx:int`), mk_eqseg_nest_fwd()), bx0),
+      mp_rule(int_arith_rule(`(bx:int) <= (mm:int) - 1i ==> (bx:int) <= (mm:int)`),
+              assume_rule(`(bx:int) <= (mm:int) - 1i`))), em), assume_rule(E));
+  thm nb = mp_rule(mp_rule(spec_rule(`bx:int`, mxb), assume_rule(`(f:int) < (bx:int)`)),
+                   assume_rule(`(bx:int) <= (mm:int) - 1i`));
+  thm nc = not_intro(E, contra(nb, nf));
+  thm mx = gen_rule(`bx:int`,
+      disch_rule(`(f:int) < (bx:int)`, disch_rule(`(bx:int) <= (mm:int) - 1i`, nc)));
+  ACCEPT_TAC(g, conj_rule(f0, conj_rule(fm1, conj_rule(e3, mx))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_failpre_zero(void) {
+  gnode root = gnode_new_with_ccl(`!(p:(int)list) (fl:(int)list). failpre p fl 0i`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(failpre_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  CONTR_TAC(l, mp_rule(mp_rule(int_arith_rule(`0i <= (qx:int) ==> (qx:int) < 0i ==> F`),
+      assume_rule(`0i <= (qx:int)`)), assume_rule(`(qx:int) < 0i`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_failpre_get(void) {
+  thm hs = punfold(failpre_def, `failpre (p:(int)list) (fl:(int)list) (bnd:int)`);
+  thm got = mp_rule(mp_rule(spec_rule(`q:int`, hs), assume_rule(`0i <= (q:int)`)),
+                    assume_rule(`(q:int) < (bnd:int)`));
+  return close_implication(`!(p:(int)list) (fl:(int)list) (bnd:int) (q:int).
+      failpre p fl bnd ==> 0i <= q ==> q < bnd ==> best p p (q + 1i) q (inth q fl)`, got);
+}
+)]];
+
+[[tc::function(
+thm mk_failpre_step(void) {
+  gnode root = gnode_new_with_ccl(`!(p:(int)list) (fl:(int)list) (bnd:int) (v:int).
+      failpre p fl bnd ==> 0i <= bnd ==> bnd < ilength fl ==>
+      best p p (bnd + 1i) bnd v ==> failpre p (replace_inth bnd v fl) (bnd + 1i)`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(failpre_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  thm hfp = punfold(failpre_def, `failpre (p:(int)list) (fl:(int)list) (bnd:int)`);
+  term R = `replace_inth (bnd:int) (v:int) (fl:(int)list)`;
+  thm gq = mp_rule(mp_rule(spec_rule(`qx:int`, hfp), assume_rule(`0i <= (qx:int)`)),
+                   assume_rule(`(qx:int) < (bnd:int)`));
+  thm eqi = mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+      `qx:int`, `bnd:int`, `v:int`, `fl:(int)list`), mk_inth_replace_other()),
+      assume_rule(`0i <= (qx:int)`)), assume_rule(`0i <= (bnd:int)`)),
+      mp_rule(int_arith_rule(`(qx:int) < (bnd:int) ==> ~((qx:int) == (bnd:int))`),
+              assume_rule(`(qx:int) < (bnd:int)`)));
+  thm caseL = cong_back(`best (p:(int)list) (p:(int)list) ((qx:int) + 1i) (qx:int)`, eqi, gq);
+  thm eqv = mp_rule(mp_rule(specl_rule(TERM_LIST(`bnd:int`, `v:int`, `fl:(int)list`),
+      mk_inth_replace_inth_int()), assume_rule(`0i <= (bnd:int)`)),
+      assume_rule(`(bnd:int) < ilength (fl:(int)list)`));
+  thm atbnd = cong_back(`best (p:(int)list) (p:(int)list) ((bnd:int) + 1i) (bnd:int)`, eqv,
+      assume_rule(`best (p:(int)list) (p:(int)list) ((bnd:int) + 1i) (bnd:int) (v:int)`));
+  thm caseE = subst_back(
+      `best (p:(int)list) (p:(int)list) ((qx:int) + 1i) (qx:int)
+         (inth (qx:int) (replace_inth (bnd:int) (v:int) (fl:(int)list)))`,
+      assume_rule(`(qx:int) == (bnd:int)`), atbnd);
+  thm split = mp_rule(int_arith_rule(
+      `(qx:int) < (bnd:int) + 1i ==> ((qx:int) < (bnd:int)) || ((qx:int) == (bnd:int))`),
+      assume_rule(`(qx:int) < (bnd:int) + 1i`));
+  ACCEPT_TAC(l, disj_cases_rule(split, caseL, caseE));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_mat_intro(void) {
+  thm body = conj_rule(assume_rule(`0i <= (q:int)`),
+             conj_rule(assume_rule(`(q:int) + ilength (p:(int)list) <= ilength (t:(int)list)`),
+                       assume_rule(`eqseg (t:(int)list) (p:(int)list) (q:int)
+                                      (ilength (p:(int)list))`)));
+  thm got = pfold(mat_def, `mat (t:(int)list) (p:(int)list) (q:int)`, body);
+  return close_implication(`!(t:(int)list) (p:(int)list) (q:int).
+      0i <= q ==> q + ilength p <= ilength t ==> eqseg t p q (ilength p) ==> mat t p q`, got);
+}
+)]];
+
+[[tc::function(
+thm mk_mat_nil(void) {
+  thm hlen = assume_rule(`ilength (p:(int)list) == 0i`);
+  thm e0 = specl_rule(TERM_LIST(`t:(int)list`, `p:(int)list`, `q:int`), mk_eqseg_empty());
+  thm e3 = eq_mp_rule(mk_comb_rule(
+      refl_rule(`eqseg (t:(int)list) (p:(int)list) (q:int)`), sym_rule(hlen)), e0);
+  thm body = conj_rule(assume_rule(`0i <= (q:int)`),
+             conj_rule(mp_rule(mp_rule(int_arith_rule(
+                 `ilength (p:(int)list) == 0i ==> (q:int) <= ilength (t:(int)list)
+                  ==> (q:int) + ilength (p:(int)list) <= ilength (t:(int)list)`), hlen),
+                 assume_rule(`(q:int) <= ilength (t:(int)list)`)), e3));
+  thm got = pfold(mat_def, `mat (t:(int)list) (p:(int)list) (q:int)`, body);
+  return close_implication(`!(t:(int)list) (p:(int)list) (q:int).
+      ilength p == 0i ==> 0i <= q ==> q <= ilength t ==> mat t p q`, got);
+}
+)]];
+
+[[tc::function(
+thm mk_outsnd_zero(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (ol:(int)list) (cv:int). cv <= 0i ==> outsnd t p ol cv`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(outsnd_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  CONTR_TAC(l, mp_rule(mp_rule(mp_rule(int_arith_rule(
+      `0i <= (kx:int) ==> (kx:int) < (cv:int) ==> (cv:int) <= 0i ==> F`),
+      assume_rule(`0i <= (kx:int)`)), assume_rule(`(kx:int) < (cv:int)`)),
+      assume_rule(`(cv:int) <= 0i`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_outcmp_zero(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) (bnd:int).
+         bnd < ilength p ==> outcmp t p ol cv bnd`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(outcmp_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  thm q0 = conjunct1_rule(punfold(mat_def, `mat (t:(int)list) (p:(int)list) (qy:int)`));
+  CONTR_TAC(l, mp_rule(mp_rule(mp_rule(int_arith_rule(
+      `0i <= (qy:int) ==> (qy:int) + ilength (p:(int)list) <= (bnd:int)
+       ==> (bnd:int) < ilength (p:(int)list) ==> F`), q0),
+      assume_rule(`(qy:int) + ilength (p:(int)list) <= (bnd:int)`)),
+      assume_rule(`(bnd:int) < ilength (p:(int)list)`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_outcmp_nil_zero(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (ol:(int)list) (cv:int).
+         cv <= 0i ==> outcmp t p ol cv (cv - 1i)`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(outcmp_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  thm q0 = conjunct1_rule(punfold(mat_def, `mat (t:(int)list) (p:(int)list) (qy:int)`));
+  thm pnn = ispec_rule(`p:(int)list`, get_theorem_by_name("ILENGTH_NONNEG"));
+  CONTR_TAC(l, mp_rule(mp_rule(mp_rule(mp_rule(int_arith_rule(
+      `0i <= (qy:int) ==> 0i <= ilength (p:(int)list) ==>
+       (qy:int) + ilength (p:(int)list) <= (cv:int) - 1i ==> (cv:int) <= 0i ==> F`), q0), pnn),
+      assume_rule(`(qy:int) + ilength (p:(int)list) <= (cv:int) - 1i`)),
+      assume_rule(`(cv:int) <= 0i`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_outsnd_step(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) (q:int).
+         outsnd t p ol cv ==> 0i <= cv ==> cv < ilength ol ==> mat t p q
+         ==> outsnd t p (replace_inth cv q ol) (cv + 1i)`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(outsnd_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  thm hos = punfold(outsnd_def,
+      `outsnd (t:(int)list) (p:(int)list) (ol:(int)list) (cv:int)`);
+  term R = `replace_inth (cv:int) (q:int) (ol:(int)list)`;
+  thm gq = mp_rule(mp_rule(spec_rule(`kx:int`, hos), assume_rule(`0i <= (kx:int)`)),
+                   assume_rule(`(kx:int) < (cv:int)`));
+  thm eqi = mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+      `kx:int`, `cv:int`, `q:int`, `ol:(int)list`), mk_inth_replace_other()),
+      assume_rule(`0i <= (kx:int)`)), assume_rule(`0i <= (cv:int)`)),
+      mp_rule(int_arith_rule(`(kx:int) < (cv:int) ==> ~((kx:int) == (cv:int))`),
+              assume_rule(`(kx:int) < (cv:int)`)));
+  thm caseL = cong_back(`mat (t:(int)list) (p:(int)list)`, eqi, gq);
+  thm eqc = mp_rule(mp_rule(specl_rule(TERM_LIST(`cv:int`, `q:int`, `ol:(int)list`),
+      mk_inth_replace_inth_int()), assume_rule(`0i <= (cv:int)`)),
+      assume_rule(`(cv:int) < ilength (ol:(int)list)`));
+  thm c1 = mk_comb_rule(mk_comb_rule(refl_rule(`inth:int->(int)list->int`),
+      assume_rule(`(kx:int) == (cv:int)`)), refl_rule(R));
+  thm caseE = cong_back(`mat (t:(int)list) (p:(int)list)`, trans_rule(c1, eqc),
+      assume_rule(`mat (t:(int)list) (p:(int)list) (q:int)`));
+  thm split = mp_rule(int_arith_rule(
+      `(kx:int) < (cv:int) + 1i ==> ((kx:int) < (cv:int)) || ((kx:int) == (cv:int))`),
+      assume_rule(`(kx:int) < (cv:int) + 1i`));
+  ACCEPT_TAC(l, disj_cases_rule(split, caseL, caseE));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_outcmp_step_match(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) (bnd:int) (q:int).
+         outcmp t p ol cv bnd ==> 0i <= cv ==> cv < ilength ol ==> mat t p q ==>
+         q + ilength p == bnd + 1i
+         ==> outcmp t p (replace_inth cv q ol) (cv + 1i) (bnd + 1i)`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(outcmp_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  term R = `replace_inth (cv:int) (q:int) (ol:(int)list)`;
+  term G = `?ky. 0i <= ky && ky < (cv:int) + 1i &&
+                 inth ky (replace_inth (cv:int) (q:int) (ol:(int)list)) == (qy:int)`;
+  thm hoc = punfold(outcmp_def,
+      `outcmp (t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) (bnd:int)`);
+  thm hold = mp_rule(mp_rule(spec_rule(`qy:int`, hoc),
+      assume_rule(`mat (t:(int)list) (p:(int)list) (qy:int)`)),
+      assume_rule(`(qy:int) + ilength (p:(int)list) <= (bnd:int)`));
+  thm bk = assume_rule(`0i <= (ky:int) && (ky:int) < (cv:int) &&
+                        inth (ky:int) (ol:(int)list) == (qy:int)`);
+  thm eqi = mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+      `ky:int`, `cv:int`, `q:int`, `ol:(int)list`), mk_inth_replace_other()),
+      conjunct1_rule(bk)), assume_rule(`0i <= (cv:int)`)),
+      mp_rule(int_arith_rule(`(ky:int) < (cv:int) ==> ~((ky:int) == (cv:int))`),
+              conjunct1_rule(conjunct2_rule(bk))));
+  thm body1 = conj_rule(conjunct1_rule(bk),
+      conj_rule(mp_rule(int_arith_rule(`(ky:int) < (cv:int) ==> (ky:int) < (cv:int) + 1i`),
+                        conjunct1_rule(conjunct2_rule(bk))),
+                trans_rule(eqi, conjunct2_rule(conjunct2_rule(bk)))));
+  thm caseL = choose_rule(`ky:int`, hold, exists_rule(G, `ky:int`, body1));
+  thm qeq = mp_rule(mp_rule(int_arith_rule(
+      `(qy:int) + ilength (p:(int)list) == (bnd:int) + 1i ==>
+       (q:int) + ilength (p:(int)list) == (bnd:int) + 1i ==> (qy:int) == (q:int)`),
+      assume_rule(`(qy:int) + ilength (p:(int)list) == (bnd:int) + 1i`)),
+      assume_rule(`(q:int) + ilength (p:(int)list) == (bnd:int) + 1i`));
+  thm eqc = mp_rule(mp_rule(specl_rule(TERM_LIST(`cv:int`, `q:int`, `ol:(int)list`),
+      mk_inth_replace_inth_int()), assume_rule(`0i <= (cv:int)`)),
+      assume_rule(`(cv:int) < ilength (ol:(int)list)`));
+  thm body2 = conj_rule(assume_rule(`0i <= (cv:int)`),
+      conj_rule(int_arith_rule(`(cv:int) < (cv:int) + 1i`),
+                trans_rule(eqc, sym_rule(qeq))));
+  thm caseE = exists_rule(G, `cv:int`, body2);
+  thm split = mp_rule(int_arith_rule(
+      `(qy:int) + ilength (p:(int)list) <= (bnd:int) + 1i ==>
+       ((qy:int) + ilength (p:(int)list) <= (bnd:int)) ||
+       ((qy:int) + ilength (p:(int)list) == (bnd:int) + 1i)`),
+      assume_rule(`(qy:int) + ilength (p:(int)list) <= (bnd:int) + 1i`));
+  ACCEPT_TAC(l, disj_cases_rule(split, caseL, caseE));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_outcmp_step_miss(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) (bnd:int) (k:int).
+         outcmp t p ol cv bnd ==>
+         best t p (bnd + 1i) (imin (bnd + 1i) (ilength p)) k ==>
+         k < ilength p ==> outcmp t p ol cv (bnd + 1i)`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(outcmp_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  term G = `?ky. 0i <= ky && ky < (cv:int) && inth ky (ol:(int)list) == (qy:int)`;
+  thm hoc = punfold(outcmp_def,
+      `outcmp (t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) (bnd:int)`);
+  thm hmat = punfold(mat_def, `mat (t:(int)list) (p:(int)list) (qy:int)`);
+  thm caseL = mp_rule(mp_rule(spec_rule(`qy:int`, hoc),
+      assume_rule(`mat (t:(int)list) (p:(int)list) (qy:int)`)),
+      assume_rule(`(qy:int) + ilength (p:(int)list) <= (bnd:int)`));
+  thm mlei = mp_rule(mp_rule(specl_rule(TERM_LIST(`(bnd:int) + 1i`, `ilength (p:(int)list)`,
+      `ilength (p:(int)list)`), mk_imin_glb()),
+      mp_rule(mp_rule(int_arith_rule(
+          `0i <= (qy:int) ==> (qy:int) + ilength (p:(int)list) == (bnd:int) + 1i
+           ==> ilength (p:(int)list) <= (bnd:int) + 1i`), conjunct1_rule(hmat)),
+          assume_rule(`(qy:int) + ilength (p:(int)list) == (bnd:int) + 1i`))),
+      int_arith_rule(`ilength (p:(int)list) <= ilength (p:(int)list)`));
+  thm nomat = mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(`t:(int)list`, `p:(int)list`,
+      `(bnd:int) + 1i`, `imin ((bnd:int) + 1i) (ilength (p:(int)list))`, `k:int`,
+      `ilength (p:(int)list)`), mk_best_nomatch()),
+      assume_rule(`best (t:(int)list) (p:(int)list) ((bnd:int) + 1i)
+                     (imin ((bnd:int) + 1i) (ilength (p:(int)list))) (k:int)`)),
+      assume_rule(`(k:int) < ilength (p:(int)list)`)), mlei);
+  thm eqq = mp_rule(int_arith_rule(
+      `(qy:int) + ilength (p:(int)list) == (bnd:int) + 1i
+       ==> (qy:int) == ((bnd:int) + 1i) - ilength (p:(int)list)`),
+      assume_rule(`(qy:int) + ilength (p:(int)list) == (bnd:int) + 1i`));
+  thm has = eq_mp_rule(mk_comb_rule(
+      mk_comb_rule(refl_rule(`eqseg (t:(int)list) (p:(int)list)`), eqq),
+      refl_rule(`ilength (p:(int)list)`)),
+      conjunct2_rule(conjunct2_rule(hmat)));
+  thm caseE = false_elim_rule(contra(nomat, has), G);
+  thm split = mp_rule(int_arith_rule(
+      `(qy:int) + ilength (p:(int)list) <= (bnd:int) + 1i ==>
+       ((qy:int) + ilength (p:(int)list) <= (bnd:int)) ||
+       ((qy:int) + ilength (p:(int)list) == (bnd:int) + 1i)`),
+      assume_rule(`(qy:int) + ilength (p:(int)list) <= (bnd:int) + 1i`));
+  ACCEPT_TAC(l, disj_cases_rule(split, caseL, caseE));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_outsnd_nil_step(void) {
+  thm hm = mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(`t:(int)list`, `p:(int)list`, `cv:int`),
+      mk_mat_nil()), assume_rule(`ilength (p:(int)list) == 0i`)),
+      assume_rule(`0i <= (cv:int)`)), assume_rule(`(cv:int) <= ilength (t:(int)list)`));
+  thm got = mp_rule(mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(`t:(int)list`, `p:(int)list`,
+      `ol:(int)list`, `cv:int`, `cv:int`), mk_outsnd_step()),
+      assume_rule(`outsnd (t:(int)list) (p:(int)list) (ol:(int)list) (cv:int)`)),
+      assume_rule(`0i <= (cv:int)`)), assume_rule(`(cv:int) < ilength (ol:(int)list)`)), hm);
+  return close_implication(`!(t:(int)list) (p:(int)list) (ol:(int)list) (cv:int).
+      ilength p == 0i ==> outsnd t p ol cv ==> 0i <= cv ==> cv < ilength ol ==>
+      cv <= ilength t ==> outsnd t p (replace_inth cv cv ol) (cv + 1i)`, got);
+}
+)]];
+
+[[tc::function(
+thm mk_outcmp_nil_step(void) {
+  gnode root = gnode_new_with_ccl(
+      `!(t:(int)list) (p:(int)list) (ol:(int)list) (cv:int).
+         ilength p == 0i ==> outcmp t p ol cv (cv - 1i) ==> 0i <= cv ==>
+         cv < ilength ol
+         ==> outcmp t p (replace_inth cv cv ol) (cv + 1i) cv`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(outcmp_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  term R = `replace_inth (cv:int) (cv:int) (ol:(int)list)`;
+  term G = `?ky. 0i <= ky && ky < (cv:int) + 1i &&
+                 inth ky (replace_inth (cv:int) (cv:int) (ol:(int)list)) == (qy:int)`;
+  thm hoc = punfold(outcmp_def,
+      `outcmp (t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) ((cv:int) - 1i)`);
+  thm hmat = punfold(mat_def, `mat (t:(int)list) (p:(int)list) (qy:int)`);
+  thm hold = mp_rule(mp_rule(spec_rule(`qy:int`, hoc),
+      assume_rule(`mat (t:(int)list) (p:(int)list) (qy:int)`)),
+      assume_rule(`(qy:int) + ilength (p:(int)list) <= (cv:int) - 1i`));
+  thm bk = assume_rule(`0i <= (ky:int) && (ky:int) < (cv:int) &&
+                        inth (ky:int) (ol:(int)list) == (qy:int)`);
+  thm eqi = mp_rule(mp_rule(mp_rule(specl_rule(TERM_LIST(
+      `ky:int`, `cv:int`, `cv:int`, `ol:(int)list`), mk_inth_replace_other()),
+      conjunct1_rule(bk)), assume_rule(`0i <= (cv:int)`)),
+      mp_rule(int_arith_rule(`(ky:int) < (cv:int) ==> ~((ky:int) == (cv:int))`),
+              conjunct1_rule(conjunct2_rule(bk))));
+  thm body1 = conj_rule(conjunct1_rule(bk),
+      conj_rule(mp_rule(int_arith_rule(`(ky:int) < (cv:int) ==> (ky:int) < (cv:int) + 1i`),
+                        conjunct1_rule(conjunct2_rule(bk))),
+                trans_rule(eqi, conjunct2_rule(conjunct2_rule(bk)))));
+  thm caseL = choose_rule(`ky:int`, hold, exists_rule(G, `ky:int`, body1));
+  thm eqc = mp_rule(mp_rule(specl_rule(TERM_LIST(`cv:int`, `cv:int`, `ol:(int)list`),
+      mk_inth_replace_inth_int()), assume_rule(`0i <= (cv:int)`)),
+      assume_rule(`(cv:int) < ilength (ol:(int)list)`));
+  thm body2 = conj_rule(assume_rule(`0i <= (cv:int)`),
+      conj_rule(int_arith_rule(`(cv:int) < (cv:int) + 1i`),
+                trans_rule(eqc, sym_rule(assume_rule(`(qy:int) == (cv:int)`)))));
+  thm caseE = exists_rule(G, `cv:int`, body2);
+  thm split = mp_rule(mp_rule(int_arith_rule(
+      `ilength (p:(int)list) == 0i ==> (qy:int) + ilength (p:(int)list) <= (cv:int) ==>
+       ((qy:int) + ilength (p:(int)list) <= (cv:int) - 1i) || ((qy:int) == (cv:int))`),
+      assume_rule(`ilength (p:(int)list) == 0i`)),
+      assume_rule(`(qy:int) + ilength (p:(int)list) <= (cv:int)`));
+  ACCEPT_TAC(l, disj_cases_rule(split, caseL, caseE));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_outnn_of_outsnd(void) {
+  gnode root = gnode_new_with_ccl(`!(t:(int)list) (p:(int)list) (ol:(int)list) (cv:int).
+      outsnd t p ol cv ==> outnn ol cv`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(outnn_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  thm hos = punfold(outsnd_def,
+      `outsnd (t:(int)list) (p:(int)list) (ol:(int)list) (cv:int)`);
+  thm gq = mp_rule(mp_rule(spec_rule(`kx:int`, hos), assume_rule(`0i <= (kx:int)`)),
+                   assume_rule(`(kx:int) < (cv:int)`));
+  ACCEPT_TAC(l, conjunct1_rule(conv_rule(pure_rewrite_conv(THM_LIST(mat_def)), gq)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_outcmpl_of_outcmp(void) {
+  gnode root = gnode_new_with_ccl(`!(t:(int)list) (p:(int)list) (ol:(int)list) (cv:int).
+      outcmp t p ol (cv:int) (ilength t) ==> outcmpl t p ol cv`);
+  gnode g = CONV_TAC(AUTO_INTROS_TAC(root), pure_rewrite_conv(THM_LIST(outcmpl_def)));
+  gnode l = AUTO_INTROS_TAC(g);
+  thm hoc = punfold(outcmp_def,
+      `outcmp (t:(int)list) (p:(int)list) (ol:(int)list) (cv:int) (ilength (t:(int)list))`);
+  thm hmat = punfold(mat_def, `mat (t:(int)list) (p:(int)list) (qy:int)`);
+  ACCEPT_TAC(l, mp_rule(mp_rule(spec_rule(`qy:int`, hoc),
+      assume_rule(`mat (t:(int)list) (p:(int)list) (qy:int)`)),
+      conjunct1_rule(conjunct2_rule(hmat))));
+  return gnode_prove(root);
+}
+)]];

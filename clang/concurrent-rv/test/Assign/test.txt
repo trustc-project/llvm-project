@@ -1,0 +1,4 @@
+# REQUIRES: crv
+# RUN: %clang -frv=AS.mop test.c -o %t
+# RUN: %t 2>&1 | FileCheck %s
+# CHECK: Assign

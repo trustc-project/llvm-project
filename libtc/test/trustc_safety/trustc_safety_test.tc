@@ -1,0 +1,42 @@
+#include "trustc_safety.th"
+
+struct S {
+    int* _Owned a;
+    int* _Owned b;
+};
+
+void test1() {
+    int a = 2;
+    int* _Owned ap = safe_malloc(a);
+    safe_free((void* _Owned)ap);
+    double b = 3.2;
+    double* _Owned bp = safe_malloc(b);
+    safe_free((void* _Owned)bp);
+    struct S s = { .a = safe_malloc(3), .b = safe_malloc(5) };
+    struct S* _Owned sp = safe_malloc(s);
+    safe_free((void* _Owned)sp->a);
+    safe_free((void* _Owned)sp->b);
+    safe_free((void* _Owned)sp);
+}
+
+_Owned struct Resource {
+_Public:
+    int * _Owned value;
+    ~Resource(This this) {
+        safe_free((void * _Owned)this.value);
+    }
+};
+
+_Safe void test2(void) {
+    Resource r = { .value = safe_malloc(1) };
+    forget<Resource>(r);
+
+    int *_Owned p = safe_malloc(1);
+    forget<int *_Owned>(p);
+}
+
+int main() {
+    test1();
+    test2();
+    return 0;
+}

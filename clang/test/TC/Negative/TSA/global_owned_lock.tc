@@ -1,0 +1,85 @@
+// RUN: %clang_cc1 -verify %s
+//
+// EXCLUDES is a strong negative-capability contract in TrustC: it proves the
+// global lock is not held on entry and propagates that obligation to callers.
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+#define EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
+
+_Owned struct Mutex {
+_Public:
+    int state;
+} __attribute__((capability("mutex")));
+
+_Safe void Mutex::lock(const This *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void Mutex::unlock(const This *_Borrow this)
+    __attribute__((release_capability(*this)));
+
+Mutex GLOBAL_MUTEX = { .state = 0 };
+Mutex OTHER_MUTEX = { .state = 0 };
+int GLOBAL_DATA GUARDED_BY(GLOBAL_MUTEX);
+
+_Owned struct GuardedItem {
+_Public:
+    int value;
+};
+
+_Safe void GuardedItem::set(This *_Borrow this, int value) {
+    this->value = value;
+}
+
+_Owned struct State {
+_Public:
+    int value GUARDED_BY(GLOBAL_MUTEX);
+    GuardedItem item GUARDED_BY(GLOBAL_MUTEX);
+};
+
+State GLOBAL_STATE;
+
+_Safe void good(void) EXCLUDES(GLOBAL_MUTEX) {
+    GLOBAL_MUTEX.lock();
+    GLOBAL_DATA = GLOBAL_DATA + 1;
+    GLOBAL_STATE.value++;
+    GLOBAL_STATE.item.set(1);
+    GLOBAL_MUTEX.unlock();
+}
+
+_Safe void good_caller(void) EXCLUDES(GLOBAL_MUTEX) {
+    good();
+}
+
+_Safe int bad_unlocked_read(void) {
+    return GLOBAL_DATA; // expected-error {{reading variable 'GLOBAL_DATA' requires holding mutex 'GLOBAL_MUTEX'}}
+}
+
+_Safe void bad_unlocked_owned_field_write(void) {
+    GLOBAL_STATE.value = 1; // expected-error {{writing variable 'value' requires holding mutex 'GLOBAL_MUTEX'}}
+    GLOBAL_STATE.item.set(1); // expected-error {{writing variable 'item' requires holding mutex 'GLOBAL_MUTEX'}}
+}
+
+_Safe void bad_call_while_held(void) EXCLUDES(GLOBAL_MUTEX) {
+    GLOBAL_MUTEX.lock();
+    good(); // expected-error {{cannot call function 'good' while mutex 'GLOBAL_MUTEX' is held}}
+    GLOBAL_MUTEX.unlock();
+}
+
+_Safe void bad_missing_negative_fact(void) {
+    good(); // expected-error {{calling function 'good' requires negative capability '!GLOBAL_MUTEX'}}
+}
+
+_Safe void bad_lock_without_contract(void) {
+    GLOBAL_MUTEX.lock(); // expected-error {{acquiring mutex 'GLOBAL_MUTEX' requires negative capability '!GLOBAL_MUTEX'}}
+    GLOBAL_MUTEX.unlock();
+}
+
+_Safe void bad_leaves_global_lock_held(void) EXCLUDES(GLOBAL_MUTEX) {
+    GLOBAL_MUTEX.lock(); // expected-note {{mutex acquired here}}
+} // expected-error {{mutex 'GLOBAL_MUTEX' is still held at the end of function}}
+
+_Safe int bad_wrong_lock(void) EXCLUDES(GLOBAL_MUTEX, OTHER_MUTEX) {
+    OTHER_MUTEX.lock();
+    int value = GLOBAL_DATA; // expected-error {{reading variable 'GLOBAL_DATA' requires holding mutex 'GLOBAL_MUTEX'}}
+    OTHER_MUTEX.unlock();
+    return value;
+}

@@ -1,0 +1,84 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "arc.th"
+#include "sync/rwlock.th"
+#include "thread.th"
+#include "trustc_safety.th"
+#include <assert.h>
+#include <stdio.h>
+#define WRITE_LOOP 50000
+#define READ_LOOP 100000
+
+RWLOCK_STATIC_INIT(GLOBAL_STATIC_RWLOCK);
+int GLOBAL_STATIC_COUNTER GUARDED_BY(GLOBAL_STATIC_RWLOCK);
+
+_Owned struct RwData {
+_Public:
+    RwLock rw;
+    int counter GUARDED_BY(rw);
+};
+
+_Owned struct RwArg {
+_Public:
+    Arc<RwData> data;
+};
+
+int rw_writer(RwArg arg) {
+    const RwData *_Borrow d = arg.data.deref();
+    for (int i = 0; i < WRITE_LOOP; i = i + 1) {
+        d->rw.write_lock();
+        d->counter = d->counter + 1;
+        d->rw.write_unlock();
+    }
+    return 0;
+}
+
+int rw_reader(RwArg arg) {
+    const RwData *_Borrow d = arg.data.deref();
+    int max_seen = 0;
+    for (int i = 0; i < READ_LOOP; i = i + 1) {
+        d->rw.read_lock();
+        int v = d->counter; assert(v >= 0);
+        if (v > max_seen) max_seen = v;
+        d->rw.read_unlock();
+    }
+    return max_seen;
+}
+
+_Safe int main(void) EXCLUDES(GLOBAL_STATIC_RWLOCK) {
+    GLOBAL_STATIC_RWLOCK.write_lock();
+    GLOBAL_STATIC_COUNTER = 1;
+    GLOBAL_STATIC_RWLOCK.write_unlock();
+    GLOBAL_STATIC_RWLOCK.read_lock();
+    int static_value = GLOBAL_STATIC_COUNTER;
+    GLOBAL_STATIC_RWLOCK.read_unlock();
+    _Unsafe { assert(static_value == 1); }
+
+    _Unsafe { printf("=== RwLock Test 1: two writers ===\n"); }
+    {
+        Arc<RwData> d = Arc<RwData>::new((RwData){.rw = RwLock::new(), .counter = 0});
+        Thread<RwArg, int> t1 = result_unwrap(Thread<RwArg, int>::new(rw_writer, (RwArg){ .data = d.clone() }));
+        Thread<RwArg, int> t2 = result_unwrap(Thread<RwArg, int>::new(rw_writer, (RwArg){ .data = d.clone() }));
+        result_unwrap(t1.join());
+        result_unwrap(t2.join());
+        const RwData *_Borrow dd = d.deref();
+        dd->rw.read_lock(); int v = dd->counter; dd->rw.read_unlock();
+        _Unsafe { printf("  result=%d expected=%d %s\n", v, WRITE_LOOP*2, v==WRITE_LOOP*2?"PASS":"FAIL"); assert(v == WRITE_LOOP*2); }
+    }
+    _Unsafe { printf("=== RwLock Test 2: 1 writer + 2 readers ===\n"); }
+    {
+        Arc<RwData> d = Arc<RwData>::new((RwData){.rw = RwLock::new(), .counter = 0});
+        Thread<RwArg, int> tw = result_unwrap(Thread<RwArg, int>::new(rw_writer, (RwArg){ .data = d.clone() }));
+        Thread<RwArg, int> tr1 = result_unwrap(Thread<RwArg, int>::new(rw_reader, (RwArg){ .data = d.clone() }));
+        Thread<RwArg, int> tr2 = result_unwrap(Thread<RwArg, int>::new(rw_reader, (RwArg){ .data = d.clone() }));
+        result_unwrap(tw.join());
+        int rr1 = result_unwrap(tr1.join());
+        int rr2 = result_unwrap(tr2.join());
+        const RwData *_Borrow dd = d.deref();
+        dd->rw.read_lock(); int v = dd->counter; dd->rw.read_unlock();
+        _Unsafe { printf("  final=%d expected=%d %s readers_max=%d/%d\n", v, WRITE_LOOP, v==WRITE_LOOP?"PASS":"FAIL", rr1, rr2); assert(v == WRITE_LOOP); }
+    }
+    _Unsafe { printf("=== All RwLock tests passed ===\n"); }
+    return 0;
+}

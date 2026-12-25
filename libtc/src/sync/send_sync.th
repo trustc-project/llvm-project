@@ -1,0 +1,56 @@
+#ifndef TRUSTC_SEND_SYNC_H
+#define TRUSTC_SEND_SYNC_H
+
+// ============================================================================
+// _Send / _Sync 类型标记断言（占位实现）
+// ----------------------------------------------------------------------------
+// 用于约束并发 API 的类型形参——例如 Thread<A, R>::new 要求 A 必须可跨线程
+// 移交（_Send）。
+//
+// 当前为占位实现：编译期始终通过，仅作为 API 契约的文档化标记。
+// 待 _Is_send / _Is_sync 内置算子在 clang Sema 落地后，本文件的宏定义将替
+// 换为真正的类型属性检查（详见 md/Send_Sync_约束_任务文档.md 阶段 B / C）。
+// 届时调用方代码无需任何改动。
+//
+// 用法示例：
+//
+//     _Safe Thread<A, R> Thread<A, R>::new(A *_Owned arg, ...) {
+//         TC_REQUIRE_SEND(A);   // A 必须可跨线程移交
+//         TC_REQUIRE_SEND(R);   // R 必须可跨线程返回
+//         ...
+//     }
+// ============================================================================
+
+#define TC_REQUIRE_SEND(T) \
+    _Static_assert(__is_send(T), \
+        "TC_REQUIRE_SEND: type `" #T "` must be _Send (跨线程可移交)")
+
+#define TC_REQUIRE_SYNC(T) \
+    _Static_assert(__is_sync(T), \
+        "TC_REQUIRE_SYNC: type `" #T "` must be _Sync (跨线程可共享)")
+
+
+// ============================================================================
+// _UNSAFE_SEND / _UNSAFE_SYNC —— trusted assertion 标注在 struct 定义上
+// 用法:
+//   _UNSAFE_SEND
+//   _Owned struct WorkerArg {
+//       Arc<int> arc;
+//       pthread_barrier_t *barrier;   // 用户担保:这个裸指针指向的资源跨线程安全
+//   };
+// 让编译器把 WorkerArg 视为 _Send,跳过字段递推 (类似 Rust unsafe impl Send)。
+// 仅当用户/库作者能担保跨线程安全时才能使用。
+// ============================================================================
+#define _UNSAFE_SEND  __attribute__((tc_unsafe_send))
+#define _UNSAFE_SYNC  __attribute__((tc_unsafe_sync))
+
+// 条件版担保 —— 跟 Rust unsafe impl<T: Send + Sync> Send/Sync for Foo<T> {} 等价
+// 用法: _Owned struct MyArc<T> { ... } _UNSAFE_SEND_IF_T_SEND_SYNC _UNSAFE_SYNC_IF_T_SEND_SYNC;
+#define _UNSAFE_SEND_IF(cond)  __attribute__((tc_unsafe_send_if(cond)))
+#define _UNSAFE_SYNC_IF(cond)  __attribute__((tc_unsafe_sync_if(cond)))
+
+// 否定担保 —— 对应 Rust impl !Send/!Sync for T {};强制该类型永不 Send/Sync
+#define _NOT_SEND  __attribute__((tc_not_send))
+#define _NOT_SYNC  __attribute__((tc_not_sync))
+
+#endif

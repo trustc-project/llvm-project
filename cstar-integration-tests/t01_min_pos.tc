@@ -1,0 +1,48 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+
+_Safe unsigned int u_min(unsigned int a, unsigned int b)
+    [[tc::requires(`emp`)]]
+    [[tc::ensures(`fact((a < b && __return == a) ||
+                        (b <= a && __return == b))`)]]
+{
+  unsigned int r = 0;
+  if (a < b) {
+    r = a;
+  } else {
+    r = b;
+  }
+  return r;
+}
+
+_Safe unsigned int u_min3(unsigned int a, unsigned int b, unsigned int c)
+    [[tc::requires(`emp`)]]
+    [[tc::ensures(`fact((a <= b && a <= c && __return == a) ||
+                        (b <= a && b <= c && __return == b) ||
+                        (c <= a && c <= b && __return == c))`)]]
+{
+  unsigned int r = u_min(a, b);
+  unsigned int s = u_min(r, c);
+  return s;
+}
+
+_Safe unsigned int u_min3_alt(unsigned int a, unsigned int b, unsigned int c)
+    [[tc::requires(`emp`)]]
+    [[tc::ensures(`fact((a <= b && a <= c && __return == a) ||
+                        (b <= a && b <= c && __return == b) ||
+                        (c <= a && c <= b && __return == c))`)]]
+{
+  if (a < b) {
+    if (a < c) {
+      return a;
+    } else {
+      return c;
+    }
+  } else {
+    if (c < b) {
+      return c;
+    } else {
+      return b;
+    }
+  }
+}

@@ -1,0 +1,283 @@
+#pragma once
+
+#include "../userlib_v3/veriftime.th"
+#include "../userlib_v3/operational.th"
+#include "../userlib_v3/proof_patterns.th"
+
+[[tc::global(
+static size_t TL_AXIOMS_BEFORE = vector_size(get_all_axioms());
+
+thm tl_suffix_def = new_fun_definition(
+    `tl_suffix (tr:num->num) (k:num) : num->num = (\i:num. tr (i + k))`);
+
+thm tl_lift_state_def = new_fun_definition(
+    `tl_lift_state (p:num->bool) (tr:num->num) : bool = p (tr 0)`);
+
+thm tl_always_def = new_fun_definition(
+    `tl_always (P:(num->num)->bool) (tr:num->num) : bool =
+       (forall i:num. P (tl_suffix tr i))`);
+
+thm tl_eventually_def = new_fun_definition(
+    `tl_eventually (P:(num->num)->bool) (tr:num->num) : bool =
+       (exists i:num. P (tl_suffix tr i))`);
+
+thm tl_leads_to_def = new_fun_definition(
+    `tl_leads_to (P:(num->num)->bool) (Q:(num->num)->bool)
+                 (tr:num->num) : bool =
+       tl_always (\ex:num->num. P ex ==> tl_eventually Q ex) tr`);
+
+thm tl_valid_def = new_fun_definition(
+    `tl_valid (P:(num->num)->bool) : bool = (forall tr:num->num. P tr)`);
+)]];
+
+[[tc::function(
+static thm prove_tl_suffix_compose(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall tr:num->num. forall i:num. forall j:num.
+      tl_suffix (tl_suffix tr i) j = tl_suffix tr (j + i)
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  CONV_TAC(g, rewrite_conv(THM_LIST(
+      tl_suffix_def,
+      get_theorem_by_name("FUN_EQ_THM"),
+      get_theorem_by_name("ADD_ASSOC"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm TL_SUFFIX_COMPOSE = prove_tl_suffix_compose();
+)]];
+
+[[tc::function(
+static thm prove_tl_eventually_mono(void) {
+  term mono = `forall ex:num->num.
+                 (P:(num->num)->bool) ex ==> (Q:(num->num)->bool) ex`;
+  gnode root = gnode_new_with_ccl(`
+    forall P:(num->num)->bool. forall Q:(num->num)->bool.
+    forall tr:num->num.
+      (forall ex:num->num. P ex ==> Q ex) ==>
+      tl_eventually P tr ==> tl_eventually Q tr
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(tl_eventually_def)));
+  g = GEN_TAC(g, "P");
+  g = GEN_TAC(g, "Q");
+  g = GEN_TAC(g, "tr");
+  g = DISCH_TAC(g, "Hmono");
+  g = DISCH_TAC(g, "Hex");
+  g = ASMP_EXISTS_TAC(g, "Hex", "w");
+  g = EXISTS_TAC(g, `w:num`);
+  ACCEPT_TAC(g, mp_rule(
+      spec_rule(`tl_suffix (tr:num->num) w`, assume_rule(mono)),
+      assume_rule(`(P:(num->num)->bool) (tl_suffix (tr:num->num) w)`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm TL_EVENTUALLY_MONO = prove_tl_eventually_mono();
+)]];
+
+[[tc::function(
+static thm prove_tl_leads_to_trans(void) {
+  term h1 = `forall i:num.
+               (P:(num->num)->bool) (tl_suffix (tr:num->num) i) ==>
+               (exists i_:num.
+                  (Q:(num->num)->bool) (tl_suffix tr (i_ + i)))`;
+  term h2 = `forall i:num.
+               (Q:(num->num)->bool) (tl_suffix (tr:num->num) i) ==>
+               (exists i_:num.
+                  (R:(num->num)->bool) (tl_suffix tr (i_ + i)))`;
+  term hp = `(P:(num->num)->bool) (tl_suffix (tr:num->num) i)`;
+  term hq = `(Q:(num->num)->bool) (tl_suffix (tr:num->num) ((a:num) + i))`;
+  term hr = `(R:(num->num)->bool)
+               (tl_suffix (tr:num->num) ((b:num) + ((a:num) + i)))`;
+
+  gnode root = gnode_new_with_ccl(`
+    forall P:(num->num)->bool. forall Q:(num->num)->bool.
+    forall R:(num->num)->bool. forall tr:num->num.
+      tl_leads_to P Q tr ==> tl_leads_to Q R tr ==> tl_leads_to P R tr
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      tl_leads_to_def, tl_always_def, tl_eventually_def, TL_SUFFIX_COMPOSE)));
+  g = GEN_TAC(g, "P");
+  g = GEN_TAC(g, "Q");
+  g = GEN_TAC(g, "R");
+  g = GEN_TAC(g, "tr");
+  g = DISCH_TAC(g, "H1");
+  g = DISCH_TAC(g, "H2");
+  g = GEN_TAC(g, "i");
+  g = DISCH_TAC(g, "HP");
+
+  g = ASSUME_TAC(g,
+      mp_rule(spec_rule(`i:num`, assume_rule(h1)), assume_rule(hp)), "HQ");
+  g = ASMP_EXISTS_TAC(g, "HQ", "a");
+
+  g = ASSUME_TAC(g,
+      mp_rule(spec_rule(`(a:num) + i`, assume_rule(h2)), assume_rule(hq)),
+      "HR");
+  g = ASMP_EXISTS_TAC(g, "HR", "b");
+
+  g = EXISTS_TAC(g, `(b:num) + a`);
+  ACCEPT_TAC(g, conv_rule(
+      rewrite_conv(THM_LIST(get_theorem_by_name("ADD_ASSOC"))),
+      assume_rule(hr)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm TL_LEADS_TO_TRANS = prove_tl_leads_to_trans();
+)]];
+
+[[tc::function(
+static thm prove_tl_eventually_leadsto(void) {
+  term hlt = `forall i:num.
+                (P:(num->num)->bool) (tl_suffix (tr:num->num) i) ==>
+                (exists i_:num.
+                   (Q:(num->num)->bool) (tl_suffix tr (i_ + i)))`;
+  term hpw = `(P:(num->num)->bool) (tl_suffix (tr:num->num) w)`;
+  term hqb = `(Q:(num->num)->bool)
+                (tl_suffix (tr:num->num) ((b:num) + w))`;
+
+  gnode root = gnode_new_with_ccl(`
+    forall P:(num->num)->bool. forall Q:(num->num)->bool.
+    forall tr:num->num.
+      tl_eventually P tr /\ tl_leads_to P Q tr ==> tl_eventually Q tr
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      tl_leads_to_def, tl_always_def, tl_eventually_def, TL_SUFFIX_COMPOSE)));
+  g = GEN_TAC(g, "P");
+  g = GEN_TAC(g, "Q");
+  g = GEN_TAC(g, "tr");
+  g = DISCH_TAC(g, "H");
+  g = ASMP_CONJ_TAC(g, "H", "HEV", "HLT");
+  g = ASMP_EXISTS_TAC(g, "HEV", "w");
+
+  /* The leads-to at the index where `P` was found. */
+  g = ASSUME_TAC(g,
+      mp_rule(spec_rule(`w:num`, assume_rule(hlt)), assume_rule(hpw)), "HQ");
+  g = ASMP_EXISTS_TAC(g, "HQ", "b");
+
+  g = EXISTS_TAC(g, `(b:num) + w`);
+  ACCEPT_TAC(g, assume_rule(hqb));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm TL_EVENTUALLY_LEADSTO = prove_tl_eventually_leadsto();
+
+thm ft_above_def = new_fun_definition(
+    `ft_above (N:num) : (num->num)->bool = tl_lift_state (\s:num. N <= s)`);
+
+thm ft_fair_def = new_fun_definition(
+    `ft_fair (tr:num->num) : bool =
+       (forall k:num. exists j:num. tr k < tr (j + k))`);
+)]];
+
+[[tc::function(
+static thm prove_ft_progress(void) {
+  term hfair = `forall k:num.
+                  exists j:num. (tr:num->num) k < tr (j + k)`;
+  term hn = `(N:num) <= (tr:num->num) i`;
+  term hj = `(tr:num->num) i < tr ((d:num) + i)`;
+  thm le_step = arith_rule(
+      `forall a:num. forall b:num. forall c:num.
+         a <= b /\ b < c ==> SUC a <= c`);
+
+  gnode root = gnode_new_with_ccl(`
+    forall tr:num->num. forall N:num.
+      ft_fair tr ==> tl_leads_to (ft_above N) (ft_above (SUC N)) tr
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      ft_fair_def, ft_above_def, tl_leads_to_def, tl_always_def,
+      tl_eventually_def, tl_lift_state_def, tl_suffix_def,
+      get_theorem_by_name("ADD_CLAUSES"))));
+  g = GEN_TAC(g, "tr");
+  g = GEN_TAC(g, "N");
+  g = DISCH_TAC(g, "HF");
+  g = GEN_TAC(g, "i");
+  g = DISCH_TAC(g, "HN");
+
+  g = ASSUME_TAC(g, spec_rule(`i:num`, assume_rule(hfair)), "HJ");
+  g = ASMP_EXISTS_TAC(g, "HJ", "d");
+
+  g = EXISTS_TAC(g, `d:num`);
+  ACCEPT_TAC(g, mp_rule(
+      specl_rule(TERM_LIST(`N:num`, `(tr:num->num) i`,
+                           `(tr:num->num) ((d:num) + i)`), le_step),
+      conj_rule(assume_rule(hn), assume_rule(hj))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FT_PROGRESS = prove_ft_progress();
+)]];
+
+[[tc::function(
+static thm prove_ft_step(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall tr:num->num. forall N:num.
+      ft_fair tr /\ tl_eventually (ft_above N) tr ==>
+      tl_eventually (ft_above (SUC N)) tr
+  `);
+  gnode g = GEN_TAC(root, "tr");
+  g = GEN_TAC(g, "N");
+  g = DISCH_TAC(g, "H");
+  g = ASMP_CONJ_TAC(g, "H", "HF", "HEV");
+
+  thm hfair = assume_rule(`ft_fair (tr:num->num)`);
+  thm one = mp_rule(
+      specl_rule(TERM_LIST(`tr:num->num`, `N:num`), FT_PROGRESS), hfair);
+  ACCEPT_TAC(g, mp_rule(
+      specl_rule(TERM_LIST(`ft_above (N:num)`, `ft_above (SUC (N:num))`,
+                           `tr:num->num`), TL_EVENTUALLY_LEADSTO),
+      conj_rule(
+          assume_rule(`tl_eventually (ft_above (N:num)) (tr:num->num)`),
+          one)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FT_STEP = prove_ft_step();
+)]];
+
+[[tc::function(
+static thm prove_ft_reaches(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall tr:num->num. forall N:num.
+      ft_fair tr ==> tl_eventually (ft_above N) tr
+  `);
+  gnode g = GEN_TAC(root, "tr");
+  gnode_list cases = INDUCT_TAC(g, `N:num`);
+
+  gnode base = DISCH_TAC(cases[0], "HF");
+  base = CONV_TAC(base, rewrite_conv(THM_LIST(
+      ft_above_def, tl_eventually_def, tl_lift_state_def, tl_suffix_def,
+      get_theorem_by_name("ADD_CLAUSES"))));
+  base = EXISTS_TAC(base, `0`);
+  RULE_TAC(base, arith_rule);
+
+  thm ih_imp = assume_rule(
+      gnode_get_asmps(cases[1], CONST_STRING_LIST("H"))[0]);
+  gnode step = DISCH_TAC(cases[1], "HF");
+  thm hfair = assume_rule(`ft_fair (tr:num->num)`);
+  ACCEPT_TAC(step,
+      match_mp_rule(FT_STEP, conj_rule(hfair, mp_rule(ih_imp, hfair))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FT_REACHES = prove_ft_reaches();
+)]];
+
+[[tc::global(
+static int _TL_AUDIT = audit_closed_proof_unit(
+    "temporal_tla", TL_AXIOMS_BEFORE,
+    THM_LIST(TL_SUFFIX_COMPOSE, TL_EVENTUALLY_MONO, TL_LEADS_TO_TRANS,
+             TL_EVENTUALLY_LEADSTO, FT_PROGRESS, FT_STEP, FT_REACHES));
+)]];

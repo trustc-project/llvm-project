@@ -1,0 +1,550 @@
+#pragma once
+
+#define CSTAR_USERLIB_V2
+
+#include "../cstarstd.th"
+
+[[tc::function(
+thm normalize_scalar_result_st(const term symst, const thm vst_def) {
+  thm eq = sym_rule(vst_def);
+  thm loc = intro_fact_slrule(eq, refl_slrule(`emp`));
+  return local_apply(symst, loc);
+}
+)]];
+
+[[tc::function(
+thm close_implication(const term ccl, const thm th) {
+  gnode root = gnode_new_with_ccl(ccl);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  ACCEPT_TAC(leaf, th);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm add_fact_st_sym(const term symst, const thm inst) {
+  thm loc = intro_fact_slrule(inst, refl_slrule(`emp`));
+  return local_apply(symst, loc);
+}
+)]];
+
+[[tc::function(
+gnode close_guarded_conj(const gnode gn, const conv cv, const char* ord_chain) {
+  gnode body = AUTO_INTROS_TAC(gn);
+  gnode_list qs = CONJ_TAC(body);
+  CONV_TAC(qs[0], cv);
+  ACCEPT_TAC(qs[1], undisch_all_rule(int_arith_rule(parse_term(ord_chain))));
+  return body;
+}
+)]];
+
+[[tc::function(
+thm mk_pos_from_nonneg_neq(const term x) {
+  return spec_rule(x, gen_rule(`x:int`, int_arith_rule(`0i <= x ==> ~(x == 0i) ==> 1i <= x`)));
+}
+)]];
+
+[[tc::function(
+thm mk_exp2_nz(const term c) {
+  term neg_goal = mk_not(mk_eq(mk_binary("EXP", `2:num`, c), `0:num`));
+  thm e0 = spec_rule(c, spec_rule(`2:num`, get_theorem_by_name("EXP_EQ_0")));
+  thm n2 = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `2 == 0`);
+  thm e0r = conv_rule(rewrite_conv(THM_LIST(n2)), e0);
+  return eqt_elim_rule(apply_conversion(rewrite_conv(THM_LIST(e0r)), neg_goal));
+}
+)]];
+
+[[tc::function(
+thm mul_zero_lift(const term f, const thm y0eq) {
+  thm step = mk_binop_rule(`(*):int->int->int`, refl_rule(f), y0eq);
+  return trans_rule(step, spec_rule(f, get_theorem_by_name("INT_MUL_RZERO")));
+}
+)]];
+
+[[tc::function(
+thm coeff_diff_one(const thm x1eq, const thm y0eq, const term f) {
+  thm p0 = mul_zero_lift(f, y0eq);
+  thm step = mk_binop_rule(`(-):int->int->int`, x1eq, p0);
+  return trans_rule(step, int_ring_rule(`1i - 0i == 1i`));
+}
+)]];
+
+[[tc::function(
+thm induct_rewrite_close(const term ccl, const term var,
+                               const thm_list base_ths, const thm_list step_ths) {
+  gnode root = gnode_new_with_ccl(ccl);
+  gnode_list cases = INDUCT_TAC(root, var);
+  CONV_TAC(cases[0], rewrite_conv(base_ths));
+  CONV_WITH_ASMP_TAC(cases[1], rewrite_conv, step_ths);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm imp_rewrite_close(const term ccl, const thm_list ths) {
+  gnode root = gnode_new_with_ccl(ccl);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  CONV_WITH_ASMP_TAC(leaf, rewrite_conv, ths);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm add_arith_fact_st(const term symst, const char* chain) {
+  return add_fact_st_sym(symst, undisch_all_rule(int_arith_rule(parse_term(chain))));
+}
+)]];
+
+[[tc::function(
+thm add_rewrite_fact_st(const term symst, const char* chain, const thm_list ths) {
+  return add_fact_st_sym(symst, undisch_all_rule(imp_rewrite_close(parse_term(chain), ths)));
+}
+)]];
+
+[[tc::function(
+thm mk_addr_step(void) {
+  gnode root = gnode_new_with_ccl(`!p i ty. ((p:int) + i * sizeof ty) + sizeof ty == p + (i + 1i) * sizeof ty`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  ACCEPT_TAC(leaf, int_arith_rule(`((p:int) + i * sizeof ty) + sizeof ty == p + (i + 1i) * sizeof ty`));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_len_step(void) {
+  gnode root = gnode_new_with_ccl(`!n i. ((n:int) - i) - 1i == n - (i + 1i)`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  ACCEPT_TAC(leaf, int_arith_rule(`((n:int) - i) - 1i == n - (i + 1i)`));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm undef_char_array_def = new_fun_definition(
+  `undef_char_array (x:addr) (n:int) : hprop = undef_array_at x Tchar n`);
+
+thm zeroed_def = new_fun_definition(
+  `zeroed (x:addr) (n:int) : hprop = array_at x Tchar n (ireplicate n 0i)`);
+
+int _e_undef_char_array = cst_add_const_to_header(`undef_char_array`);
+int _e_zeroed = cst_add_const_to_header(`zeroed`);
+)]];
+
+[[tc::function(
+thm mk_char_array_wrap(void) {
+  return gsym_rule(get_theorem_by_name("store_char_array_def"));
+}
+)]];
+
+[[tc::function(
+thm mk_undef_char_array_wrap(void) {
+  return gsym_rule(get_theorem_by_name("store_undef_char_array_def"));
+}
+)]];
+
+[[tc::function(
+thm mk_undef_char_array_split_last(void) {
+  thm raw = spec_rule(`n:int`, spec_rule(`Tchar`, spec_rule(`x:int`,
+              get_theorem_by_name("undef_array_at_split_last"))));
+  thm ent = undisch_rule(
+      conv_rule(rewrite_conv(THM_LIST(sym_rule(undef_char_array_def))), raw));
+  return close_implication(
+      `!x n. n >= 1i ==> (undef_char_array x n |--
+           undef_char_array x (n - 1i) ** undef_data_at (x + (n - 1i) * sizeof Tchar) Tchar)`,
+      ent);
+}
+)]];
+
+[[tc::function(
+thm mk_undef_char_array_split_first(void) {
+  thm raw = spec_rule(`n:int`, spec_rule(`Tchar`, spec_rule(`x:int`,
+              get_theorem_by_name("undef_array_at_split_first"))));
+  thm ent = undisch_rule(
+      conv_rule(rewrite_conv(THM_LIST(sym_rule(undef_char_array_def))), raw));
+  return close_implication(
+      `!x n. n >= 1i ==> (undef_char_array x n |--
+           undef_data_at x Tchar ** undef_char_array (x + sizeof Tchar) (n - 1i))`,
+      ent);
+}
+)]];
+
+[[tc::function(
+thm mk_undef_suffix_split_first(void) {
+  thm gen = spec_rule(`(n:int) - i`, spec_rule(`(a:int) + i * sizeof Tchar`,
+              mk_undef_char_array_split_first()));
+  thm eq1 = int_arith_rule(
+      `((a:int) + i * sizeof Tchar) + sizeof Tchar == a + (i + 1i) * sizeof Tchar`);
+  thm eq2 = int_arith_rule(`((n:int) - i) - 1i == n - (i + 1i)`);
+  thm ent = undisch_rule(conv_rule(rewrite_conv(THM_LIST(eq1, eq2)), gen));
+  return close_implication(
+      `!a i n. n - i >= 1i ==> (undef_char_array (a + i * sizeof Tchar) (n - i) |--
+           undef_data_at (a + i * sizeof Tchar) Tchar **
+           undef_char_array (a + (i + 1i) * sizeof Tchar) (n - (i + 1i)))`,
+      ent);
+}
+)]];
+
+[[tc::function(
+thm mk_zeroed_merge_last(void) {
+  thm raw = spec_rule(`ireplicate ((n:int) - 1i) 0i`, spec_rule(`0i`,
+              spec_rule(`(n:int) - 1i`, spec_rule(`Tchar`, spec_rule(`x:int`,
+                get_theorem_by_name("array_at_merge_last"))))));
+  thm irepl = ispec_rule(`0i`, spec_rule(`(n:int) - 1i`,
+                get_theorem_by_name("IREPLICATE_APPEND")));
+  thm arith = int_arith_rule(`((n:int) - 1i) + 1i == n`);
+  thm ent = conv_rule(rewrite_conv(THM_LIST(irepl, arith, sym_rule(zeroed_def))), raw);
+  return close_implication(
+      `!x n. zeroed x (n - 1i) ** data_at (x + (n - 1i) * sizeof Tchar) Tchar 0i |--
+             zeroed x n`,
+      ent);
+}
+)]];
+
+[[tc::function(
+thm mk_zeroed_merge_first(void) {
+  thm raw = spec_rule(`ireplicate (i:int) 0i`, spec_rule(`0i`,
+              spec_rule(`(i:int)`, spec_rule(`Tchar`, spec_rule(`x:int`,
+                get_theorem_by_name("array_at_merge_last"))))));
+  thm irepl = ispec_rule(`0i`, spec_rule(`(i:int)`,
+                get_theorem_by_name("IREPLICATE_APPEND")));
+  thm ent = conv_rule(rewrite_conv(THM_LIST(irepl, sym_rule(zeroed_def))), raw);
+  return close_implication(
+      `!x i. zeroed x i ** data_at (x + i * sizeof Tchar) Tchar 0i |--
+             zeroed x (i + 1i)`,
+      ent);
+}
+)]];
+
+[[tc::function(
+thm mk_undef_zeroed_base(void) {
+  thm zfact = assume_rule(`n == 0i`);
+  thm irepl0eq = apply_conversion(rewrite_conv(THM_LIST(zfact,
+                  get_theorem_by_name("IREPLICATE_DEF"),
+                  get_theorem_by_name("NUM_OF_INT_OF_NUM"),
+                  conjunct1_rule(get_theorem_by_name("REPLICATE")))),
+                `ireplicate (n:int) 0i`);
+  thm u0 = spec_rule(`n:int`, spec_rule(`Tchar`, spec_rule(`x:int`,
+             get_theorem_by_name("undef_array_at_zero"))));
+  thm u_eq = trans_rule(undef_char_array_def, undisch_rule(u0));
+  thm z0g = ispec_rule(`ireplicate (n:int) 0i`, spec_rule(`n:int`,
+             spec_rule(`Tchar`, spec_rule(`x:int`,
+               get_theorem_by_name("array_at_zero")))));
+  thm z0g3 = conv_rule(rewrite_conv(THM_LIST(irepl0eq)), z0g);
+  thm z0g4 = mp_rule(z0g3, assume_rule(`n == 0i`));
+  thm z_link = apply_conversion(rewrite_conv(THM_LIST(irepl0eq)),
+                `array_at (x:int) Tchar n (ireplicate n 0i)`);
+  thm z_eq1 = trans_rule(z_link, z0g4);
+  thm z_eq = trans_rule(zeroed_def, z_eq1);
+  thm ent = eq2ent(trans_rule(u_eq, sym_rule(z_eq)));
+  return close_implication(
+      `!x n. n == 0i ==> (undef_char_array x n |-- zeroed x n)`, ent);
+}
+)]];
+
+[[tc::function(
+thm mk_zeroed_empty(void) {
+  thm irepl0eq = apply_conversion(rewrite_conv(THM_LIST(
+                  get_theorem_by_name("IREPLICATE_DEF"),
+                  get_theorem_by_name("NUM_OF_INT_OF_NUM"),
+                  conjunct1_rule(get_theorem_by_name("REPLICATE")))),
+                `ireplicate (0i:int) 0i`);
+  thm z0 = ispec_rule(`ireplicate (0i:int) 0i`, spec_rule(`0i:int`,
+              spec_rule(`Tchar`, spec_rule(`x:int`,
+                get_theorem_by_name("array_at_zero")))));
+  thm z1 = conv_rule(rewrite_conv(THM_LIST(irepl0eq)), z0);
+  thm z2 = conv_rule(rewrite_conv(THM_LIST(sym_rule(irepl0eq))), z1);
+  thm zf = apply_conversion(rewrite_conv(THM_LIST(zeroed_def)),
+              `zeroed (x:int) 0i`);
+  thm z_eq = trans_rule(zf, z2);
+  return close_implication(`!x. emp |-- zeroed x 0i`, eq2ent(sym_rule(z_eq)));
+}
+)]];
+
+[[tc::function(
+thm mk_undef_char_array_zero_shift(void) {
+  thm eq1 = int_arith_rule(`(x:int) + 0i * sizeof Tchar == x`);
+  thm eq2 = int_arith_rule(`(n:int) - 0i == n`);
+  thm r = apply_conversion(rewrite_conv(THM_LIST(eq1, eq2)),
+            `undef_array_at (x + 0i * sizeof Tchar) Tchar (n - 0i)`);
+  thm u1 = apply_conversion(rewrite_conv(THM_LIST(undef_char_array_def)),
+              `undef_char_array ((x:int) + 0i * sizeof Tchar) ((n:int) - 0i)`);
+  thm u2 = sym_rule(apply_conversion(rewrite_conv(THM_LIST(undef_char_array_def)),
+              `undef_char_array (x:int) (n:int)`));
+  thm eq = trans_rule(u1, trans_rule(r, u2));
+  return close_implication(
+      `!x n. undef_char_array x n |--
+             undef_char_array (x + 0i * sizeof Tchar) (n - 0i)`,
+      eq2ent(sym_rule(eq)));
+}
+)]];
+
+[[tc::function(
+thm mk_zeroed_length_rewrite(void) {
+  thm zfact = assume_rule(`(i:int) == n`);
+  thm r1 = apply_conversion(rewrite_conv(THM_LIST(zfact)),
+            `array_at (x:int) Tchar i (ireplicate i 0i)`);
+  thm u1 = apply_conversion(rewrite_conv(THM_LIST(zeroed_def)),
+              `zeroed (x:int) i`);
+  thm u2 = apply_conversion(rewrite_conv(THM_LIST(zeroed_def)),
+              `zeroed (x:int) n`);
+  thm eq = trans_rule(u1, trans_rule(r1, sym_rule(u2)));
+  return close_implication(
+      `!x i n. i == n ==> (zeroed x i |-- zeroed x n)`, eq2ent(eq));
+}
+)]];
+
+[[tc::function(
+thm mk_undef_char_array_zero(void) {
+  thm u0 = spec_rule(`n:int`, spec_rule(`Tchar`, spec_rule(`x:int`,
+             get_theorem_by_name("undef_array_at_zero"))));
+  thm ent = eq2ent(trans_rule(undef_char_array_def, undisch_rule(u0)));
+  return close_implication(
+      `!x n. n == 0i ==> (undef_char_array x n |-- emp)`, ent);
+}
+)]];
+
+[[tc::function(
+thm mk_pair_snoc_cons_split(void) {
+  thm p1 = assume_rule(`CONS (x:(int#int)) (xs:(int#int)list) == APPEND (l':(int#int)list) (CONS (a:int,b:int) [])`);
+  thm p2 = assume_rule(`(l':(int#int)list) == CONS (x':int,y':int) (xs':(int#int)list)`);
+  thm p1r = apply_conversion(rewrite_conv(THM_LIST(p2, get_theorem_by_name("APPEND"))), `APPEND (l':(int#int)list) (CONS (a:int,b:int) [])`);
+  thm p1e = trans_rule(p1, p1r);
+  thm c11 = ispecl_rule(TERM_LIST(`(x:(int#int))`, `(x':int,y':int)`, `(xs:(int#int)list)`, `(APPEND (xs':(int#int)list) (CONS (a:int,b:int) []))`), get_theorem_by_name("CONS_11"));
+  thm conj = eq_mp_rule(c11, p1e);
+  thm chain = disch_rule(`(l':(int#int)list) == CONS (x':int,y':int) (xs':(int#int)list)`, disch_rule(`CONS (x:(int#int)) (xs:(int#int)list) == APPEND (l':(int#int)list) (CONS (a:int,b:int) [])`, conj));
+  return gen_rule(`(a:int)`, gen_rule(`(b:int)`, gen_rule(`(xs':(int#int)list)`, gen_rule(`(x':int)`, gen_rule(`(y':int)`, gen_rule(`(l':(int#int)list)`, gen_rule(`(xs:(int#int)list)`, gen_rule(`(x:(int#int))`, chain))))))));
+}
+)]];
+
+[[tc::function(
+thm mk_num_of_int_pred(void) {
+  thm add_law = get_theorem_by_name("NUM_OF_INT_ADD");
+  thm add_inst = spec_rule(`1i`, spec_rule(`(n:int) - i - 1i`, add_law));
+  thm prem = int_arith_rule(`(i:int) < (n:int) ==> 0i <= n - i - 1i && 0i <= 1i`);
+  thm step1 = mp_rule(add_inst, undisch_rule(prem));
+  thm rw_add = int_arith_rule(`(n:int) - i - 1i + 1i == n - i`);
+  thm rw_one = spec_rule(`1:num`, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm step2 = rewrite_rule(THM_LIST(rw_add, rw_one), step1);
+  thm add1 = sym_rule(spec_rule(`num_of_int ((n:int) - i - 1i)`, get_theorem_by_name("ADD1")));
+  thm step3 = rewrite_rule(THM_LIST(add1), step2);
+  return close_implication(
+      `!n i. (i:int) < n ==> num_of_int (n - i) == SUC (num_of_int (n - i - 1i))`,
+      step3);
+}
+)]];
+
+[[tc::function(
+thm mk_odd_decomp(void) {
+  return close_implication(`!ev. 0i <= (ev:int) ==> ev % 2i == 1i ==> ev == 2i * (ev / 2i) + 1i`,
+      undisch_all_rule(int_arith_rule(`0i <= (ev:int) ==> ev % 2i == 1i ==> ev == 2i * (ev / 2i) + 1i`)));
+}
+)]];
+
+[[tc::function(
+thm mk_even_decomp(void) {
+  return close_implication(`!ev. 0i <= (ev:int) ==> ~(ev % 2i == 1i) ==> ev == 2i * (ev / 2i)`,
+      undisch_all_rule(int_arith_rule(`0i <= (ev:int) ==> ~(ev % 2i == 1i) ==> ev == 2i * (ev / 2i)`)));
+}
+)]];
+
+[[tc::function(
+thm mk_num_odd_decomp(void) {
+  thm od = undisch_all_rule(spec_rule(`ev:int`, mk_odd_decomp()));
+  thm t1 = ap_term_rule(`num_of_int`, od);
+  thm hq = match_mp_rule(int_arith_rule(`0i <= (ev:int) ==> 0i <= ev / 2i`), assume_rule(`0i <= (ev:int)`));
+  thm hx = match_mp_rule(ispecl_rule(TERM_LIST(`2i`, `ev / 2i`), get_theorem_by_name("INT_LE_MUL")), conj_rule(int_arith_rule(`0i <= 2i`), hq));
+  thm add_inst = specl_rule(TERM_LIST(`2i * (ev / 2i)`, `1i`), get_theorem_by_name("NUM_OF_INT_ADD"));
+  thm t2 = trans_rule(t1, match_mp_rule(add_inst, conj_rule(hx, int_arith_rule(`0i <= 1i`))));
+  thm mul_inst = specl_rule(TERM_LIST(`2i`, `ev / 2i`), get_theorem_by_name("NUM_OF_INT_MUL"));
+  thm hy = match_mp_rule(int_arith_rule(`0i <= (ev:int) ==> 0i <= ev / 2i`), assume_rule(`0i <= (ev:int)`));
+  thm t3 = trans_rule(t2, mk_binop_rule(`(+):num->num->num`,
+      match_mp_rule(mul_inst, conj_rule(int_arith_rule(`0i <= 2i`), hy)),
+      refl_rule(`num_of_int 1i`)));
+  thm noi2 = spec_rule(`2:num`, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm noi1 = spec_rule(`1:num`, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm t4 = rewrite_rule(THM_LIST(noi2, noi1), t3);
+  return close_implication(`!ev. 0i <= (ev:int) ==> ev % 2i == 1i ==> num_of_int ev == (2:num) * num_of_int (ev / 2i) + (1:num)`, t4);
+}
+)]];
+
+[[tc::function(
+thm mk_num_even_decomp(void) {
+  thm ed = undisch_all_rule(spec_rule(`ev:int`, mk_even_decomp()));
+  thm t1 = ap_term_rule(`num_of_int`, ed);
+  thm hq = match_mp_rule(int_arith_rule(`0i <= (ev:int) ==> 0i <= ev / 2i`), assume_rule(`0i <= (ev:int)`));
+  thm hx = match_mp_rule(ispecl_rule(TERM_LIST(`2i`, `ev / 2i`), get_theorem_by_name("INT_LE_MUL")), conj_rule(int_arith_rule(`0i <= 2i`), hq));
+  thm mul_inst = specl_rule(TERM_LIST(`2i`, `ev / 2i`), get_theorem_by_name("NUM_OF_INT_MUL"));
+  thm hy = match_mp_rule(int_arith_rule(`0i <= (ev:int) ==> 0i <= ev / 2i`), assume_rule(`0i <= (ev:int)`));
+  thm t2 = trans_rule(t1, match_mp_rule(mul_inst, conj_rule(int_arith_rule(`0i <= 2i`), hy)));
+  thm noi2 = spec_rule(`2:num`, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm t3 = rewrite_rule(THM_LIST(noi2), t2);
+  return close_implication(`!ev. 0i <= (ev:int) ==> ~(ev % 2i == 1i) ==> num_of_int ev == (2:num) * num_of_int (ev / 2i)`, t3);
+}
+)]];
+
+[[tc::function(
+thm mk_num_of_int_ge(void) {
+  thm xeq = spec_rule(`x:int`, get_theorem_by_name("INT_OF_NUM_OF_INT"));
+  thm h0 = assume_rule(`0i <= (x:int)`);
+  thm xeq_s = sym_rule(match_mp_rule(xeq, h0));
+  thm lifted = mk_binop_rule(`(<=):int->int->bool`, refl_rule(`&m`), xeq_s);
+  thm step = eq_mp_rule(lifted, assume_rule(`&m <= (x:int)`));
+  thm iff = spec_rule(`num_of_int x`, spec_rule(`m:num`, get_theorem_by_name("INT_OF_NUM_LE")));
+  thm fin = eq_mp_rule(iff, step);
+  return close_implication(`!m x. 0i <= (x:int) ==> &m <= x ==> m <= num_of_int x`, fin);
+}
+)]];
+
+[[tc::function(
+thm mk_num_of_int_eq(void) {
+  thm eq = specl_rule(TERM_LIST(`num_of_int x`, `k:num`), get_theorem_by_name("INT_OF_NUM_EQ"));
+  thm h0 = assume_rule(`0i <= (x:int)`);
+  thm xeq = match_mp_rule(spec_rule(`x:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h0);
+  thm eqr = rewrite_rule(THM_LIST(xeq), eq);
+  thm fin = sym_rule(eqr);
+  return close_implication(`!k x. 0i <= (x:int) ==> (num_of_int x == k <=> x == &k)`, fin);
+}
+)]];
+
+[[tc::function(
+thm mk_num_of_int_pos(void) {
+  gnode root = gnode_new_with_ccl(`!x. 0i < (x:int) ==> ~(num_of_int x == 0)`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  labeled_term_list asmps = goal_lasmps(leaf->g);
+  thm hlt = assume_rule(asmps[0].tm);
+  thm hnz = assume_rule(asmps[1].tm);
+  thm h0e = match_mp_rule(int_arith_rule(`0i < (x:int) ==> 0i <= x`), hlt);
+  thm xeq = match_mp_rule(spec_rule(`x:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h0e);
+  thm eq = specl_rule(TERM_LIST(`num_of_int x`, `0:num`), get_theorem_by_name("INT_OF_NUM_EQ"));
+  thm eqr = rewrite_rule(THM_LIST(xeq), eq);
+  thm xz = eq_mp_rule(sym_rule(eqr), hnz);
+  CONTR_TAC(leaf, match_mp_rule(match_mp_rule(int_arith_rule(`(x:int) == 0i ==> 0i < (x:int) ==> F`), xz), hlt));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_num_of_int_ne_one(void) {
+  gnode root = gnode_new_with_ccl(`!x. 0i <= (x:int) ==> ~(x == 1i) ==> ~(num_of_int x == 1)`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  labeled_term_list asmps = goal_lasmps(leaf->g);
+  thm h0e = assume_rule(asmps[0].tm);
+  thm hnx1 = assume_rule(asmps[1].tm);
+  thm hn1 = assume_rule(asmps[2].tm);
+  thm xeq = match_mp_rule(spec_rule(`x:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h0e);
+  thm eq = specl_rule(TERM_LIST(`num_of_int x`, `1:num`), get_theorem_by_name("INT_OF_NUM_EQ"));
+  thm eqr = rewrite_rule(THM_LIST(xeq), eq);
+  thm xo = eq_mp_rule(sym_rule(eqr), hn1);
+  CONTR_TAC(leaf, not_elim_rule(hnx1, xo));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_num_even_ne_one(void) {
+  gnode root = gnode_new_with_ccl(`!x. 0i <= (x:int) ==> ~(x % 2i == 1i) ==> ~(num_of_int x == 1)`);
+  gnode leaf = AUTO_INTROS_TAC(root);
+  labeled_term_list asmps = goal_lasmps(leaf->g);
+  thm h0e = assume_rule(asmps[0].tm);
+  thm heven = assume_rule(asmps[1].tm);
+  thm hn1 = assume_rule(asmps[2].tm);
+  thm xeq = match_mp_rule(spec_rule(`x:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h0e);
+  thm eq = specl_rule(TERM_LIST(`num_of_int x`, `1:num`), get_theorem_by_name("INT_OF_NUM_EQ"));
+  thm eqr = rewrite_rule(THM_LIST(xeq), eq);
+  thm xo = eq_mp_rule(sym_rule(eqr), hn1);
+  thm xm = mk_binop_rule(`(%):int->int->int`, xo, refl_rule(`2i`));
+  thm red = apply_conversion(get_conversion_by_name("INT_REDUCE_CONV"), `1i % 2i`);
+  thm xm2 = trans_rule(xm, red);
+  CONTR_TAC(leaf, not_elim_rule(heven, xm2));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm mk_div_le(void) {
+  thm rmul = match_mp_rule(ispecl_rule(TERM_LIST(`x:int`, `1i`, `y:int`), get_theorem_by_name("INT_LE_LMUL")),
+                           conj_rule(assume_rule(`0i <= (x:int)`), assume_rule(`1i <= (y:int)`)));
+  thm r1 = rewrite_rule(THM_LIST(int_arith_rule(`(x:int) * 1i == x`)), rmul);
+  thm fin = rewrite_rule(THM_LIST(assume_rule(`x * y == (z:int)`)), r1);
+  return close_implication(`!x y z. 0i <= (x:int) ==> 1i <= (y:int) ==> x * y == (z:int) ==> x <= z`, fin);
+}
+)]];
+
+[[tc::function(
+term rhs_of(const thm th) { return dest_eq(concl(th)).tm2; }
+)]];
+
+[[tc::function(
+thm arith_bridge(const thm a, const thm b) {
+  return trans_rule(a, trans_rule(int_arith_rule(mk_eq(rhs_of(a), rhs_of(b))), sym_rule(b)));
+}
+)]];
+
+[[tc::function(
+thm by_rewrite(const term p, const thm_list ths) {
+  return eq_mp_rule(sym_rule(apply_conversion(rewrite_conv(ths), p)),
+                    get_theorem_by_name("TRUTH"));
+}
+)]];
+
+[[tc::function(
+thm unfold_at(const thm def, const term app) {
+  return eq_mp_rule(apply_conversion(rewrite_conv(THM_LIST(def)), app), assume_rule(app));
+}
+)]];
+
+[[tc::function(
+thm fold_at(const thm def, const term app, const thm th) {
+  return eq_mp_rule(sym_rule(apply_conversion(rewrite_conv(THM_LIST(def)), app)), th);
+}
+)]];
+
+[[tc::function(
+thm not_intro(const term p, const thm fth) {
+  return eqf_elim_rule(sym_rule(deduct_antisym_rule(fth,
+             false_elim_rule(assume_rule(`F`), p))));
+}
+)]];
+
+[[tc::function(
+thm contra(const thm np, const thm p) {
+  return eq_mp_rule(eqf_intro_rule(np), p);
+}
+)]];
+
+[[tc::function(
+thm from_state_bool(const term p) {
+  return eqt_elim_rule(assume_rule(mk_eq(p, get_true_term())));
+}
+)]];
+
+[[tc::function(
+thm mk_data_at_int_cong(void) {
+  return close_implication(`!p a b. a == b ==> (data_at p Tint a |-- data_at p Tint b)`,
+      eq2ent(mk_comb_rule(refl_rule(`data_at (p:addr) Tint`), assume_rule(`(a:int) == (b:int)`))));
+}
+)]];
+
+[[tc::function(
+thm punfold(const thm def, const term app) {
+  return eq_mp_rule(apply_conversion(pure_rewrite_conv(THM_LIST(def)), app), assume_rule(app));
+}
+)]];
+
+[[tc::function(
+thm pfold(const thm def, const term app, const thm th) {
+  return eq_mp_rule(sym_rule(apply_conversion(pure_rewrite_conv(THM_LIST(def)), app)), th);
+}
+)]];
+
+[[tc::function(
+thm subst_back(const term gx, const thm hq, const thm th) {
+  return eq_mp_rule(sym_rule(apply_conversion(pure_rewrite_conv(THM_LIST(hq)), gx)), th);
+}
+)]];
+
+[[tc::function(
+thm cong_back(const term fpart, const thm aeq, const thm th) {
+  return eq_mp_rule(sym_rule(mk_comb_rule(refl_rule(fpart), aeq)), th);
+}
+)]];

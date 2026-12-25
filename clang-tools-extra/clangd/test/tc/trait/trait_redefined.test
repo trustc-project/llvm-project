@@ -1,0 +1,9 @@
+// RUN: cp %s %t.tc
+// RUN: cp %S/trait_redefined.th %T/trait_redefined.th
+// RUN: clangd --check=%t.tc 2>&1 | FileCheck %s
+
+#include "trait_redefined.th"
+
+int A;
+
+// CHECK: All checks completed, 0 errors

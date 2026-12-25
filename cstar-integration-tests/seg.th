@@ -1,0 +1,174 @@
+#pragma once
+
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "userlib_v3/proof_patterns.th"
+
+[[tc::global(
+static size_t MS_SEG_AXIOMS_BEFORE = vector_size(get_all_axioms());
+
+thm ms_seg_def = cst_new_rec_definition(
+    "ms_seg", get_theorem_by_name("list_RECURSION"),
+    `
+      ((ms_seg:(addr->addr->addr->hprop)->addr->addr->(addr)list->hprop)
+         E first stop ([]:(addr)list) -|- fact(first == stop)) &&
+      ((ms_seg:(addr->addr->addr->hprop)->addr->addr->(addr)list->hprop)
+         E first stop (node :: nodes) -|-
+         exists nxt. E first node nxt **
+           (ms_seg:(addr->addr->addr->hprop)->addr->addr->(addr)list->hprop)
+             E nxt stop nodes)
+    `,
+    `:(addr->addr->addr->hprop)->addr->addr->(addr)list->hprop`);
+)]];
+
+[[tc::function(
+static thm prove_ms_seg_snoc(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall E:addr->addr->addr->hprop.
+    forall prefix:(addr)list. forall head old_stop new_stop:addr.
+      (ms_seg E head old_stop prefix **
+       E old_stop old_stop new_stop
+       |-- ms_seg E head new_stop (APPEND prefix [old_stop]))
+  `);
+  gnode ge = GEN_TAC(root, "E");
+  gnode body = GEN_TAC(ge, "prefix");
+  gnode_list cases = INDUCT_TAC(body, `prefix:(addr)list`);
+
+  gnode base = AUTO_INTROS_TAC(cases[0]);
+  base = CONV_TAC(base, rewrite_conv(THM_LIST(ms_seg_def, get_APPEND())));
+  base = AUTO_INIT_SLTAC(base)[0];
+  base = AUTO_INTRO_FACT_SLTAC(base);
+  base = CONV_WITH_ASMP_SLTAC(base, simp_conv, thm_list_n(0));
+  base = CLEAN_SLTAC(base);
+  base = EXISTS_SLTAC(base, `new_stop:addr`);
+  base = AUTO_FRAME_SLTAC(base);
+  gnode_list base_parts = PURE_SLTAC(base);
+  ACCEPT_TAC(base_parts[0], refl_rule(`new_stop:addr`));
+  AUTO_FRAME_SLTAC(base_parts[1]);
+
+  gnode step = AUTO_INTROS_TAC(cases[1]);
+  thm ih = assume_rule(
+      gnode_get_asmps(step, CONST_STRING_LIST("H"))[0]);
+  step = CONV_TAC(step, rewrite_conv(THM_LIST(ms_seg_def, get_APPEND())));
+  step = SL_MODE(step, "HSEG * HTAIL")[0];
+  step = HANT_EXISTS_SLTAC(step, "HSEG", "nxt");
+  step = HANT_SEP_SLTAC(step, "HSEG", "HEDGE", "HREST");
+  step = EXISTS_SLTAC(step, `nxt:addr`);
+  step = AUTO_FRAME_SLTAC(step);
+  ih = ispecl_rule(
+      TERM_LIST(`nxt:addr`, `old_stop:addr`, `new_stop:addr`), ih);
+  ih = rehant_slrule(ih, `
+    (E:addr->addr->addr->hprop) old_stop old_stop new_stop **
+    ms_seg E nxt old_stop a1`);
+  ACCEPT_TAC(step, ih);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm MS_SEG_SNOC = prove_ms_seg_snoc();
+)]];
+
+[[tc::function(
+static thm prove_ms_seg_join(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall E:addr->addr->addr->hprop.
+    forall xs:(addr)list. forall a b c:addr. forall ys:(addr)list.
+      (ms_seg E a b xs ** ms_seg E b c ys |-- ms_seg E a c (APPEND xs ys))
+  `);
+  gnode ge = GEN_TAC(root, "E");
+  gnode body = GEN_TAC(ge, "xs");
+  gnode_list cases = INDUCT_TAC(body, `xs:(addr)list`);
+
+  gnode base = AUTO_INTROS_TAC(cases[0]);
+  base = CONV_TAC(base, rewrite_conv(THM_LIST(ms_seg_def, get_APPEND())));
+  base = AUTO_INIT_SLTAC(base)[0];
+  base = AUTO_INTRO_FACT_SLTAC(base);
+  base = CONV_WITH_ASMP_SLTAC(base, simp_conv, thm_list_n(0));
+  base = CLEAN_SLTAC(base);
+  AUTO_FRAME_SLTAC(base);
+
+  gnode step = AUTO_INTROS_TAC(cases[1]);
+  thm ih = assume_rule(
+      gnode_get_asmps(step, CONST_STRING_LIST("H"))[0]);
+  step = CONV_TAC(step, rewrite_conv(THM_LIST(ms_seg_def, get_APPEND())));
+  step = SL_MODE(step, "HSEG * HTAIL")[0];
+  step = HANT_EXISTS_SLTAC(step, "HSEG", "nxt");
+  step = HANT_SEP_SLTAC(step, "HSEG", "HEDGE", "HREST");
+  step = EXISTS_SLTAC(step, `nxt:addr`);
+  step = AUTO_FRAME_SLTAC(step);
+  ih = ispecl_rule(
+      TERM_LIST(`nxt:addr`, `b:addr`, `c:addr`, `ys:(addr)list`), ih);
+  ih = rehant_slrule(ih, `
+    ms_seg (E:addr->addr->addr->hprop) b c ys **
+    ms_seg E nxt b a1`);
+  ACCEPT_TAC(step, ih);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm MS_SEG_JOIN = prove_ms_seg_join();
+)]];
+
+[[tc::function(
+static thm prove_ms_seg_snoc_ex(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall E:addr->addr->addr->hprop.
+    forall prefix:(addr)list. forall head old_stop new_stop:addr.
+      (ms_seg E head old_stop prefix **
+       E old_stop old_stop new_stop
+       |-- (exists ws2:(addr)list. ms_seg E head new_stop ws2))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm snoc = ispecl_rule(
+      TERM_LIST(`E:addr->addr->addr->hprop`, `prefix:(addr)list`,
+                `head:addr`, `old_stop:addr`, `new_stop:addr`),
+      MS_SEG_SNOC);
+  thm ex = exists_slrule(
+      `exists (ws2:(addr)list).
+         ms_seg (E:addr->addr->addr->hprop) (head:addr) (new_stop:addr) ws2`,
+      `APPEND (prefix:(addr)list) [old_stop:addr]`,
+      refl_slrule(`ms_seg (E:addr->addr->addr->hprop)
+                     (head:addr) (new_stop:addr)
+                     (APPEND (prefix:(addr)list) [old_stop:addr])`));
+  ACCEPT_TAC(g, trans_slrule(snoc, ex));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm MS_SEG_SNOC_EX = prove_ms_seg_snoc_ex();
+)]];
+
+[[tc::function(
+static thm prove_ms_seg_join_ex(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall E:addr->addr->addr->hprop.
+    forall xs:(addr)list. forall a b c:addr. forall ys:(addr)list.
+      (ms_seg E a b xs ** ms_seg E b c ys
+       |-- (exists zs:(addr)list. ms_seg E a c zs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm join = ispecl_rule(
+      TERM_LIST(`E:addr->addr->addr->hprop`, `xs:(addr)list`, `a:addr`,
+                `b:addr`, `c:addr`, `ys:(addr)list`),
+      MS_SEG_JOIN);
+  thm ex = exists_slrule(
+      `exists (zs:(addr)list).
+         ms_seg (E:addr->addr->addr->hprop) (a:addr) (c:addr) zs`,
+      `APPEND (xs:(addr)list) ys`,
+      refl_slrule(`ms_seg (E:addr->addr->addr->hprop) (a:addr) (c:addr)
+                     (APPEND (xs:(addr)list) ys)`));
+  ACCEPT_TAC(g, trans_slrule(join, ex));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm MS_SEG_JOIN_EX = prove_ms_seg_join_ex();
+
+static int _MS_SEG_AUDIT = audit_closed_proof_unit(
+    "memsafety_seg", MS_SEG_AXIOMS_BEFORE,
+    THM_LIST(MS_SEG_SNOC, MS_SEG_JOIN, MS_SEG_SNOC_EX, MS_SEG_JOIN_EX));
+)]];

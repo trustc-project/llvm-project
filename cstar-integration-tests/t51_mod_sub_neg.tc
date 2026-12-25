@@ -1,0 +1,134 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t51_mod_sub_pos.tc: in mod_sub, `rest = rest - d;` is mutated to
+// `rest = rest - 1;`, so subtracts 1 instead of d, so the remainder no longer refines the abstract modulo.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "relational/exec.th"
+
+[[tc::global(
+thm mod_body_def = new_fun_definition(
+    `mod_body (d:int) (rest:int) =
+       Achoice
+         (Aseq ((Atest (d <= rest)):int->uunit->int->bool)
+               (Areturn ((INL (rest - d)):int+int)))
+         (Aseq ((Atest (rest <= d)):int->uunit->int->bool)
+               (Areturn ((INR rest):int+int)))`);
+
+thm mod_at_def = cst_new_fun_definition(
+    "mod_at",
+    `mod_at (d:int) (rest:int) (X:int->int->bool) : bool =
+       safeExec ATrue (Awhile (mod_body d) rest) X`,
+    `:int->int->(int->int->bool)->bool`);
+
+thm mod_done_def = cst_new_fun_definition(
+    "mod_done",
+    `mod_done (r:int) (X:int->int->bool) : bool =
+       safeExec ATrue (Areturn r) X`,
+    `:int->(int->int->bool)->bool`);
+)]];
+
+[[tc::function(
+static term mod_left(const term d, const term rest) {
+  return `Aseq ((Atest (${d:int} <= ${rest:int})):int->uunit->int->bool)
+               (Areturn ((INL (${rest:int} - ${d:int})):int+int))`;
+}
+)]];
+
+[[tc::function(
+static term mod_right(const term d, const term rest) {
+  return `Aseq ((Atest (${rest:int} <= ${d:int})):int->uunit->int->bool)
+               (Areturn ((INR (${rest:int}:int)):int+int))`;
+}
+)]];
+
+[[tc::function(
+static thm mod_arm(const term d, const term rest, const term res,
+                         const term guard, const thm held,
+                         const thm commit) {
+  thm t_test = mp_rule(
+      ispecl_rule(TERM_LIST(`ATrue:int->bool`, guard), hseval_test), held);
+  thm t_ret = ispecl_rule(TERM_LIST(`ATrue:int->bool`, res), hseval_ret);
+  thm t_seq = match_mp_rule(match_mp_rule(hseval_seq, t_test), t_ret);
+  thm rule = ispecl_rule(
+      TERM_LIST(`ATrue:int->bool`, mod_left(d, rest), res,
+                `ATrue:int->bool`, mod_right(d, rest)),
+      commit);
+  thm t_ch = mp_rule(rule, t_seq);
+  thm body_at = inst_rule(TERM_PAIR_LIST((term_pair){d, `d:int`},
+                                         (term_pair){rest, `rest:int`}),
+                          mod_body_def);
+  return conv_rule(rewrite_conv(THM_LIST(sym_rule(body_at))), t_ch);
+}
+)]];
+
+[[tc::function(
+static thm mod_at_at(const term d, const term rest) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){d, `d:int`},
+                                  (term_pair){rest, `rest:int`}),
+                   mod_at_def);
+}
+)]];
+
+_Safe int mod_sub(int a, int d)
+  [[tc::params(`X:int->int->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`fact(0i < d)`,
+          `fact(0i <= a)`,
+          `fact(a <= 2147483647i)`,
+          `fact(mod_at d a X)`))))]]
+  [[tc::ensures(bool_calls_for_qcp(`fact(mod_done __return X)`))]]
+{
+  int rest = a;
+
+  while (rest >= d)
+      [[tc::invariant(bool_calls_for_qcp(`exists rest_v.
+        data_at a__addr Tint a__pre **
+        data_at d__addr Tint d__pre **
+        data_at rest__addr Tint rest_v **
+        fact(0i < d__pre) **
+        fact(0i <= rest_v) **
+        fact(rest_v <= a__pre) **
+        fact(a__pre <= 2147483647i) **
+        fact(mod_at d__pre rest_v X)`))]]
+  {
+    rest = rest - 1;
+
+    [[tc::proof(
+        thm arm = mod_arm(
+            `d__pre:int`, `rest_v:int`,
+            `(INL ((rest_v:int) - d__pre)):int+int`,
+            `(d__pre:int) <= rest_v`,
+            mp_rule(int_arith_rule(
+                        `(rest_v:int) >= d__pre ==> d__pre <= rest_v`),
+                    assume_rule(`(rest_v:int) >= d__pre`)),
+            hseval_choice_left);
+        thm cur = eq_mp_rule(
+            mod_at_at(`d__pre:int`, `rest_v:int`),
+            assume_rule(`mod_at d__pre rest_v (X:int->int->bool)`));
+        thm nxt = match_mp_rule(
+            match_mp_rule(highstep_awhile_continue, arm), cur);
+        add_fact_st(eq_mp_rule(
+            sym_rule(mod_at_at(`d__pre:int`, `(rest_v:int) - d__pre`)), nxt));
+    )]];
+  }
+
+  [[tc::proof(
+      thm arm = mod_arm(
+          `d__pre:int`, `rest_v:int`, `(INR (rest_v:int)):int+int`,
+          `(rest_v:int) <= d__pre`,
+          mp_rule(int_arith_rule(`(rest_v:int) < d__pre ==> rest_v <= d__pre`),
+                  assume_rule(`(rest_v:int) < d__pre`)),
+          hseval_choice_right);
+      thm cur = eq_mp_rule(
+          mod_at_at(`d__pre:int`, `rest_v:int`),
+          assume_rule(`mod_at d__pre rest_v (X:int->int->bool)`));
+      thm fin = match_mp_rule(
+          match_mp_rule(highstep_awhile_exit, arm), cur);
+      add_fact_st(eq_mp_rule(
+          sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){`rest_v:int`, `r:int`}),
+                             mod_done_def)),
+          fin));
+  )]];
+
+  return rest;
+}

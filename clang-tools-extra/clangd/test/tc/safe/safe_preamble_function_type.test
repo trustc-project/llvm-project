@@ -1,0 +1,15 @@
+// RUN: cp %s %t.tc
+// RUN: cp %S/safe_preamble_function_type.th %T/safe_preamble_function_type.th
+// RUN: clangd --check=%t.tc --enable-config=0 2>&1 | FileCheck %s
+
+// CHECK-NOT: unsafe_action
+// CHECK: All checks completed, 0 errors
+
+#include "safe_preamble_function_type.th"
+
+void test(void) {
+  _Safe {
+    int *_Owned p = safe_malloc(1);
+    safe_free((void *_Owned)p);
+  }
+}

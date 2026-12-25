@@ -1,0 +1,16 @@
+#include <stdio.h>
+Stackplus() {
+    event push()  {}
+    event pop() {}
+
+    cfg :
+    T -> push pop| epsilon,
+    S -> pop| pop T
+
+    @match
+    {
+        printf("Stack hava errs!\n");
+        __RESET;
+    }
+
+}

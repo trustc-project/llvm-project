@@ -1,0 +1,288 @@
+#pragma once
+
+#include "../userlib_v3/proof_patterns.th"
+
+[[tc::global(
+static size_t REL_AXIOMS_BEFORE = vector_size(get_all_axioms());
+
+thm Areturn_def = new_fun_definition(
+    `Areturn (a:A) (s:S) (r:A) (s2:S) : bool = (r = a /\ s2 = s)`);
+
+thm Abind_def = new_fun_definition(
+    `Abind (c:S->A->S->bool) (f:A->S->B->S->bool) (s:S) (r:B) (s2:S) : bool =
+       (exists a:A. exists s1:S. c s a s1 /\ f a s1 r s2)`);
+
+thm Aseq_def = new_fun_definition(
+    `Aseq (c1:S->A->S->bool) (c2:S->B->S->bool) : S->B->S->bool =
+       Abind c1 (\a:A. c2)`);
+
+thm Achoice_def = new_fun_definition(
+    `Achoice (c1:S->A->S->bool) (c2:S->A->S->bool) (s:S) (r:A) (s2:S) : bool =
+       (c1 s r s2 \/ c2 s r s2)`);
+
+indtype uunit_ind = new_datatype_definition("uunit = uu");
+
+thm Atest_def = new_fun_definition(
+    `Atest (b:bool) (s:S) (r:uunit) (s2:S) : bool = (s2 = s /\ b)`);
+
+thm ATrue_def = new_fun_definition(`ATrue (s:S) : bool = T`);
+
+thm safe_def = new_fun_definition(
+    `safe (s:S) (c:S->A->S->bool) (X:A->S->bool) : bool =
+       (forall r:A. forall s2:S. c s r s2 ==> X r s2)`);
+
+thm safeExec_def = new_fun_definition(
+    `safeExec (P:S->bool) (c:S->A->S->bool) (X:A->S->bool) : bool =
+       (exists s:S. P s /\ safe s c X)`);
+
+thm hs_eval_def = new_fun_definition(
+    `hs_eval (P:S->bool) (c:S->A->S->bool) (r:A) (Q:S->bool) : bool =
+       (forall s:S. P s ==> (exists s2:S. c s r s2 /\ Q s2))`);
+
+thm LastSeen_def = new_fun_definition(
+    `LastSeen (R:S->S->bool) (l:S) (P:S->bool) : bool =
+       (forall l2:S. P l2 <=> R l l2)`);
+)]];
+
+[[tc::function(
+static thm prove_lastseen_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (R:S->S->bool) (l:S) (P:S->bool). LastSeen R l P <=> (P = R l)
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      LastSeen_def, get_theorem_by_name("FUN_EQ_THM"))));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm lastseen_eq = prove_lastseen_eq();
+
+inddef Awhile_ind_def = new_inductive_definition(
+    `(forall (body:A->S->(A+B)->S->bool) a s b s2.
+        body a s (INR b) s2
+        ==> Awhile body a s b s2) /\
+     (forall (body:A->S->(A+B)->S->bool) a s a2 s1 b s2.
+        body a s (INL a2) s1 /\ Awhile body a2 s1 b s2
+        ==> Awhile body a s b s2)`);
+
+thm Awhile_rules = Awhile_ind_def.def;
+
+thm Awhile_ind = Awhile_ind_def.ind;
+
+thm Awhile_cases = Awhile_ind_def.cases;
+
+int _InsideCritical = (new_const("InsideCritical", `:S->hprop`), 0);
+
+int _OutsideCritical = (new_const("OutsideCritical", `:S->hprop`), 0);
+)]];
+
+[[tc::function(
+static thm by_unfold_meson(const term goal_tm, const thm_list defs,
+                                 const thm_list facts) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, rewrite_conv(defs));
+  if (IS_NULL(g->solved)) ACCEPT_TAC(g, meson_solver(facts, goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+static thm prove_hseval_ret(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (a:A). hs_eval P (Areturn a) a P`,
+      THM_LIST(hs_eval_def, Areturn_def), THM_LIST());
+}
+)]];
+
+[[tc::global(
+thm hseval_ret = prove_hseval_ret();
+)]];
+
+[[tc::function(
+static thm prove_hseval_test(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (b:bool). b ==> hs_eval P (Atest b) uu P`,
+      THM_LIST(hs_eval_def, Atest_def), THM_LIST());
+}
+)]];
+
+[[tc::global(
+thm hseval_test = prove_hseval_test();
+)]];
+
+[[tc::function(
+static thm prove_hseval_bind(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (c1:S->A->S->bool) (r1:A) (Q:S->bool)
+              (c2:A->S->B->S->bool) (r2:B) (R:S->bool).
+         hs_eval P c1 r1 Q ==> hs_eval Q (c2 r1) r2 R
+         ==> hs_eval P (Abind c1 c2) r2 R`,
+      THM_LIST(hs_eval_def, Abind_def), THM_LIST());
+}
+)]];
+
+[[tc::global(
+thm hseval_bind = prove_hseval_bind();
+)]];
+
+[[tc::function(
+static thm prove_hseval_seq(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (c1:S->A->S->bool) (r1:A) (Q:S->bool)
+              (c2:S->B->S->bool) (r2:B) (R:S->bool).
+         hs_eval P c1 r1 Q ==> hs_eval Q c2 r2 R
+         ==> hs_eval P (Aseq c1 c2) r2 R`,
+      THM_LIST(hs_eval_def, Aseq_def, Abind_def), THM_LIST());
+}
+)]];
+
+[[tc::global(
+thm hseval_seq = prove_hseval_seq();
+)]];
+
+[[tc::function(
+static thm prove_hseval_choice_left(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (c1:S->A->S->bool) (r:A) (Q:S->bool)
+              (c2:S->A->S->bool).
+         hs_eval P c1 r Q ==> hs_eval P (Achoice c1 c2) r Q`,
+      THM_LIST(hs_eval_def, Achoice_def), THM_LIST());
+}
+)]];
+
+[[tc::global(
+thm hseval_choice_left = prove_hseval_choice_left();
+)]];
+
+[[tc::function(
+static thm prove_hseval_choice_right(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (c1:S->A->S->bool) (r:A) (Q:S->bool)
+              (c2:S->A->S->bool).
+         hs_eval P c2 r Q ==> hs_eval P (Achoice c1 c2) r Q`,
+      THM_LIST(hs_eval_def, Achoice_def), THM_LIST());
+}
+)]];
+
+[[tc::global(
+thm hseval_choice_right = prove_hseval_choice_right();
+)]];
+
+[[tc::function(
+static thm prove_hseval_awhile_exit(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (body:A->S->(A+B)->S->bool) (a:A) (b:B)
+              (Q:S->bool).
+         hs_eval P (body a) (INR b) Q ==> hs_eval P (Awhile body a) b Q`,
+      THM_LIST(hs_eval_def), THM_LIST(Awhile_rules));
+}
+)]];
+
+[[tc::global(
+thm hseval_awhile_exit = prove_hseval_awhile_exit();
+)]];
+
+[[tc::function(
+static thm prove_hseval_awhile_continue(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (body:A->S->(A+B)->S->bool) (a:A) (a2:A)
+              (Q:S->bool) (b:B) (R:S->bool).
+         hs_eval P (body a) (INL a2) Q ==> hs_eval Q (Awhile body a2) b R
+         ==> hs_eval P (Awhile body a) b R`,
+      THM_LIST(hs_eval_def), THM_LIST(Awhile_rules));
+}
+)]];
+
+[[tc::global(
+thm hseval_awhile_continue = prove_hseval_awhile_continue();
+)]];
+
+[[tc::function(
+static thm prove_highstep_endret(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (c:S->A->S->bool) (r:A) (Q:S->bool)
+              (X:A->S->bool).
+         hs_eval P c r Q ==> safeExec P c X ==> safeExec Q (Areturn r) X`,
+      THM_LIST(hs_eval_def, safeExec_def, safe_def, Areturn_def),
+      THM_LIST());
+}
+)]];
+
+[[tc::global(
+thm highstep_endret = prove_highstep_endret();
+)]];
+
+[[tc::function(
+static thm prove_highstep_bind(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (c1:S->A->S->bool) (r:A) (Q:S->bool)
+              (c2:A->S->B->S->bool) (X:B->S->bool).
+         hs_eval P c1 r Q ==> safeExec P (Abind c1 c2) X
+         ==> safeExec Q (c2 r) X`,
+      THM_LIST(hs_eval_def, safeExec_def, safe_def, Abind_def),
+      THM_LIST());
+}
+)]];
+
+[[tc::global(
+thm highstep_bind = prove_highstep_bind();
+)]];
+
+[[tc::function(
+static thm prove_highstep_seq(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (c1:S->A->S->bool) (r:A) (Q:S->bool)
+              (c2:S->B->S->bool) (X:B->S->bool).
+         hs_eval P c1 r Q ==> safeExec P (Aseq c1 c2) X
+         ==> safeExec Q c2 X`,
+      THM_LIST(hs_eval_def, safeExec_def, safe_def, Aseq_def, Abind_def),
+      THM_LIST());
+}
+)]];
+
+[[tc::global(
+thm highstep_seq = prove_highstep_seq();
+)]];
+
+[[tc::function(
+static thm prove_highstep_awhile_continue(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (body:A->S->(A+B)->S->bool) (a:A) (a2:A)
+              (Q:S->bool) (X:B->S->bool).
+         hs_eval P (body a) (INL a2) Q ==> safeExec P (Awhile body a) X
+         ==> safeExec Q (Awhile body a2) X`,
+      THM_LIST(hs_eval_def, safeExec_def, safe_def),
+      THM_LIST(Awhile_rules));
+}
+)]];
+
+[[tc::global(
+thm highstep_awhile_continue = prove_highstep_awhile_continue();
+)]];
+
+[[tc::function(
+static thm prove_highstep_awhile_exit(void) {
+  return by_unfold_meson(
+      `forall (P:S->bool) (body:A->S->(A+B)->S->bool) (a:A) (b:B)
+              (Q:S->bool) (X:B->S->bool).
+         hs_eval P (body a) (INR b) Q ==> safeExec P (Awhile body a) X
+         ==> safeExec Q (Areturn b) X`,
+      THM_LIST(hs_eval_def, safeExec_def, safe_def, Areturn_def),
+      THM_LIST(Awhile_rules));
+}
+)]];
+
+[[tc::global(
+thm highstep_awhile_exit = prove_highstep_awhile_exit();
+
+static int _REL_AUDIT = audit_closed_proof_unit(
+    "relational_exec", REL_AXIOMS_BEFORE,
+    THM_LIST(hseval_ret, hseval_test, hseval_bind, hseval_seq,
+             hseval_choice_left, hseval_choice_right,
+             hseval_awhile_exit, hseval_awhile_continue,
+             highstep_endret, highstep_bind, highstep_seq, lastseen_eq,
+             highstep_awhile_continue, highstep_awhile_exit));
+)]];

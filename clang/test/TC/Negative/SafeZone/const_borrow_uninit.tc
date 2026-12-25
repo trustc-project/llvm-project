@@ -1,0 +1,52 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+// RUN: %clang_cc1 -fsyntax-only -w -verify %s
+
+extern _Safe int inspect(const int *_Borrow p);
+
+_Safe int uninitialized(void) {
+  int x;
+  const int *_Borrow a = &_Const x; // expected-error {{use of uninitialized value: `x`}}
+  return inspect(a);
+}
+
+_Safe void unused_borrow(void) {
+  int x;
+  const int *_Borrow a = &_Const (x); // expected-error {{use of uninitialized value: `x`}}
+}
+
+_Safe int some_paths(int cond) {
+  int x;
+  if (cond)
+    x = 41;
+  return inspect(&_Const x); // expected-error {{use of possibly uninitialized value: `x`}}
+}
+
+int safe_block(void) {
+  int x;
+  _Safe {
+    return inspect(&_Const x); // expected-error {{use of uninitialized value: `x`}}
+  }
+}
+
+_Safe void loop(int n) {
+  for (int i = 0; i < n; ++i) {
+    int x;
+    if (i)
+      x = 41;
+    inspect(&_Const x); // expected-error {{use of possibly uninitialized value: `x`}}
+  }
+}
+
+int safe_expr(void) {
+  int x;
+  return _Safe(inspect(&_Const x)); // expected-error {{use of uninitialized value: `x`}}
+}
+
+_Safe void shadow(void) {
+  int x = 41;
+  {
+    float x;
+    const float *_Borrow p = &_Const x; // expected-error {{use of uninitialized value: `x`}}
+  }
+  inspect(&_Const x);
+}

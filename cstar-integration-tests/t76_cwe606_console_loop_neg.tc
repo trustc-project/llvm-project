@@ -1,0 +1,28 @@
+// verify_all: expect-vcs=3
+#include "temporal/tick.th"
+
+_Safe int tmp_console_read_int(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Safe void cwe606_console_loop_bad(void)
+  [[tc::requires(`tk_fuel 10000i`)]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`), TERM_LIST(`tk_fuel m`)))]]
+{
+  int n = tmp_console_read_int();
+  int intVariable = 0;
+  int i = 0;
+
+  while (i < n)
+      [[tc::invariant(`exists k i_v iv_v n_v.
+        tk_fuel k **
+        data_at n__addr Tint n_v **
+        data_at i__addr Tint i_v **
+        data_at intVariable__addr Tint iv_v`)]]
+  {
+    tk_tick();
+    intVariable = intVariable + 1;
+    i = i + 1;
+  }
+}

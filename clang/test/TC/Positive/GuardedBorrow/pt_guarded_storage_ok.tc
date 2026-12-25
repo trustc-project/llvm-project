@@ -1,0 +1,35 @@
+// RUN: %clang_cc1 -Wno-nullability-completeness -verify %s
+// expected-no-diagnostics
+#include "../../Inputs/pt_guarded_storage.th"
+
+// An exclusive borrow can mutate the slot: PT_GUARDED_BY does not protect it.
+_Safe void exclusive_slots(struct PtSlots *_Borrow _Nonnull d) {
+    d->raw = nullptr;
+    d->owned = nullptr;
+}
+
+// A shared borrow keeps the slots fixed but can mutate protected pointees.
+_Safe void shared_pointees(const struct PtPointees *_Borrow _Nonnull d) {
+    d->mu.lock();
+    *d->scalar = 1;
+    d->object->value = 2;
+    int *_Borrow _Nonnull q = &_Mut *d->scalar;
+    *q = 3;
+    d->mu.unlock();
+}
+
+// GUARDED_BY permits shared-borrow slot mutation with the slot lock alone.
+_Safe void shared_guarded_slot(const struct BothGuards *_Borrow _Nonnull d) {
+    d->slot_mu.lock();
+    d->slot = nullptr;
+    d->slot_mu.unlock();
+}
+
+// Reading the slot and writing its pointee require both capabilities.
+_Safe void both_locked(const struct BothGuards *_Borrow _Nonnull d) {
+    d->slot_mu.lock();
+    d->data_mu.lock();
+    *d->data = 4;
+    d->data_mu.unlock();
+    d->slot_mu.unlock();
+}

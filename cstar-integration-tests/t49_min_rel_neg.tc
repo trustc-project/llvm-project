@@ -1,0 +1,99 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t49_min_rel_pos.tc: same specification, an
+// implementation that does NOT refine it, and the outcome that failure
+// takes.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "relational/exec.th"
+
+[[tc::global(
+thm min_abs_def = cst_new_fun_definition(
+    "min_abs",
+    `min_abs (a:int) (b:int) : int->int->int->bool =
+       Achoice (Aseq (Atest (a <= b)) (Areturn a))
+               (Aseq (Atest (b <= a)) (Areturn b))`,
+    `:int->int->int->int->int->bool`);
+
+thm min_pre_def = cst_new_fun_definition(
+    "min_pre",
+    `min_pre (a:int) (b:int) (X:int->int->bool) : bool =
+       safeExec ATrue (min_abs a b) X`,
+    `:int->int->(int->int->bool)->bool`);
+
+thm min_post_def = cst_new_fun_definition(
+    "min_post",
+    `min_post (r:int) (X:int->int->bool) : bool =
+       safeExec ATrue (Areturn r) X`,
+    `:int->(int->int->bool)->bool`);
+)]];
+
+[[tc::function(
+static term min_left(void) {
+  return `Aseq ((Atest:bool->int->uunit->int->bool) (a__pre <= b__pre))
+               ((Areturn:int->int->int->int->bool) a__pre)`;
+}
+)]];
+
+[[tc::function(
+static term min_right(void) {
+  return `Aseq ((Atest:bool->int->uunit->int->bool) (b__pre <= a__pre))
+               ((Areturn:int->int->int->int->bool) b__pre)`;
+}
+)]];
+
+[[tc::function(
+static thm min_branch_step(const term guard, const term v,
+                                 const thm held, const thm commit) {
+  thm t_test = mp_rule(
+      ispecl_rule(TERM_LIST(`ATrue:int->bool`, guard), hseval_test), held);
+  thm t_ret = ispecl_rule(TERM_LIST(`ATrue:int->bool`, v), hseval_ret);
+  thm t_seq = match_mp_rule(match_mp_rule(hseval_seq, t_test), t_ret);
+  thm rule = ispecl_rule(
+      TERM_LIST(`ATrue:int->bool`, min_left(), v, `ATrue:int->bool`,
+                min_right()),
+      commit);
+  return mp_rule(rule, t_seq);
+}
+)]];
+
+[[tc::function(
+static void min_commit(const term v, const thm t_choice) {
+  thm abs_at = inst_rule(TERM_PAIR_LIST((term_pair){`a__pre:int`, `a:int`},
+                                        (term_pair){`b__pre:int`, `b:int`}),
+                         min_abs_def);
+  thm t_step = conv_rule(rewrite_conv(THM_LIST(sym_rule(abs_at))), t_choice);
+
+  thm pre_at = inst_rule(TERM_PAIR_LIST((term_pair){`a__pre:int`, `a:int`},
+                                        (term_pair){`b__pre:int`, `b:int`}),
+                         min_pre_def);
+  thm pre = eq_mp_rule(
+      pre_at, assume_rule(`min_pre a__pre b__pre (X:int->int->bool)`));
+
+  thm post = match_mp_rule(match_mp_rule(highstep_endret, t_step), pre);
+  thm post_at =
+      inst_rule(TERM_PAIR_LIST((term_pair){v, `r:int`}), min_post_def);
+  add_fact_st(eq_mp_rule(sym_rule(post_at), post));
+}
+)]];
+
+_Safe int min_bad(int a, int b)
+  [[tc::params(`X:int->int->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(`fact(min_pre a b X)`))]]
+  [[tc::ensures(bool_calls_for_qcp(`fact(min_post __return X)`))]]
+{
+  if (a <= b)
+  {
+    [[tc::proof(
+      min_commit(`a__pre:int`,
+                     min_branch_step(`a__pre <= b__pre`, `a__pre:int`,
+                                     assume_rule(`a__pre <= b__pre`),
+                                     hseval_choice_left));
+    )]];
+    return a;
+  }
+  else
+  {
+    return a;
+  }
+}

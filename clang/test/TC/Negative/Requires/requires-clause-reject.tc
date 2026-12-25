@@ -1,0 +1,24 @@
+// RUN: %clang_cc1 -verify %s
+
+// Negative test: 含裸指针的类型 !_Send → Box<UnsafeT> 实例化时约束求值失败
+_Owned struct Box<T> {   // expected-note {{in instantiation of template class}}
+_Public:
+    T value;
+
+    _Safe Box<T> Box<T>::new(T v) _Requires(__is_send(T)) {  // expected-error {{constraints not satisfied for function template}}
+        return (Box<T>){ .value = v };
+    }
+};
+
+struct UnsafeT {
+    int *raw;
+};
+
+int test(void) {
+    struct UnsafeT u;
+    _Unsafe { u.raw = (int *)0; }
+    Box<struct UnsafeT> b = Box<struct UnsafeT>::new(u);  // expected-error {{no member named}}
+    (void)b;
+    return 0;
+}
+

@@ -1,0 +1,12 @@
+// safe_malloc 分配的块经普通指针别名双重 free -> 应检出 double-free。
+#include "trustc_safety.th"
+
+int main(void) {
+    int *_Owned p = safe_malloc(1);
+    _Unsafe {
+        int *alias = __move_to_raw(p);
+        free(alias);
+        free(alias);                     /* double free */
+    }
+    return 0;
+}

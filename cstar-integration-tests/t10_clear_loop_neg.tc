@@ -1,0 +1,125 @@
+// verify_all: expect-vcs=2
+//
+// Negative control for t10_clear_loop_pos.tc: in clear_loop, `i = i + 1;` is mutated to
+// `i = i + 2;`, so clears every other cell, leaving the loop-invariant/postcondition VCs open.
+#include "userlib_v1/common.th"
+#include "userlib_v1/char_array.th"
+
+[[tc::function(
+thm mk_char_array_split_first(void) {
+  thm lib = spec_rule(`(n:int) - (i:int)`, spec_rule(`Tchar`,
+              spec_rule(`(p:addr) + (i:int) * sizeof Tchar`,
+                get_theorem_by_name("undef_array_at_split_first"))));
+  thm h_lt = assume_rule(`(i:int) < (n:int)`);
+  thm h_ge1 = mp_rule(int_arith_rule(`(i:int) < (n:int) ==> (n - i) >= 1i`), h_lt);
+  thm raw = mp_rule(lib, h_ge1);
+  thm addr_step = int_arith_rule(
+      `((p:addr) + (i:int) * sizeof Tchar) + sizeof Tchar ==
+       p + (i + 1i) * sizeof Tchar`);
+  thm cnt_step = int_arith_rule(`((n:int) - (i:int)) - 1i == n - (i + 1i)`);
+  thm advanced = rewrite_rule(THM_LIST(addr_step, cnt_step), raw);
+  thm folded = rewrite_rule(THM_LIST(sym_rule(undef_char_array_def)), advanced);
+  thm closed = disch_rule(`(i:int) < (n:int)`, folded);
+  return gen_rule(`p:addr`, gen_rule(`n:int`, gen_rule(`i:int`, closed)));
+}
+)]];
+
+[[tc::global(
+thm char_array_split_first = mk_char_array_split_first();
+)]];
+
+[[tc::function(
+thm mk_char_array_init_prefix(void) {
+  thm ir_eq = apply_conversion(rewrite_conv(THM_LIST(
+                get_theorem_by_name("IREPLICATE_DEF"),
+                get_theorem_by_name("NUM_OF_INT_OF_NUM"),
+                get_theorem_by_name("REPLICATE"))),
+              `ireplicate (0i:int) (0i:int)`);
+  thm base_eq0 = spec_rule(`ireplicate (0i:int) (0i:int)`, spec_rule(`0i:int`,
+                   spec_rule(`Tchar`, spec_rule(`p:addr`,
+                     get_theorem_by_name("array_at_zero")))));
+  thm step2 = mp_rule(mp_rule(base_eq0, refl_rule(`0i:int`)), ir_eq);
+  thm zeroed_empty_p = rewrite_rule(THM_LIST(sym_rule(zeroed_def)), step2);
+  thm addr_eq0 = int_arith_rule(`(p:addr) + 0i * sizeof Tchar == p`);
+  thm cnt_eq0 = int_arith_rule(`(n:int) - 0i == n`);
+  thm rhs_conv_eq = apply_conversion(
+      rewrite_conv(THM_LIST(zeroed_empty_p, addr_eq0, cnt_eq0, sl_sep_emp_left())),
+      `zeroed p (0i:int) ** undef_char_array (p + 0i * sizeof Tchar) (n - 0i)`);
+  thm establish_ent = eq2ent(sym_rule(rhs_conv_eq));
+  return gen_rule(`p:addr`, gen_rule(`n:int`, establish_ent));
+}
+)]];
+
+[[tc::global(
+thm char_array_init_prefix = mk_char_array_init_prefix();
+)]];
+
+[[tc::function(
+thm mk_char_array_exit(void) {
+  thm h1 = assume_rule(`(i:int) <= (n:int)`);
+  thm h2 = assume_rule(`(i:int) >= (n:int)`);
+  thm cnt_eq0 = mp_rule(mp_rule(int_arith_rule(
+      `(i:int) <= n ==> i >= n ==> n - i == 0i`), h1), h2);
+  thm i_eq_n = mp_rule(mp_rule(int_arith_rule(
+      `(i:int) <= n ==> i >= n ==> i == n`), h1), h2);
+  thm undef_zero_ready = mp_rule(
+      spec_rule(`0i:int`, spec_rule(`Tchar`, spec_rule(`p:addr`,
+        get_theorem_by_name("undef_array_at_zero")))),
+      refl_rule(`0i:int`));
+  thm undef_char_array_empty = gen_rule(`p:addr`,
+      rewrite_rule(THM_LIST(sym_rule(undef_char_array_def)), undef_zero_ready));
+  thm lhs_eq = apply_conversion(
+      rewrite_conv(THM_LIST(i_eq_n, cnt_eq0, undef_char_array_empty,
+                             sl_sep_emp_right())),
+      `zeroed p i ** undef_char_array (p + i * sizeof Tchar) (n - i)`);
+  thm ent = eq2ent(lhs_eq);
+  thm closed = disch_rule(`(i:int) >= (n:int)`, disch_rule(`(i:int) <= (n:int)`, ent));
+  return gen_rule(`p:addr`, gen_rule(`n:int`, gen_rule(`i:int`, closed)));
+}
+)]];
+
+[[tc::global(
+thm char_array_exit = mk_char_array_exit();
+)]];
+
+_Unsafe void clear(char *arr, int n)
+    [[tc::requires(`fact(0i <= n) ** undef_char_array arr n`)]]
+    [[tc::ensures(`zeroed arr n`)]]
+{
+  int i = 0;
+  [[tc::proof(
+    add_data_at_range_st(`n__addr:int`, `Tint`, `n__pre:int`);
+    thm est = spec_rule(`n__pre:int`, spec_rule(`arr__pre:addr`, char_array_init_prefix));
+    apply_entailment_st(est);
+  )]];
+  while (i < n)
+      [[tc::invariant(`exists iv.
+          data_at i__addr Tint iv **
+          data_at n__addr Tint n__pre **
+          data_at arr__addr Tptr arr__pre **
+          zeroed arr__pre iv **
+          undef_char_array (arr__pre + iv * sizeof Tchar) (n__pre - iv) **
+          fact(0i <= n__pre) ** fact(n__pre <= 2147483647i) **
+          fact(0i <= iv) ** fact(iv <= n__pre)`)]]
+  {
+    char *p = arr + i;
+    [[tc::proof(
+      thm sf = spec_rule(`iv:int`, spec_rule(`n__pre:int`,
+                 spec_rule(`arr__pre:addr`, char_array_split_first)));
+      apply_entailment_st(sf);
+    )]];
+    *p = 0;
+    [[tc::proof(
+      thm mrg0 = spec_rule(`iv + 1i`, spec_rule(`arr__pre:addr`, char_array_merge_last));
+      thm cnt_eq = int_arith_rule(`(iv + 1i) - 1i == iv`);
+      thm mrg = rewrite_rule(THM_LIST(cnt_eq), mrg0);
+      apply_entailment_st(mrg);
+    )]];
+    i = i + 2;
+  }
+  [[tc::proof(
+    thm ext = spec_rule(`iv:int`, spec_rule(`n__pre:int`,
+                spec_rule(`arr__pre:addr`, char_array_exit)));
+    apply_entailment_st(ext);
+  )]];
+}

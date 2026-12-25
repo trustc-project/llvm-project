@@ -1,0 +1,16 @@
+#include <stdio.h>
+#include <stdlib.h>
+
+IsNullp(void* key) {
+   event isNull(void* key)  {}
+   event deref(void* key) {}
+
+   cfg :
+       S -> A deref,
+       A -> A deref isNull | deref | epsilon
+
+   @match {
+       fprintf(stderr, "isNull not called before deref at adress %p!\n",key);
+       __RESET;
+   }
+}

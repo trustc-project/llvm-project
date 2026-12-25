@@ -1,0 +1,43 @@
+#include <pthread.h>
+#include <stdio.h>
+
+int shared_value = 0;
+
+void *writer_one(void *unused) {
+  (void)unused;
+  _Unsafe {
+    shared_value = 1;
+  }
+  return 0;
+}
+
+void *writer_two(void *unused) {
+  (void)unused;
+  _Unsafe {
+    shared_value = 2;
+  }
+  return 0;
+}
+
+_Safe int main(void) {
+  int value = 41;
+  int *_Borrow p = &_Mut value;
+  *p = *p + 1;
+
+  _Unsafe {
+    pthread_t first;
+    pthread_t second;
+
+    printf("TrustC value = %d\n", value);
+
+    // 两个线程无锁写入同一个全局变量，形成 write-write 数据竞争。
+    pthread_create(&first, 0, writer_one, 0);
+    pthread_create(&second, 0, writer_two, 0);
+    pthread_join(first, 0);
+    pthread_join(second, 0);
+
+    printf("Shared value = %d\n", shared_value);
+  }
+
+  return 0;
+}

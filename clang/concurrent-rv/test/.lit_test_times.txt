@@ -1,0 +1,9 @@
+1.008365e+01 Assign/test.txt
+9.853658e+00 assert_demo/test.txt
+9.838555e+00 assert_fail/test.txt
+3.389244e+01 race_simple/test.txt
+5.905628e-04 cmake_proj/CMakeLists.txt
+1.003324e+02 cmake_proj/test.txt
+3.386759e+01 combo/test.txt
+3.408048e+01 datarace_only/test.txt
+3.387898e+01 deadlock_only/test.txt

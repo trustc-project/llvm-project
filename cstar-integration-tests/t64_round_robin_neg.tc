@@ -1,0 +1,208 @@
+// verify_all: expect-vcs=2
+//
+// Negative control for t64_round_robin_pos.tc: in round_robin loop, `i = i + 1;` is mutated to
+// `i = i;`, so freezes the loop counter, so the round-robin scheduler never reaches its target state.
+#include "temporal/tla.th"
+
+[[tc::global(
+thm rr_turn_def = new_rec_definition(
+    get_theorem_by_name("num_RECURSION"),
+    `(rr_turn 0 = 0) /\ (rr_turn (SUC k) = 1 - rr_turn k)`);
+)]];
+
+[[tc::function(
+static thm prove_rr_turn_le_1(void) {
+  gnode root = gnode_new_with_ccl(`forall k:num. rr_turn k <= 1`);
+  gnode_list cases = INDUCT_TAC(root, `k:num`);
+
+  gnode base = CONV_TAC(cases[0], rewrite_conv(THM_LIST(rr_turn_def)));
+  RULE_TAC(base, arith_rule);
+
+  gnode step = CONV_TAC(cases[1], rewrite_conv(THM_LIST(rr_turn_def)));
+  RULE_TAC(step, arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RR_TURN_LE_1 = prove_rr_turn_le_1();
+)]];
+
+[[tc::function(
+static thm prove_rr_alt(void) {
+  thm split = arith_rule(
+      `forall a:num. a <= 1 ==> (a = 0) \/ (1 - a = 0)`);
+  thm fold = sym_rule(conjunct2_rule(rr_turn_def));
+
+  return gen_rule(`k:num`, conv_rule(rewrite_conv(THM_LIST(fold)),
+      mp_rule(spec_rule(`rr_turn (k:num)`, split),
+              spec_rule(`k:num`, RR_TURN_LE_1))));
+}
+)]];
+
+[[tc::global(
+thm RR_ALT = prove_rr_alt();
+
+thm rr_ctr_def = new_rec_definition(
+    get_theorem_by_name("num_RECURSION"),
+    `(rr_ctr 0 = 0) /\
+     (rr_ctr (SUC k) = (if rr_turn k = 0 then SUC (rr_ctr k) else rr_ctr k))`);
+)]];
+
+[[tc::function(
+static thm prove_rr_tick(void) {
+  term cond = `rr_turn (k:num) = 0`;
+  thm unf = conjunct2_rule(rr_ctr_def);
+  thm pos_eq = conv_rule(
+      rewrite_conv(THM_LIST(eqt_intro_rule(assume_rule(cond)))), unf);
+
+  return gen_rule(`k:num`, disch_rule(cond, eq_mp_rule(
+      beta_rule(sym_rule(
+          ap_term_rule(`\x:num. rr_ctr (k:num) < x`, pos_eq))),
+      arith_rule(`rr_ctr (k:num) < SUC (rr_ctr k)`))));
+}
+)]];
+
+[[tc::global(
+thm RR_TICK = prove_rr_tick();
+)]];
+
+[[tc::function(
+static thm prove_rr_mono(void) {
+  term cond = `rr_turn (k:num) = 0`;
+  term ncond = `~(rr_turn (k:num) = 0)`;
+  term mono_ccl = `rr_ctr (k:num) <= rr_ctr (SUC k)`;
+  term cast = `\x:num. rr_ctr (k:num) <= x`;
+  thm em = taut_rule(`(p ==> q) ==> (~p ==> q) ==> q`);
+  thm unf = conjunct2_rule(rr_ctr_def);
+
+  thm pos_eq = conv_rule(
+      rewrite_conv(THM_LIST(eqt_intro_rule(assume_rule(cond)))), unf);
+  thm pos = disch_rule(cond, eq_mp_rule(
+      beta_rule(sym_rule(ap_term_rule(cast, pos_eq))),
+      arith_rule(`rr_ctr (k:num) <= SUC (rr_ctr k)`)));
+
+  thm neg_eq = conv_rule(
+      rewrite_conv(THM_LIST(eqf_intro_rule(assume_rule(ncond)))), unf);
+  thm neg = disch_rule(ncond, eq_mp_rule(
+      beta_rule(sym_rule(ap_term_rule(cast, neg_eq))),
+      arith_rule(`rr_ctr (k:num) <= rr_ctr k`)));
+
+  return gen_rule(`k:num`, mp_rule(mp_rule(
+      inst_rule(TERM_PAIR_LIST((term_pair){cond, `p:bool`},
+                               (term_pair){mono_ccl, `q:bool`}), em),
+      pos), neg));
+}
+)]];
+
+[[tc::global(
+thm RR_MONO = prove_rr_mono();
+)]];
+
+[[tc::function(
+static thm prove_rr_window(void) {
+  term is_a = `rr_turn (k:num) = 0`;
+  term next_a = `rr_turn (SUC (k:num)) = 0`;
+  thm lt_le = arith_rule(
+      `forall a:num. forall b:num. forall c:num. a < b /\ b <= c ==> a < c`);
+  thm le_lt = arith_rule(
+      `forall a:num. forall b:num. forall c:num. a <= b /\ b < c ==> a < c`);
+  term_list chain = TERM_LIST(`rr_ctr (k:num)`, `rr_ctr (SUC (k:num))`,
+                              `rr_ctr (SUC (SUC (k:num)))`);
+
+  thm case_a = mp_rule(specl_rule(chain, lt_le), conj_rule(
+      mp_rule(spec_rule(`k:num`, RR_TICK), assume_rule(is_a)),
+      spec_rule(`SUC (k:num)`, RR_MONO)));
+
+  thm case_b = mp_rule(specl_rule(chain, le_lt), conj_rule(
+      spec_rule(`k:num`, RR_MONO),
+      mp_rule(spec_rule(`SUC (k:num)`, RR_TICK), assume_rule(next_a))));
+
+  thm both = disj_cases_rule(spec_rule(`k:num`, RR_ALT), case_a, case_b);
+  return gen_rule(`k:num`, conv_rule(
+      rewrite_conv(THM_LIST(arith_rule(`forall n:num. SUC (SUC n) = n + 2`))),
+      both));
+}
+)]];
+
+[[tc::global(
+thm RR_WINDOW = prove_rr_window();
+)]];
+
+[[tc::function(
+static thm prove_rr_fair(void) {
+  gnode root = gnode_new_with_ccl(`ft_fair rr_ctr`);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(ft_fair_def)));
+  g = GEN_TAC(g, "k");
+  g = EXISTS_TAC(g, `2`);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      arith_rule(`forall n:num. 2 + n = n + 2`))));
+  ACCEPT_TAC(g, spec_rule(`k:num`, RR_WINDOW));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RR_FAIR = prove_rr_fair();
+
+thm RR_REACHES_CTR = mp_rule(
+    specl_rule(TERM_LIST(`rr_ctr`, `num_of_int 4i`), FT_REACHES), RR_FAIR);
+
+thm rr_reaches_int_def = cst_new_fun_definition(
+    "rr_reaches_int",
+    `rr_reaches_int (m:int) =
+       tl_eventually (ft_above (num_of_int m)) rr_ctr`,
+    `:int->bool`);
+
+thm RR_REACHES4 = eq_mp_rule(
+    sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){`4i`, `m:int`}),
+                       rr_reaches_int_def)),
+    RR_REACHES_CTR);
+)]];
+
+_Safe void rr_drive(int *_Borrow tn, int *_Borrow ctr, int n)
+  [[tc::requires(Hconj(TERM_LIST(`data_at tn Tint 0i`,
+          `data_at ctr Tint 0i`,
+          `fact(0i <= n)`,
+          `fact(n <= 1000i)`)))]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`tv:int`, `cv:int`),
+            TERM_LIST(`data_at tn__pre Tint tv`,
+            `data_at ctr__pre Tint cv`,
+            `fact(0i <= tv)`,
+            `fact(tv <= 1i)`,
+            `fact(2i * cv - tv == n__pre)`,
+            `fact(rr_reaches_int 4i)`))))]]
+{
+  int i = 0;
+
+  while (i < n)
+      [[tc::invariant(`exists tv cv iv.
+        data_at tn__addr Tptr tn__pre **
+        data_at ctr__addr Tptr ctr__pre **
+        data_at tn__pre Tint tv **
+        data_at ctr__pre Tint cv **
+        data_at i__addr Tint iv **
+        data_at n__addr Tint n__pre **
+        fact(0i <= tv) **
+        fact(tv <= 1i) **
+        fact(0i <= cv) **
+        fact(2i * cv - tv == iv) **
+        fact(0i <= iv) **
+        fact(iv <= n__pre) **
+        fact(n__pre <= 1000i)`)]]
+  {
+    if (*tn == 0)
+    {
+      *ctr = *ctr + 1;
+      *tn = 1;
+    }
+    else
+    {
+      *tn = 0;
+    }
+
+    i = i;
+  }
+
+  [[tc::proof(add_fact_st(RR_REACHES4);)]];
+}

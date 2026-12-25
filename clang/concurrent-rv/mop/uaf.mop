@@ -1,0 +1,34 @@
+#include <stdio.h>
+
+/*
+ * Use-After-Free detection via the pattern language, with vector-clock
+ * (happens-before) predictive matching enabled by -frv-concurrent.
+ *
+ * Pattern: malloc free dref
+ *   Thread A: malloc -> use -> free   (the free happens)
+ *   Thread B: dereferences the same pointer concurrently.
+ * In most schedules B's deref lands before the free (perfectly safe); the
+ * vector clocks show the reordering malloc -> free -> dref is possible, so
+ * the monitor predicts the latent use-after-free.
+ *
+ * Build (custom property only, NO deadlock/datarace detectors):
+ *   clang -frv=uaf.mop -frv-concurrent prog.c -o prog -lpthread
+ */
+
+uaf(void* key) {
+    event malloc after(void* key) :
+              call(% malloc(...)) && result(key) {}
+
+    event free before(void* key) :
+              call(% free(...)) && args(key) {}
+
+    event dref after(void* key) :
+              derefPointer(key) {}
+
+    pattern: malloc free dref
+
+    @match {
+        printf("[UAF] Use-After-Free detected! malloc -> free -> dref at loc=%s\n", loc);
+        __RESET;
+    }
+}

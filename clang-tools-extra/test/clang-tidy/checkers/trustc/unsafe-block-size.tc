@@ -1,0 +1,43 @@
+// RUN: %check_clang_tidy %s trustc-unsafeblocksize %t
+
+// SZ-07: 建议将较大的 _Unsafe 块封装为独立函数
+
+// ===== 违规：_Unsafe 块内代码过多（应提取为独立函数）=====
+
+_Safe void safe_func_with_large_unsafe(void) {
+  int result = 0;
+
+  _Unsafe {
+    // CHECK-MESSAGES: :[[@LINE-1]]:11: warning: large '_Unsafe' block (5 statements) should be extracted to a separate function [trustc-unsafeblocksize]
+    int a = 1;
+    int b = 2;
+    int c = 3;
+    int d = 4;
+    result = a + b + c + d;
+  }
+
+  (void)result;
+}
+
+// ===== 正常：_Unsafe 块很小 =====
+
+_Safe void safe_func_with_small_unsafe(void) {
+  int result = 0;
+
+  _Unsafe {
+    result = 1;
+  }
+
+  (void)result;
+}
+
+// ===== 正常：非 _Safe 上下文 _Unsafe 使用 =====
+
+void normal_unsafe(void) {
+  _Unsafe {
+    int a = 1;
+    int b = 2;
+    int c = 3;
+    (void)(a + b + c);
+  }
+}

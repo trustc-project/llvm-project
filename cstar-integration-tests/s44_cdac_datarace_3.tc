@@ -1,0 +1,182 @@
+// verify_all: expect-error=Cannot derive the precondition of function __VERIFIER_assert
+// Source: SVCOMP pthread-C-DAC/pthread-demo-datarace-3 (unreach-call: FALSE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int myglobal;
+int gLockG;
+
+_Safe void __VERIFIER_assert(int cond)
+  [[tc::requires(`fact(~(cond == 0i))`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+[[tc::global(
+thm d3_inv_def = cst_new_fun_definition(
+    "d3_inv",
+    `d3_inv (c:addr) -|-
+        exists (v:int). data_at c Tint v ** fact(0i <= v) ** fact(v <= 40i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm d3_inv_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), d3_inv_def);
+}
+)]];
+
+[[tc::function(
+thm d3_inv_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (v:int). data_at ${c:addr} Tint v ** fact(0i <= v) ** fact(v <= 40i)`,
+        w,
+        refl_slrule(`data_at ${c:addr} Tint ${w:int} **
+                     fact(0i <= ${w:int}) ** fact(${w:int} <= 40i)`));
+    return trans_slrule(fold, eq2ent(sym_rule(d3_inv_at(c))));
+}
+)]];
+
+[[tc::global(
+thm d3pre_def = cst_new_fun_definition(
+    "d3pre", `d3pre (l:addr) (c:addr) (y:addr) -|- is_lock l (d3_inv c)`,
+    `:addr->addr->addr->hprop`);
+thm d3post_def = cst_new_fun_definition(
+    "d3post", `d3post (l:addr) (c:addr) (y:addr) -|- is_lock_frozen l (d3_inv c)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm d3fam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`gLockG__addr:addr`, `l:addr`},
+        (term_pair){`myglobal__addr:addr`, `c:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe void d3_step(int *lk)
+  [[tc::requires(`is_lock lk (d3_inv myglobal__addr)`)]]
+  [[tc::ensures(`is_lock lk (d3_inv myglobal__addr)`)]]
+{
+    spinlock_lock((int *_Borrow)lk);
+    [[tc::proof(apply_hconv_st(eq2ent(d3_inv_at(`myglobal__addr:addr`)));)]];
+    int j = myglobal;
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= v ==> 0i <= v`));
+        add_fact_st(int_arith_rule(`v <= 40i ==> v <= 40i`));
+        apply_hconv_st(d3_inv_fold_at(`myglobal__addr:addr`, `v:int`));
+    )]];
+    [[tc::where(`RI:hprop`, `d3_inv myglobal__addr`)]]
+    spinlock_unlock((int *_Borrow)lk);
+
+    j = j + 1;
+
+    spinlock_lock((int *_Borrow)lk);
+    [[tc::proof(apply_hconv_st(eq2ent(d3_inv_at(`myglobal__addr:addr`)));)]];
+    if (j <= 40) {
+        myglobal = j;
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= v ==> 0i <= v + 1i`));
+            apply_hconv_st(d3_inv_fold_at(`myglobal__addr:addr`, `v + 1i`));
+        )]];
+    } else {
+        [[tc::proof(apply_hconv_st(d3_inv_fold_at(`myglobal__addr:addr`, `v_1:int`));)]];
+    }
+    [[tc::where(`RI:hprop`, `d3_inv myglobal__addr`)]]
+    spinlock_unlock((int *_Borrow)lk);
+    return;
+}
+
+_Unsafe int t_fun(int *x)
+  [[tc::requires(`d3pre gLockG__addr myglobal__addr x`)]]
+  [[tc::ensures(`d3post gLockG__addr myglobal__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(d3fam_at(d3pre_def, `x__pre:addr`)));)]];
+
+    int i = 0;
+
+    while (i < 20)
+        [[tc::invariant(`exists (iv:int).
+            data_at x__addr Tptr x__pre **
+            data_at i__addr Tint iv **
+            is_lock gLockG__addr (d3_inv myglobal__addr) **
+            fact(0i <= iv) ** fact(iv <= 20i)
+        `)]]
+    {
+        d3_step(&gLockG);
+
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= iv ==> 0i <= iv + 1i`));
+            add_fact_st(int_arith_rule(`iv < 20i ==> iv + 1i <= 20i`));
+        )]];
+        i = i + 1;
+    }
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gLockG__addr:addr`, `d3_inv myglobal__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(d3fam_at(d3post_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int d3_main(int *t)
+  [[tc::requires(`data_at myglobal__addr Tint 0i`)]]
+  [[tc::ensures(`fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        add_fact_st(int_arith_rule(`0i <= 40i`));
+        apply_hconv_st(d3_inv_fold_at(`myglobal__addr:addr`, `0i`));
+    )]];
+    [[tc::where(`RI:hprop`, `d3_inv myglobal__addr`)]]
+    spinlock_create(&_Mut gLockG);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gLockG__addr:addr`, `d3_inv myglobal__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(d3fam_at(d3pre_def, `t__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `d3pre gLockG__addr myglobal__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `d3post gLockG__addr myglobal__addr`)]]
+    int c = thread_create(t, t_fun, t);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `gLockG__addr:addr`, `d3_inv myglobal__addr`)));
+    )]];
+
+    int i = 0;
+
+    while (i < 20)
+        [[tc::invariant(`exists (iv:int) retval.
+            data_at t__addr Tptr t__pre **
+            data_at i__addr Tint iv **
+            data_at c__addr Tint retval **
+            thread_handle t__pre (d3post gLockG__addr myglobal__addr t__pre) **
+            is_lock gLockG__addr (d3_inv myglobal__addr) **
+            fact(0i <= iv) ** fact(iv <= 20i)
+        `)]]
+    {
+        d3_step(&gLockG);
+
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= iv ==> 0i <= iv + 1i`));
+            add_fact_st(int_arith_rule(`iv < 20i ==> iv + 1i <= 20i`));
+        )]];
+        i = i + 1;
+    }
+
+    thread_join(t);
+
+    spinlock_lock(&_Mut gLockG);
+    [[tc::proof(apply_hconv_st(eq2ent(d3_inv_at(`myglobal__addr:addr`)));)]];
+    int v = myglobal;
+    __VERIFIER_assert(v != 40);
+    [[tc::proof(apply_hconv_st(d3_inv_fold_at(`myglobal__addr:addr`, `v_2:int`));)]];
+    [[tc::where(`RI:hprop`, `d3_inv myglobal__addr`)]]
+    spinlock_unlock(&_Mut gLockG);
+    return 0;
+}

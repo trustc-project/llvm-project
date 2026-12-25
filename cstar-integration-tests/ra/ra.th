@@ -1,0 +1,198 @@
+#pragma once
+
+#include "veriftime.th"
+#include "tactics.th"
+
+[[tc::global(
+thm is_pcs_def = cst_new_fun_definition(
+    "is_pcs",
+    `is_pcs (prod: A->A->A) (valid: A->bool)
+    <=> ((!a b c. prod (prod a b) c = prod a (prod b c)) &&
+        (!a b. prod a b = prod b a) &&
+        (!a b. valid (prod a b) ==> valid a))`,
+    `: (A->A->A)->(A->bool)->bool`
+);
+
+thm pcs_incl_def = cst_new_fun_definition(
+    "pcs_incl",
+    `pcs_incl (prod: A->A->A) a b
+    <=> ?f. prod a f = b`,
+    `: (A->A->A)->A->A->bool`
+);
+
+thm frame_preserve_def = cst_new_fun_definition(
+    "frame_preserve",
+    `frame_preserve (prod: A->A->A) (valid: A->bool) a B
+    <=> !f. valid (prod a f) ==> ?b. B b && valid (prod b f)`,
+    `: (A->A->A)->(A->bool)->A->(A->bool)->bool`
+);
+
+thm frame_preserve_singleton_def = cst_new_fun_definition(
+    "frame_preserve_singleton",
+    `frame_preserve_singleton (prod: A->A->A) (valid: A->bool) a b
+    <=> frame_preserve prod valid a (\b'. b' = b)`,
+    `: (A->A->A)->(A->bool)->A->A->bool`
+);
+
+thm frame_preserve_singleton_singleton_eq = meson_solver(
+    THM_LIST(frame_preserve_singleton_def, frame_preserve_def),
+    `!(prod: A->A->A) (valid: A->bool) a b.
+        frame_preserve_singleton prod valid a b
+        <=>
+        (!f. valid (prod a f) ==> valid (prod b f))`
+);
+
+thm is_pcm_def = cst_new_fun_definition(
+    "is_pcm",
+    `is_pcm (prod: A->A->A) (valid: A->bool) unit
+    <=> (is_pcs prod valid &&
+        (!a. prod unit a = a) &&
+        (valid unit))`,
+    `: (A->A->A)->(A->bool)->A->bool`
+);
+
+thm is_cancellative_def = cst_new_fun_definition(
+    "is_cancellative",
+    `is_cancellative (prod: A->A->A) (valid: A->bool)
+    <=> (!(f: A) a b. valid (prod f a) ==> prod f a = prod f b ==> a = b)`,
+    `: (A->A->A)->(A->bool)->bool`
+);
+
+thm pcs_valid_left = meson_solver(
+    THM_LIST(is_pcs_def),
+    `!(prod: A->A->A) (valid: A->bool) a b.
+        is_pcs prod valid
+        ==> valid (prod a b)
+        ==> valid a`
+);
+
+thm pcs_valid_right = meson_solver(
+    THM_LIST(is_pcs_def),
+    `!(prod: A->A->A) (valid: A->bool) a b.
+        is_pcs prod valid
+        ==> valid (prod a b)
+        ==> valid b`
+);
+
+thm pcm_valid_unit = meson_solver(
+    THM_LIST(is_pcm_def),
+    `!(prod: A->A->A) (valid: A->bool) unit.
+        is_pcm prod valid unit
+        ==> valid unit`
+);
+
+thm pcm_unit_left = meson_solver(
+    THM_LIST(is_pcm_def),
+    `!(prod: A->A->A) (valid: A->bool) unit a.
+        is_pcm prod valid unit
+        ==> prod unit a = a`
+);
+
+thm pcm_unit_right = meson_solver(
+    THM_LIST(is_pcm_def, is_pcs_def),
+    `!(prod: A->A->A) (valid: A->bool) unit a.
+        is_pcm prod valid unit
+        ==> prod a unit = a`
+);
+
+thm pcm_incl_refl = meson_solver(
+    THM_LIST(is_pcm_def, is_pcs_def, pcs_incl_def),
+    `!(prod: A->A->A) (valid: A->bool) unit a.
+        is_pcm prod valid unit
+        ==> pcs_incl prod a a`
+);
+
+thm pcs_incl_prod_left = meson_solver(
+    THM_LIST(pcs_incl_def),
+    `!(prod: A->A->A) (valid: A->bool) a b.
+        is_pcs prod valid
+        ==> pcs_incl prod a (prod a b)`
+);
+
+thm pcs_incl_prod_right = meson_solver(
+    THM_LIST(is_pcs_def, pcs_incl_def),
+    `!(prod: A->A->A) (valid: A->bool) a b.
+        is_pcs prod valid
+        ==> pcs_incl prod b (prod a b)`
+);
+
+thm pcs_incl_trans = meson_solver(
+    THM_LIST(is_pcs_def, pcs_incl_def),
+    `!(prod: A->A->A) (valid: A->bool) a b c.
+        is_pcs prod valid
+        ==> pcs_incl prod a b
+        ==> pcs_incl prod b c
+        ==> pcs_incl prod a c`
+);
+
+thm frame_preserve_singleton_refl = meson_solver(
+    THM_LIST(frame_preserve_singleton_singleton_eq),
+    `!(prod: A->A->A) (valid: A->bool) a.
+        frame_preserve_singleton prod valid a a`
+);
+
+thm frame_preserve_singleton_trans = meson_solver(
+    THM_LIST(frame_preserve_singleton_singleton_eq),
+    `!(prod: A->A->A) (valid: A->bool) a b c.
+        frame_preserve_singleton prod valid a b
+        ==> frame_preserve_singleton prod valid b c
+        ==> frame_preserve_singleton prod valid a c`
+);
+
+thm frame_preserve_singleton_source_valid_redundant = meson_solver(
+    THM_LIST(frame_preserve_singleton_singleton_eq, pcs_valid_left),
+    `!(prod: A->A->A) (valid: A->bool) a b.
+        is_pcs prod valid
+        ==> ((valid a ==> frame_preserve_singleton prod valid a b) <=>
+             frame_preserve_singleton prod valid a b)`
+);
+
+thm frame_preserve_singleton_valid = meson_solver(
+    THM_LIST(frame_preserve_singleton_singleton_eq, is_pcm_def, is_pcs_def),
+    `!(prod: A->A->A) (valid: A->bool) unit a b.
+        is_pcm prod valid unit
+        ==> frame_preserve_singleton prod valid a b
+        ==> valid a
+        ==> valid b`
+);
+
+thm frame_preserve_refl = meson_solver(
+    THM_LIST(frame_preserve_def),
+    `!(prod: A->A->A) (valid: A->bool) a.
+        frame_preserve prod valid a (\b. b = a)`
+);
+
+thm frame_preserve_mono = meson_solver(
+    THM_LIST(frame_preserve_def),
+    `!(prod: A->A->A) (valid: A->bool) a (B: A->bool) C.
+        frame_preserve prod valid a B
+        ==> (!b. B b ==> C b)
+        ==> frame_preserve prod valid a C`
+);
+
+thm frame_preserve_trans = meson_solver(
+    THM_LIST(frame_preserve_def),
+    `!(prod: A->A->A) (valid: A->bool) a (B: A->bool) C.
+        frame_preserve prod valid a B
+        ==> (!b. B b ==> frame_preserve prod valid b C)
+        ==> frame_preserve prod valid a C`
+);
+
+static thm _pcm_to_pcs = empty_theorem;
+)]];
+
+[[tc::function(
+thm pcm_to_pcs(thm is_pcm)
+{
+    if(IS_NULL(_pcm_to_pcs))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(prod: A->A->A) (valid: A->bool) (unit: A).
+                is_pcm prod valid unit ==> is_pcs prod valid`
+        );
+        REWRITE_MESON_TAC(root, THM_LIST(is_pcm_def));
+        _pcm_to_pcs = gnode_prove(root);
+    }
+    return match_mp_rule(_pcm_to_pcs, is_pcm);
+}
+)]];

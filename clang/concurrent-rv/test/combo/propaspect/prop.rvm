@@ -1,0 +1,12 @@
+#include <stdio.h>
+prop(void* key) {
+
+	event lock(void* key){}
+	event unlock(void* key){}
+	pattern:  lock unlock
+
+	@match
+	{
+	}
+
+}

@@ -1,0 +1,9 @@
+# REQUIRES: crv
+# -frv-deadlock standalone (no .mop): built-in SPD-Online deadlock detector.
+# The program can truly deadlock once the cycle is reached; SPD predicts *before*
+# the blocking acquire, so run under timeout and check the captured output.
+# RUN: %clang -frv-deadlock test.c -o %t -lpthread
+# RUN: ( timeout 30 %t > %t.out 2>&1 ) || true
+# RUN: FileCheck --check-prefix=DL %s < %t.out
+# DL:     [SPDOnline] SYNC-PRESERVING DEADLOCK PREDICTED
+# DL-NOT: [RVC] DATA RACE DETECTED

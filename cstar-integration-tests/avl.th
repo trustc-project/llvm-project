@@ -1,0 +1,601 @@
+#pragma once
+
+#include "userlib_v1/common.th"
+
+struct tree {
+  int key;
+  int height;
+  struct tree *left;
+  struct tree *right;
+};
+
+[[tc::global(
+static int _reg_Ttree = (new_const("Ttree", get_struct_name_type()), 0);
+static int _reg_Fkey = (new_const("Fkey", get_field_type()), 0);
+static int _reg_Fheight = (new_const("Fheight", get_field_type()), 0);
+static int _reg_Fleft = (new_const("Fleft", get_field_type()), 0);
+static int _reg_Fright = (new_const("Fright", get_field_type()), 0);
+
+indtype tree_ty = new_datatype_definition("tree = Leaf | Node tree int tree");
+int _e_tree_ty = cst_add_type_to_header("tree", 0);
+int _e_Leaf = cst_add_const_to_header(`Leaf`);
+int _e_Node = cst_add_const_to_header(`Node`);
+)]];
+
+[[tc::global(
+thm imax_def = new_fun_definition(`imax (u:int) (v:int) : int = if u <= v then v else u`);
+int _e_imax = cst_add_const_to_header(`imax`);
+)]];
+
+[[tc::function(
+static thm mk_imax_max(void) {
+  gnode root = gnode_new_with_ccl(`!u v:int. imax u v == max u v`);
+  gnode g0 = GEN_TAC(root, "u");
+  gnode g1 = GEN_TAC(g0, "v");
+  gnode g2 = CONV_TAC(g1, rewrite_conv(THM_LIST(imax_def)));
+  ACCEPT_TAC(g2, sym_rule(specl_rule(TERM_LIST(`u:int`, `v:int`), get_theorem_by_name("INT_MAX"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm imax_max = mk_imax_max();
+)]];
+
+[[tc::function(
+static thm mk_imax_ge(void) {
+  gnode root = gnode_new_with_ccl(`!u v:int. u <= imax u v && v <= imax u v`);
+  gnode g0 = GEN_TAC(root, "u");
+  gnode g1 = GEN_TAC(g0, "v");
+  gnode g2 = CONV_TAC(g1, rewrite_conv(THM_LIST(imax_def)));
+  ACCEPT_TAC(g2, int_arith_rule(
+      `(u:int) <= (if u <= v then v else u) && (v:int) <= (if u <= v then v else u)`));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm imax_ge = mk_imax_ge();
+)]];
+
+[[tc::function(
+static thm mk_imax_lo(void) {
+  gnode root = gnode_new_with_ccl(`!u v:int. imax u v == u || imax u v == v`);
+  gnode g0 = GEN_TAC(root, "u");
+  gnode g1 = GEN_TAC(g0, "v");
+  gnode g2 = CONV_TAC(g1, rewrite_conv(THM_LIST(imax_def)));
+  ACCEPT_TAC(g2, int_arith_rule(
+      `((if (u:int) <= (v:int) then v else u) == u) || ((if u <= v then v else u) == v)`));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm imax_lo = mk_imax_lo();
+)]];
+
+[[tc::function(
+thm imax_f(const term u, const term v) {
+  thm ge = specl_rule(TERM_LIST(u, v), imax_ge);
+  thm lo = specl_rule(TERM_LIST(u, v), imax_lo);
+  return conj_rule(ge, lo);
+}
+)]];
+
+[[tc::global(
+thm theight_def = new_rec_definition(tree_ty.rec,
+    `(theight (Leaf:tree) = 0i) &&
+     (theight (Node (l:tree) (x:int) (r:tree)) = 1i + imax (theight l) (theight r))`);
+int _e_theight = cst_add_const_to_header(`theight`);
+
+thm theight_node_eq = gen_rule(`l:tree`,
+    gen_rule(`x:int`, gen_rule(`r:tree`, conjunct2_rule(theight_def))));
+)]];
+
+[[tc::function(
+thm th_node(const term l, const term x, const term r) {
+  return specl_rule(TERM_LIST(l, x, r), theight_node_eq);
+}
+)]];
+
+[[tc::function(
+static thm mk_theight_pos(void) {
+  gnode root = gnode_new_with_ccl(`!t:tree. 0i <= theight t`);
+  gnode_list cs = INDUCT_TAC(root, `t:tree`);
+  gnode c0 = CONV_TAC(cs[0], rewrite_conv(THM_LIST(theight_def)));
+  ACCEPT_TAC(c0, int_arith_rule(`0i <= 0i`));
+  gnode c1 = CONV_TAC(cs[1], rewrite_conv(THM_LIST(theight_def)));
+  thm ih = assume_rule(`0i <= theight (a0:tree) && 0i <= theight (a2:tree)`);
+  thm bound = arith_mp(`0i <= 1i + imax (theight (a0:tree)) (theight (a2:tree))`,
+      THM_LIST(conjunct1_rule(ih), conjunct2_rule(ih), imax_f(`theight (a0:tree)`, `theight (a2:tree)`)));
+  ACCEPT_TAC(c1, bound);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm theight_pos = mk_theight_pos();
+
+thm tleft_def = new_rec_definition(tree_ty.rec,
+    `(tleft (Leaf:tree) = Leaf) && (tleft (Node (l:tree) (x:int) (r:tree)) = l)`);
+int _e_tleft = cst_add_const_to_header(`tleft`);
+
+thm tkey_def = new_rec_definition(tree_ty.rec,
+    `(tkey (Leaf:tree) = 0i) && (tkey (Node (l:tree) (x:int) (r:tree)) = x)`);
+int _e_tkey = cst_add_const_to_header(`tkey`);
+
+thm tright_def = new_rec_definition(tree_ty.rec,
+    `(tright (Leaf:tree) = Leaf) && (tright (Node (l:tree) (x:int) (r:tree)) = r)`);
+int _e_tright = cst_add_const_to_header(`tright`);
+)]];
+
+[[tc::function(
+static thm mk_tree_shape(void) {
+  gnode root = gnode_new_with_ccl(
+      `!t:tree. 0i < theight t ==> t == Node (tleft t) (tkey t) (tright t)`);
+  gnode g0 = GEN_TAC(root, "t");
+  gnode g1 = DISCH_TAC(g0, "Hpos");
+  gnode_list cs = CASES_TAC(g1, `t:tree`, "Ht");
+  thm t_is_leaf = assume_rule(`(t:tree) == Leaf`);
+  thm hpos = assume_rule(`0i < theight (t:tree)`);
+  thm theight_t_is_0 = apply_conversion(rewrite_conv(THM_LIST(t_is_leaf, theight_def)), `theight (t:tree)`);
+  thm bad = arith_mp(`F`, THM_LIST(hpos, theight_t_is_0));
+  CONTR_TAC(cs[0], bad);
+  CONV_WITH_ASMP_TAC(cs[1], rewrite_conv, THM_LIST(tleft_def, tkey_def, tright_def));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm tree_shape = mk_tree_shape();
+)]];
+
+[[tc::function(
+thm store_tree_def = new_rec_definition(tree_ty.rec,
+    `(store_tree (pt:addr) (Leaf:tree) = fact(pt == 0i)) &&
+     (store_tree (pt:addr) (Node (l:tree) (x:int) (r:tree)) =
+        (exists lp_ rp_.
+           fact(~(pt == 0i)) **
+           data_at (field_addr pt Ttree Fkey) Tint x **
+           data_at (field_addr pt Ttree Fheight) Tint (theight (Node l x r)) **
+           data_at (field_addr pt Ttree Fleft) Tptr lp_ **
+           data_at (field_addr pt Ttree Fright) Tptr rp_ **
+           store_tree lp_ l ** store_tree rp_ r))`);
+)]];
+
+[[tc::global(
+int _e_store_tree = cst_add_const_to_header(`store_tree`);
+)]];
+
+[[tc::function(
+static thm mk_store_tree_null(void) {
+  gnode root = gnode_new_with_ccl(
+      `!pt t. pt==0i ==> (store_tree pt t |-- store_tree pt t ** fact(t==Leaf))`);
+  gnode g0 = GEN_TAC(root, "pt");
+  gnode g1 = GEN_TAC(g0, "t");
+  gnode g2 = DISCH_TAC(g1, "Hz");
+  gnode sl = SL_MODE(g2, "H")[0];
+  gnode_list cs = CASES_TAC(sl, `t:tree`, "Ht");
+  gnode nilb = CONV_WITH_ASMP_SLTAC(cs[0], rewrite_conv, THM_LIST(store_tree_def));
+  gnode consb = CONV_WITH_ASMP_SLTAC(cs[1], rewrite_conv, THM_LIST(store_tree_def));
+  AUTO_FRAME_SLTAC(nilb);
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(consb);
+  CONTR_SLTAC(dd[0], "H");
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm store_tree_null = mk_store_tree_null();
+)]];
+
+[[tc::function(
+static thm mk_store_tree_leaf(void) {
+  gnode root = gnode_new_with_ccl(`!pt. pt==0i ==> (emp |-- store_tree pt Leaf)`);
+  gnode g0 = GEN_TAC(root, "pt");
+  gnode g1 = DISCH_TAC(g0, "Hz");
+  gnode sl = SL_MODE(g1, "H")[0];
+  gnode g2 = CONV_WITH_ASMP_SLTAC(sl, rewrite_conv, THM_LIST(store_tree_def, sl_fact_true_emp()));
+  EMP_SLTAC(g2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm store_tree_leaf = mk_store_tree_leaf();
+)]];
+
+[[tc::function(
+static thm mk_store_tree_unfold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!pt t. ~(pt==0i) ==>
+         (store_tree pt t |--
+            exists l_ x_ r_ lp_ rp_.
+              fact(t == Node l_ x_ r_) **
+              data_at (field_addr pt Ttree Fkey) Tint x_ **
+              data_at (field_addr pt Ttree Fheight) Tint (theight (Node l_ x_ r_)) **
+              data_at (field_addr pt Ttree Fleft) Tptr lp_ **
+              data_at (field_addr pt Ttree Fright) Tptr rp_ **
+              store_tree lp_ l_ ** store_tree rp_ r_)`);
+  gnode g0 = GEN_TAC(root, "pt");
+  gnode g1 = GEN_TAC(g0, "t");
+  gnode g2 = DISCH_TAC(g1, "Hne");
+  gnode sl = SL_MODE(g2, "H")[0];
+  gnode_list cs = CASES_TAC(sl, `t:tree`, "Ht");
+  gnode nilb = CONV_WITH_ASMP_SLTAC(cs[0], rewrite_conv, THM_LIST(store_tree_def));
+  gnode consb = CONV_WITH_ASMP_SLTAC(cs[1], rewrite_conv, THM_LIST(store_tree_def));
+  CONTR_SLTAC(nilb, "H");
+  gnode consb2 = HANT_EXISTS_SLTAC(consb, "H", "lpw_");
+  gnode consb3 = HANT_EXISTS_SLTAC(consb2, "H", "rpw_");
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(consb3);
+  gnode wit = LIST_EXISTS_SLTAC(dd[0],
+      TERM_LIST(`a0:tree`, `a1:int`, `a2:tree`, `lpw_:addr`, `rpw_:addr`));
+  gnode wit2 = HCON_CONV_SLTAC(wit, rewrite_conv(THM_LIST()));
+  AUTO_FRAME_SLTAC(wit2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm store_tree_unfold = mk_store_tree_unfold();
+)]];
+
+[[tc::function(
+static thm mk_store_tree_fold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!pt x_ l_ r_ lp_ rp_. ~(pt==0i) ==>
+         (data_at (field_addr pt Ttree Fkey) Tint x_ **
+          data_at (field_addr pt Ttree Fheight) Tint (theight (Node l_ x_ r_)) **
+          data_at (field_addr pt Ttree Fleft) Tptr lp_ **
+          data_at (field_addr pt Ttree Fright) Tptr rp_ **
+          store_tree lp_ l_ ** store_tree rp_ r_
+          |-- store_tree pt (Node l_ x_ r_))`);
+  gnode g0 = GEN_TAC(root, "pt");
+  gnode g1 = GEN_TAC(g0, "x_");
+  gnode g2 = GEN_TAC(g1, "l_");
+  gnode g3 = GEN_TAC(g2, "r_");
+  gnode g4 = GEN_TAC(g3, "lp_");
+  gnode g5 = GEN_TAC(g4, "rp_");
+  gnode g6 = DISCH_TAC(g5, "Hne");
+  gnode_list sl = SL_MODE(g6, "Hk * Hh * Hl * Hr * Hsl * Hsr");
+  gnode consq = HCON_CONV_SLTAC(sl[0], rewrite_conv(THM_LIST(store_tree_def)));
+  gnode consq2 = EXISTS_SLTAC(consq, `lp_:addr`);
+  gnode consq3 = EXISTS_SLTAC(consq2, `rp_:addr`);
+  gnode_list pp = PURE_SLTAC(consq3);
+  ACCEPT_TAC(pp[0], assume_rule(`~((pt:addr) == 0i)`));
+  AUTO_FRAME_SLTAC(pp[1]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm store_tree_fold = mk_store_tree_fold();
+)]];
+
+[[tc::function(
+static thm mk_unfold_node1(void) {
+  gnode root = gnode_new_with_ccl(
+      `!pt l x r. store_tree pt (Node l x r) |--
+         exists lp1_ rp1_.
+           fact(~(pt==0i)) **
+           data_at (field_addr pt Ttree Fkey) Tint x **
+           data_at (field_addr pt Ttree Fheight) Tint (theight (Node l x r)) **
+           data_at (field_addr pt Ttree Fleft) Tptr lp1_ **
+           data_at (field_addr pt Ttree Fright) Tptr rp1_ **
+           store_tree lp1_ l ** store_tree rp1_ r`);
+  gnode g0 = GEN_TAC(root, "pt");
+  gnode g1 = GEN_TAC(g0, "l");
+  gnode g2 = GEN_TAC(g1, "x");
+  gnode g3 = GEN_TAC(g2, "r");
+  gnode sl = SL_MODE(g3, "H")[0];
+  gnode h1 = CONV_WITH_ASMP_SLTAC(sl, rewrite_conv, THM_LIST(store_tree_def));
+  gnode h2 = HANT_EXISTS_SLTAC(h1, "H", "lp1_");
+  gnode h3 = HANT_EXISTS_SLTAC(h2, "H", "rp1_");
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(h3);
+  gnode wit = LIST_EXISTS_SLTAC(dd[0], TERM_LIST(`lp1_:addr`, `rp1_:addr`));
+  AUTO_FRAME_SLTAC(wit);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm unfold_node1 = mk_unfold_node1();
+)]];
+
+[[tc::function(
+static thm mk_unfold_node2(void) {
+  gnode root = gnode_new_with_ccl(
+      `!pt l x r. store_tree pt (Node l x r) |--
+         exists lp2_ rp2_.
+           fact(~(pt==0i)) **
+           data_at (field_addr pt Ttree Fkey) Tint x **
+           data_at (field_addr pt Ttree Fheight) Tint (theight (Node l x r)) **
+           data_at (field_addr pt Ttree Fleft) Tptr lp2_ **
+           data_at (field_addr pt Ttree Fright) Tptr rp2_ **
+           store_tree lp2_ l ** store_tree rp2_ r`);
+  gnode g0 = GEN_TAC(root, "pt");
+  gnode g1 = GEN_TAC(g0, "l");
+  gnode g2 = GEN_TAC(g1, "x");
+  gnode g3 = GEN_TAC(g2, "r");
+  gnode sl = SL_MODE(g3, "H")[0];
+  gnode h1 = CONV_WITH_ASMP_SLTAC(sl, rewrite_conv, THM_LIST(store_tree_def));
+  gnode h2 = HANT_EXISTS_SLTAC(h1, "H", "lp2_");
+  gnode h3 = HANT_EXISTS_SLTAC(h2, "H", "rp2_");
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(h3);
+  gnode wit = LIST_EXISTS_SLTAC(dd[0], TERM_LIST(`lp2_:addr`, `rp2_:addr`));
+  AUTO_FRAME_SLTAC(wit);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm unfold_node2 = mk_unfold_node2();
+)]];
+
+[[tc::function(
+thm bal_def = new_fun_definition(
+    `bal (l:tree) (k:int) (r:tree) : tree =
+       (if theight r + 1i < theight l then
+          (if theight (tright l) <= theight (tleft l) then
+             Node (tleft l) (tkey l) (Node (tright l) k r)
+           else
+             Node (Node (tleft l) (tkey l) (tleft (tright l)))
+                  (tkey (tright l))
+                  (Node (tright (tright l)) k r))
+        else if theight l + 1i < theight r then
+          (if theight (tleft r) <= theight (tright r) then
+             Node (Node l k (tleft r)) (tkey r) (tright r)
+           else
+             Node (Node l k (tleft (tleft r)))
+                  (tkey (tleft r))
+                  (Node (tright (tleft r)) (tkey r) (tright r)))
+        else
+          Node l k r)`);
+)]];
+
+[[tc::global(
+int _e_bal = cst_add_const_to_header(`bal`);
+
+thm avl_insert_def = new_rec_definition(tree_ty.rec,
+    `(avl_insert (k:int) (Leaf:tree) = Node Leaf k Leaf) &&
+     (avl_insert (k:int) (Node (l:tree) (x:int) (r:tree)) =
+        (if k < x then bal (avl_insert k l) x r
+         else if x < k then bal l x (avl_insert k r)
+         else Node l x r))`);
+int _e_avl_insert = cst_add_const_to_header(`avl_insert`);
+)]];
+
+[[tc::function(
+void add_fact(const thm th) {
+  thm loc = intro_fact_slrule(th, refl_slrule(`emp`));
+  cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), loc));
+}
+)]];
+
+[[tc::function(
+void apply_ent(const thm ent) {
+  cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), ent));
+}
+)]];
+
+[[tc::function(
+void rw_chunk(const term cur, const thm_list eqs) {
+  thm eq = apply_conversion(rewrite_conv(eqs), cur);
+  apply_ent(eq2ent(eq));
+}
+)]];
+
+[[tc::function(
+void refold_chunk(const term tgt, const thm_list eqs) {
+  thm eq = apply_conversion(rewrite_conv(eqs), tgt);
+  apply_ent(eq2ent(sym_rule(eq)));
+}
+)]];
+
+[[tc::function(
+thm rw_prove(const term gtm, const thm_list ths) {
+  thm eq = apply_conversion(rewrite_conv(ths), gtm);
+  return eqt_elim_rule(eq);
+}
+)]];
+
+[[tc::function(
+static thm mk_rotate_l_height_bound(void) {
+  thm hni = arith_mp(
+      `theight (Node (Node (a:tree) (x:int) (b:tree)) (y:int) (c:tree)) <=
+       1i + theight (Node (a:tree) (x:int) (Node (b:tree) (y:int) (c:tree)))`,
+      THM_LIST(
+          th_node(`a:tree`, `x:int`, `b:tree`),
+          th_node(`b:tree`, `y:int`, `c:tree`),
+          th_node(`Node (a:tree) (x:int) (b:tree)`, `y:int`, `c:tree`),
+          th_node(`a:tree`, `x:int`, `Node (b:tree) (y:int) (c:tree)`),
+          imax_f(`theight (a:tree)`, `theight (b:tree)`),
+          imax_f(`theight (b:tree)`, `theight (c:tree)`),
+          imax_f(`theight (Node (a:tree) (x:int) (b:tree))`, `theight (c:tree)`),
+          imax_f(`theight (a:tree)`, `theight (Node (b:tree) (y:int) (c:tree))`)));
+  return gen_rule(`a:tree`, gen_rule(`x:int`, gen_rule(`b:tree`,
+         gen_rule(`y:int`, gen_rule(`c:tree`, hni)))));
+}
+)]];
+
+[[tc::global(
+thm rotate_l_height_bound = mk_rotate_l_height_bound();
+)]];
+
+[[tc::function(
+static thm mk_rotate_r_height_bound(void) {
+  thm hni = arith_mp(
+      `theight (Node (a:tree) (x:int) (Node (b:tree) (y:int) (c:tree))) <=
+       1i + theight (Node (Node (a:tree) (x:int) (b:tree)) (y:int) (c:tree))`,
+      THM_LIST(
+          th_node(`a:tree`, `x:int`, `b:tree`),
+          th_node(`b:tree`, `y:int`, `c:tree`),
+          th_node(`Node (a:tree) (x:int) (b:tree)`, `y:int`, `c:tree`),
+          th_node(`a:tree`, `x:int`, `Node (b:tree) (y:int) (c:tree)`),
+          imax_f(`theight (a:tree)`, `theight (b:tree)`),
+          imax_f(`theight (b:tree)`, `theight (c:tree)`),
+          imax_f(`theight (Node (a:tree) (x:int) (b:tree))`, `theight (c:tree)`),
+          imax_f(`theight (a:tree)`, `theight (Node (b:tree) (y:int) (c:tree))`)));
+  return gen_rule(`a:tree`, gen_rule(`x:int`, gen_rule(`b:tree`,
+         gen_rule(`y:int`, gen_rule(`c:tree`, hni)))));
+}
+)]];
+
+[[tc::global(
+thm rotate_r_height_bound = mk_rotate_r_height_bound();
+)]];
+
+[[tc::function(
+static thm mk_rotate_l_height_tight(void) {
+  thm hyp = assume_rule(`theight (Node (b:tree) (y:int) (c:tree)) > theight (a:tree)`);
+  thm hni = arith_mp(
+      `theight (Node (Node (a:tree) (x:int) (b:tree)) (y:int) (c:tree)) <=
+       theight (Node (a:tree) (x:int) (Node (b:tree) (y:int) (c:tree)))`,
+      THM_LIST(
+          th_node(`a:tree`, `x:int`, `b:tree`),
+          th_node(`Node (a:tree) (x:int) (b:tree)`, `y:int`, `c:tree`),
+          th_node(`b:tree`, `y:int`, `c:tree`),
+          th_node(`a:tree`, `x:int`, `Node (b:tree) (y:int) (c:tree)`),
+          hyp,
+          imax_f(`theight (a:tree)`, `theight (b:tree)`),
+          imax_f(`theight (Node (a:tree) (x:int) (b:tree))`, `theight (c:tree)`),
+          imax_f(`theight (b:tree)`, `theight (c:tree)`),
+          imax_f(`theight (a:tree)`, `theight (Node (b:tree) (y:int) (c:tree))`)));
+  thm closed = disch_rule(concl(hyp), hni);
+  return gen_rule(`a:tree`, gen_rule(`x:int`, gen_rule(`b:tree`,
+         gen_rule(`y:int`, gen_rule(`c:tree`, closed)))));
+}
+)]];
+
+[[tc::global(
+thm rotate_l_height_tight = mk_rotate_l_height_tight();
+)]];
+
+[[tc::function(
+static thm mk_rotate_r_height_tight(void) {
+  thm hyp = assume_rule(`theight (Node (a:tree) (x:int) (b:tree)) > theight (c:tree)`);
+  thm hni = arith_mp(
+      `theight (Node (a:tree) (x:int) (Node (b:tree) (y:int) (c:tree))) <=
+       theight (Node (Node (a:tree) (x:int) (b:tree)) (y:int) (c:tree))`,
+      THM_LIST(
+          th_node(`a:tree`, `x:int`, `b:tree`),
+          th_node(`Node (a:tree) (x:int) (b:tree)`, `y:int`, `c:tree`),
+          th_node(`b:tree`, `y:int`, `c:tree`),
+          th_node(`a:tree`, `x:int`, `Node (b:tree) (y:int) (c:tree)`),
+          hyp,
+          imax_f(`theight (a:tree)`, `theight (b:tree)`),
+          imax_f(`theight (Node (a:tree) (x:int) (b:tree))`, `theight (c:tree)`),
+          imax_f(`theight (b:tree)`, `theight (c:tree)`),
+          imax_f(`theight (a:tree)`, `theight (Node (b:tree) (y:int) (c:tree))`)));
+  thm closed = disch_rule(concl(hyp), hni);
+  return gen_rule(`a:tree`, gen_rule(`x:int`, gen_rule(`b:tree`,
+         gen_rule(`y:int`, gen_rule(`c:tree`, closed)))));
+}
+)]];
+
+[[tc::global(
+thm rotate_r_height_tight = mk_rotate_r_height_tight();
+)]];
+
+[[tc::function(
+static thm mk_store_tree_pos(void) {
+  gnode root = gnode_new_with_ccl(
+      `!pt t. 0i < theight t ==> (store_tree pt t |-- store_tree pt t ** fact(~(pt==0i)))`);
+  gnode g0 = GEN_TAC(root, "pt");
+  gnode g1 = GEN_TAC(g0, "t");
+  gnode g2 = DISCH_TAC(g1, "Hpos");
+  gnode_list cs = CASES_TAC(g2, `t:tree`, "Ht");
+  thm t_is_leaf = assume_rule(`(t:tree) == Leaf`);
+  thm hpos = assume_rule(`0i < theight (t:tree)`);
+  thm theight_t_is_0 =
+      apply_conversion(rewrite_conv(THM_LIST(t_is_leaf, theight_def)), `theight (t:tree)`);
+  thm bad = arith_mp(`F`, THM_LIST(hpos, theight_t_is_0));
+  CONTR_TAC(cs[0], bad);
+  gnode sl1 = SL_MODE(cs[1], "H")[0];
+  gnode h1 = CONV_WITH_ASMP_SLTAC(sl1, rewrite_conv, THM_LIST(store_tree_def));
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(h1);
+  gnode intro1 = AUTO_INTRO_FACT_SLTAC(dd[0]);
+  gnode pulled = EXISTS_PULL_SLTAC(intro1);
+  gnode wit1 = EXISTS_SLTAC(pulled, `lp_:addr`);
+  gnode wit2 = EXISTS_SLTAC(wit1, `rp_:addr`);
+  gnode_list pp = PURE_SLTAC(wit2);
+  ACCEPT_TAC(pp[0], assume_rule(`~((pt:addr)==0i)`));
+  ACCEPT_TAC(pp[1], assume_rule(`~((pt:addr)==0i)`));
+  AUTO_FRAME_SLTAC(pp[2]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm store_tree_pos = mk_store_tree_pos();
+)]];
+
+_Unsafe void malloc_node(struct tree **out)
+    [[tc::requires(`undef_data_at out Tptr`)]]
+    [[tc::ensures(`exists nq.
+                     data_at out Tptr nq **
+                     fact(~(nq == 0i)) **
+                     undef_data_at (field_addr nq Ttree Fkey) Tint **
+                     undef_data_at (field_addr nq Ttree Fheight) Tint **
+                     undef_data_at (field_addr nq Ttree Fleft) Tptr **
+                     undef_data_at (field_addr nq Ttree Fright) Tptr`)]];
+
+_Unsafe void free_node(struct tree *p)
+    [[tc::params(`kq:int`, `hq:int`, `lq:addr`, `rq:addr`)]]
+    [[tc::requires(`data_at (field_addr p Ttree Fkey) Tint kq **
+                    data_at (field_addr p Ttree Fheight) Tint hq **
+                    data_at (field_addr p Ttree Fleft) Tptr lq **
+                    data_at (field_addr p Ttree Fright) Tptr rq`)]]
+    [[tc::ensures(`emp`)]];
+
+_Safe void imax_p(int u, int v, int *_Borrow out)
+    [[tc::requires(`undef_data_at out Tint`)]]
+    [[tc::ensures(`data_at out Tint (imax u v)`)]];
+
+_Safe void node_height_p(struct tree *_Borrow nd, int *_Borrow out)
+    [[tc::params(`t0:tree`)]]
+    [[tc::requires(`store_tree nd t0 ** undef_data_at out Tint`)]]
+    [[tc::ensures(`store_tree nd t0 ** data_at out Tint (theight t0)`)]];
+
+_Unsafe void left_rotate(struct tree **root)
+    [[tc::params(`a:tree`, `x:int`, `b:tree`, `y:int`, `c:tree`)]]
+    [[tc::requires(`exists pv.
+                      data_at root Tptr pv **
+                      store_tree pv (Node a x (Node b y c)) **
+                      fact(theight (Node (Node a x b) y c) <= 2147483647i)`)]]
+    [[tc::ensures(`exists lrv.
+                     data_at root Tptr lrv **
+                     store_tree lrv (Node (Node a x b) y c)`)]];
+
+_Unsafe void right_rotate(struct tree **root)
+    [[tc::params(`a:tree`, `x:int`, `b:tree`, `y:int`, `c:tree`)]]
+    [[tc::requires(`exists pv.
+                      data_at root Tptr pv **
+                      store_tree pv (Node (Node a x b) y c) **
+                      fact(theight (Node a x (Node b y c)) <= 2147483647i)`)]]
+    [[tc::ensures(`exists rrv.
+                     data_at root Tptr rrv **
+                     store_tree rrv (Node a x (Node b y c))`)]];
+
+_Unsafe void balance(struct tree **root)
+    [[tc::params(`lt:tree`, `kv:int`, `rt:tree`)]]
+    [[tc::requires(`exists pv.
+                      data_at root Tptr pv **
+                      store_tree pv (Node lt kv rt) **
+                      fact(theight (Node lt kv rt) <= 2147483647i)`)]]
+    [[tc::ensures(`exists bv.
+                     data_at root Tptr bv **
+                     store_tree bv (bal lt kv rt) **
+                     fact(theight (bal lt kv rt) <=
+                          theight (Node lt kv rt))`)]];
+
+_Unsafe void insert(struct tree **root, int k)
+    [[tc::params(`t:tree`)]]
+    [[tc::requires(`exists pv.
+                      data_at root Tptr pv **
+                      store_tree pv t **
+                      fact(theight t <= 2147483646i)`)]]
+    [[tc::ensures(`exists qv.
+                     data_at root Tptr qv **
+                     store_tree qv (avl_insert k t) **
+                     fact(theight (avl_insert k t) <= theight t + 1i)`)]];

@@ -1,0 +1,1561 @@
+#pragma once
+
+#include "../cstarstd.th"
+
+[[tc::function(
+static term get_symbolic_state(void) { return cst_get_symbolic_state(); }
+)]];
+
+[[tc::function(
+static void set_symbolic_state(const thm symst_ent) {
+  term symst = cst_get_symbolic_state();
+  thm aligned_symst_ent = symst_ent;
+  term antecedent = dest_sl_ent(concl(aligned_symst_ent)).tm1;
+  if (!equals_term(antecedent, symst)) {
+    aligned_symst_ent = rehant_slrule(aligned_symst_ent, symst);
+  }
+  cst_set_symbolic_state(aligned_symst_ent);
+}
+)]];
+
+[[tc::global(
+thm CAPTURE_DEF =
+    new_fun_definition(`CAPTURE (x:A) : A = x`);
+
+thm KEY_DEF =
+    new_fun_definition(`KEY (x:A) : A = x`);
+
+thm DEFER_DEF =
+    new_fun_definition(`DEFER (x:A) : A = x`);
+)]];
+
+[[tc::global(
+typedef struct operation {
+  const char* name;
+  term_list inputs;
+  term_list consumes;
+  term_list facts;
+  term produce;
+  thm lemma;
+} operation;
+
+typedef struct match_env {
+  term_pair_list bindings;
+  thm_list keys;
+  term_pair_list deferred;
+} match_env;
+)]];
+
+[[tc::global(
+static thm_list normalization_rules = (thm_list)vector_create();
+)]];
+
+[[tc::function(
+static thm try_int_arith_rule(const term proposition) {
+  proof_try_begin();
+  thm result = int_arith_rule(proposition);
+  bool failed = NOT_OK || IS_NULL(result);
+  if (failed) SET_OK();
+  proof_try_end();
+  return failed ? empty_theorem : result;
+}
+)]];
+
+[[tc::function(
+int set_normalization_rules(const thm_list rules) {
+  normalization_rules = (thm_list)vector_copy(rules);
+  return 0;
+}
+)]];
+
+[[tc::function(
+thm solve_eq(const term lhs, const term rhs) {
+  if (equals_term(lhs, rhs)) {
+    return refl_rule(lhs);
+  }
+  if (is_int_type(type_of(lhs)) && is_int_type(type_of(rhs))) {
+    thm arithmetic_eq = try_int_arith_rule(mk_eq(lhs, rhs));
+    if (!IS_NULL(arithmetic_eq)) {
+      return arithmetic_eq;
+    }
+  }
+  {
+    thm lhs_eq = apply_conversion(pure_rewrite_conv(normalization_rules), lhs);
+    thm rhs_eq = apply_conversion(pure_rewrite_conv(normalization_rules), rhs);
+    if (equals_term(dest_eq(concl(lhs_eq)).tm2, dest_eq(concl(rhs_eq)).tm2)) {
+      return trans_rule(lhs_eq, sym_rule(rhs_eq));
+    }
+  }
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+static match_env new_match_env(term_pair_list bindings) {
+  match_env env;
+  env.bindings = bindings;
+  env.keys = (thm_list)vector_create();
+  env.deferred = (term_pair_list)vector_create();
+  return env;
+}
+)]];
+
+[[tc::function(
+static match_env clone_match_env(const match_env env) {
+  match_env copy;
+  copy.bindings = (term_pair_list)vector_copy(env.bindings);
+  copy.keys = (thm_list)vector_copy(env.keys);
+  copy.deferred = (term_pair_list)vector_copy(env.deferred);
+  return copy;
+}
+)]];
+
+[[tc::function(
+static int find_binding(const term_pair_list bindings, const term var) {
+  for (int i = 0; i < vector_size(bindings); ++i) {
+    if (equals_term(bindings[i].snd, var)) return i;
+  }
+  return -1;
+}
+)]];
+
+[[tc::function(
+static bool is_marker(const term tm, const char* name) {
+  if (!is_comb(tm)) return false;
+  term head = dest_comb(tm).tm1;
+  return is_const(head) && strcmp(dest_const(head).s, name) == 0;
+}
+)]];
+
+[[tc::function(
+static term marked_term(const match_env* env, const term marker_arg,
+                              const char* marker_name) {
+  term_list vars = free_vars(marker_arg);
+  for (int i = 0; i < vector_size(vars); ++i) {
+    ENSURE_COND(find_binding(env->bindings, vars[i]) >= 0,
+                "%s pattern term(`%s`) uses unbound variable(`%s`)", marker_name,
+                string_of_term(marker_arg), string_of_term(vars[i]));
+  }
+  return subst(env->bindings, marker_arg);
+err:
+  ERR_FUN_PUTS("marked_term", cstr_term(marker_arg));
+  return empty_term;
+}
+)]];
+
+[[tc::function(
+bool match_pattern(match_env* env, const term pat, const term tm) {
+  if (is_comb(pat)) {
+    term pat_fun = dest_comb(pat).tm1;
+    term pat_arg = dest_comb(pat).tm2;
+    if (is_marker(pat, "CAPTURE")) {
+      ENSURE_COND(is_var(pat_arg), "Pattern variable(`%s`) is not a variable",
+                  string_of_term(pat_arg));
+      if (!equals_type(type_of(pat_arg), type_of(tm))) return false;
+      ENSURE_COND(find_binding(env->bindings, pat_arg) < 0,
+                  "Pattern variable(`%s`) is already bound; use it without a marker",
+                  string_of_term(pat_arg));
+      vector_add(&env->bindings, ((term_pair){tm, pat_arg}));
+      return true;
+    } else if (is_marker(pat, "KEY")) {
+      term expected = marked_term(env, pat_arg, "KEY");
+      if (!equals_type(type_of(tm), type_of(expected))) return false;
+
+      thm eq = equals_term(expected, tm) ? refl_rule(expected) : solve_eq(expected, tm);
+      if (IS_NULL(eq)) return false;
+      vector_add(&env->keys, eq);
+      return true;
+    } else if (is_marker(pat, "DEFER")) {
+      term expected = marked_term(env, pat_arg, "DEFER");
+      if (!equals_type(type_of(tm), type_of(expected))) return false;
+      vector_add(&env->deferred, ((term_pair){expected, tm}));
+      return true;
+    } else {
+      if (!is_comb(tm)) {
+        return false;
+      }
+      term tm_fun = dest_comb(tm).tm1;
+      term tm_arg = dest_comb(tm).tm2;
+      if (!match_pattern(env, pat_fun, tm_fun)) {
+        return false;
+      }
+      if (!match_pattern(env, pat_arg, tm_arg)) {
+        return false;
+      }
+      return true;
+    }
+  } else if (is_var(pat)) {
+    int index = find_binding(env->bindings, pat);
+    if (index >= 0) {
+      return equals_term(env->bindings[index].fst, tm);
+    }
+    ENSURE_COND(false, "Plain pattern variable(`%s`) is unbound; use `CAPTURE %s`",
+                string_of_term(pat), string_of_term(pat));
+  } else if (is_const(pat)) {
+    return equals_term(pat, tm);
+  } else {
+    ENSURE_COND(false, "Abstraction pattern term(`%s`) is not supported", string_of_term(pat));
+  }
+err:
+  ERR_FUN_PUTS("match_pattern", cstr_term(pat), cstr_term(tm));
+  return false;
+}
+)]];
+
+[[tc::function(
+term_list symhp_facts(const term symhp) {
+  term symhp_body = strip_sl_exists(symhp).hp;
+  term_list conjuncts = strip_sl_sep(symhp_body);
+  term_list fact_props = (term_list)vector_create();
+  for (int i = 0; i < vector_size(conjuncts); ++i) {
+    if (is_sl_fact(conjuncts[i])) {
+      vector_add(&fact_props, dest_sl_fact(conjuncts[i]));
+    }
+  }
+  return fact_props;
+}
+)]];
+
+[[tc::function(
+static term mk_imp_chain(const term_list premises, const term conclusion) {
+  term_list chain = (term_list)vector_copy(premises);
+  vector_add(&chain, conclusion);
+  return list_mk_binop(get_imp_op(), chain);
+}
+)]];
+
+[[tc::function(
+static thm discharge_fact(const term_list symhp_fact_props, const term required) {
+  term vc = mk_imp_chain(symhp_fact_props, required);
+
+  proof_try_begin();
+  thm closed = taut_rule(vc);
+  bool failed = NOT_OK || IS_NULL(closed);
+  if (failed) SET_OK();
+  proof_try_end();
+  if (failed) {
+    closed = empty_theorem;
+  }
+
+  if (IS_NULL(closed)) {
+    closed = try_int_arith_rule(vc);
+  }
+  if (IS_NULL(closed)) {
+    closed = cst_add_axiom_to_header(vc);
+  }
+  for (int i = 0; i < vector_size(symhp_fact_props); ++i) {
+    closed = undisch_rule(closed);
+  }
+  return closed;
+}
+)]];
+
+[[tc::function(
+static bool validate_marked_term(const term marker_arg, const term_list bound,
+                                       const char* marker_name) {
+  term_list vars = free_vars(marker_arg);
+  for (int i = 0; i < vector_size(vars); ++i) {
+    ENSURE_COND(term_list_index(bound, vars[i]) >= 0,
+                "%s pattern term(`%s`) uses unbound variable(`%s`)", marker_name,
+                string_of_term(marker_arg), string_of_term(vars[i]));
+  }
+  return true;
+err:
+  ERR_FUN_PUTS("validate_marked_term", cstr_term(marker_arg));
+  return false;
+}
+)]];
+
+[[tc::function(
+static bool validate_pattern(const term pat, term_list* bound) {
+  if (is_marker(pat, "CAPTURE")) {
+    term var = dest_comb(pat).tm2;
+    ENSURE_COND(is_var(var), "Captured pattern argument(`%s`) is not a variable",
+                string_of_term(var));
+    ENSURE_COND(term_list_index(*bound, var) < 0,
+                "Pattern variable(`%s`) is already bound; use it without a marker",
+                string_of_term(var));
+    vector_add(bound, var);
+    return true;
+  }
+
+  if (is_marker(pat, "KEY")) {
+    return validate_marked_term(dest_comb(pat).tm2, *bound, "KEY");
+  }
+
+  if (is_marker(pat, "DEFER")) {
+    return validate_marked_term(dest_comb(pat).tm2, *bound, "DEFER");
+  }
+
+  if (is_comb(pat)) {
+    dest_comb_results comb = dest_comb(pat);
+    if (!validate_pattern(comb.tm1, bound)) return false;
+    return validate_pattern(comb.tm2, bound);
+  }
+
+  if (is_var(pat)) {
+    ENSURE_COND(
+        term_list_index(*bound, pat) >= 0,
+        "Plain pattern variable(`%s`) is unbound; declare it as an input or use `CAPTURE %s`",
+        string_of_term(pat), string_of_term(pat));
+    return true;
+  }
+
+  if (is_const(pat)) {
+    return true;
+  }
+
+  ENSURE_COND(false, "Abstraction pattern term(`%s`) is not supported", string_of_term(pat));
+
+err:
+  ERR_FUN_PUTS("validate_pattern", cstr_term(pat));
+  return false;
+}
+)]];
+
+[[tc::function(
+static term_list operation_terms(const operation op) {
+  term_list terms = (term_list)vector_copy(op.consumes);
+  for (int i = 0; i < vector_size(op.facts); ++i) {
+    vector_add(&terms, op.facts[i]);
+  }
+  vector_add(&terms, op.produce);
+  return terms;
+}
+)]];
+
+[[tc::function(
+term operation_lemma_goal(const operation op) {
+  term consume = list_mk_sl_sep(op.consumes);
+  thm clean_th =
+      apply_conversion(pure_rewrite_conv(THM_LIST(CAPTURE_DEF, KEY_DEF, DEFER_DEF)), consume);
+  term consume_clean = dest_eq(concl(clean_th)).tm2;
+  term ent_tm = mk_binop(sl_ent(), consume_clean, op.produce);
+  ent_tm = mk_imp_chain(op.facts, ent_tm);
+  ent_tm = list_mk_forall(free_vars(ent_tm), ent_tm);
+  return ent_tm;
+}
+)]];
+
+[[tc::function(
+operation operation_new(const char* name, const term_list inputs, const term_list consumes,
+                              const term_list facts, const term produce,
+                              thm (*prove)(const term goal_tm)) {
+  operation op;
+  thm lemma = empty_theorem;
+  op.name = name;
+  op.inputs = (term_list)vector_copy(inputs);
+  op.consumes = (term_list)vector_copy(consumes);
+  op.facts = (term_list)vector_copy(facts);
+  op.produce = produce;
+  op.lemma = empty_theorem;
+
+  for (int i = 0; i < vector_size(op.inputs); ++i) {
+    ENSURE_COND(is_var(op.inputs[i]), "Operation `%s` input(`%s`) is not a variable", name,
+                string_of_term(op.inputs[i]));
+    for (int j = 0; j < i; ++j) {
+      ENSURE_COND(!equals_term(op.inputs[i], op.inputs[j]),
+                  "Operation `%s` declares duplicate input(`%s`)", name,
+                  string_of_term(op.inputs[i]));
+    }
+  }
+
+  term_list bound = (term_list)vector_copy(op.inputs);
+  for (int i = 0; i < vector_size(op.consumes); ++i) {
+    ENSURE_COND(validate_pattern(op.consumes[i], &bound),
+                "Operation `%s` has an invalid consume pattern", name);
+  }
+
+  term_list schema_vars = list_free_vars(operation_terms(op));
+  for (int i = 0; i < vector_size(schema_vars); ++i) {
+    ENSURE_COND(term_list_index(bound, schema_vars[i]) >= 0,
+                "Operation schema variable(`%s`) has no input or capture binding",
+                string_of_term(schema_vars[i]));
+  }
+
+  term goal_tm = operation_lemma_goal(op);
+  lemma = prove(goal_tm);
+  ENSURE_COND(vector_size(hyp(lemma)) == 0, "Lemma for operation `%s` has hypotheses", name);
+  ENSURE_COND(alpha_compare(concl(lemma), goal_tm) == 0,
+              "Lemma for operation `%s` proves the wrong proposition", name);
+  op.lemma = lemma;
+  return op;
+err:
+  ERR_FUN_PUTS("operation_new");
+  return op;
+}
+)]];
+
+#define decl_operation(name, inputs, consumes, facts, produce) \
+  operation name = operation_new(                              \
+      #name, inputs, consumes, facts, produce, name##_proof);  \
+
+[[tc::function(
+static term_pair_list bind_inputs(const operation op, const term_list arguments) {
+  term_pair_list bindings = (term_pair_list)vector_create();
+  ENSURE_COND(vector_size(arguments) == vector_size(op.inputs),
+              "Operation `%s` expects %d input(s), but received %d", op.name,
+              vector_size(op.inputs), vector_size(arguments));
+  for (int i = 0; i < vector_size(op.inputs); ++i) {
+    ENSURE_COND(equals_type(type_of(arguments[i]), type_of(op.inputs[i])),
+                "Operation `%s` argument %d has type `%s`, expected `%s`", op.name, i,
+                cstr_type(type_of(arguments[i])),
+                cstr_type(type_of(op.inputs[i])));
+    vector_add(&bindings, ((term_pair){arguments[i], op.inputs[i]}));
+  }
+  return bindings;
+err:
+  ERR_FUN_PUTS("bind_inputs", cstr_term_list(arguments));
+  return bindings;
+}
+)]];
+
+[[tc::function(
+static term_pair_list freshen_schema(const operation op, const term symhp,
+                                           const term_pair_list input_bindings,
+                                           term_list* consumes) {
+  term_list schema_vars = list_free_vars(operation_terms(op));
+
+  term_list avoid = (term_list)vector_copy(op.inputs);
+  term_list symhp_vars = free_vars(symhp);
+  for (int i = 0; i < vector_size(symhp_vars); ++i) {
+    vector_add(&avoid, symhp_vars[i]);
+  }
+  for (int i = 0; i < vector_size(input_bindings); ++i) {
+    term_list value_vars = free_vars(input_bindings[i].fst);
+    for (int j = 0; j < vector_size(value_vars); ++j) {
+      vector_add(&avoid, value_vars[j]);
+    }
+  }
+
+  term_pair_list renames = (term_pair_list)vector_create();
+  for (int i = 0; i < vector_size(schema_vars); ++i) {
+    term var = schema_vars[i];
+    if (find_binding(input_bindings, var) >= 0) continue;
+    term fresh = variant(avoid, var);
+    vector_add(&avoid, fresh);
+    if (!equals_term(fresh, var)) {
+      vector_add(&renames, ((term_pair){fresh, var}));
+    }
+  }
+
+  *consumes = (term_list)vector_create();
+  for (int i = 0; i < vector_size(op.consumes); ++i) {
+    vector_add(consumes, subst(renames, op.consumes[i]));
+  }
+  return renames;
+}
+)]];
+
+[[tc::function(
+static bool select_resources(const term_list consumes, const term_list resources,
+                                   match_env* env, term_list* selected) {
+  term_list available = (term_list)vector_copy(resources);
+  *selected = (term_list)vector_create();
+
+  for (int i = 0; i < vector_size(consumes); ++i) {
+    term pat = consumes[i];
+    if (is_sl_emp(pat)) {
+      vector_add(selected, sl_emp());
+      continue;
+    }
+
+    bool found = false;
+    for (int j = 0; j < vector_size(available); ++j) {
+      match_env trial = clone_match_env(*env);
+      if (!match_pattern(&trial, pat, available[j])) continue;
+      term resource = available[j];
+      *env = trial;
+      vector_add(selected, resource);
+      vector_erase(available, j, 1);
+      found = true;
+      break;
+    }
+    if (!found) {
+      return false;
+    }
+  }
+
+  return true;
+}
+)]];
+
+[[tc::function(
+bool operation_patterns_match(const operation op, const term symhp,
+                                    const term_list arguments) {
+  term_pair_list input_bindings = bind_inputs(op, arguments);
+  term symhp_body = strip_sl_exists(symhp).hp;
+  term_list available = strip_sl_sep(symhp_body);
+  term_list consumes;
+  freshen_schema(op, symhp, input_bindings, &consumes);
+  match_env env = new_match_env(input_bindings);
+  term_list selected;
+  return select_resources(consumes, available, &env, &selected);
+}
+)]];
+
+[[tc::function(
+static thm align_pattern(const term pat, const term tm, const thm_list keys,
+                               const thm_list deferred_eqs, int* key_index, int* deferred_index) {
+  if (is_marker(pat, "CAPTURE")) {
+    term actual = dest_comb(pat).tm2;
+    ENSURE_COND(equals_term(actual, tm), "CAPTURE value(`%s`) is not candidate(`%s`)",
+                string_of_term(actual), string_of_term(tm));
+    return refl_rule(actual);
+  }
+
+  if (is_marker(pat, "KEY")) {
+    ENSURE_COND(*key_index < vector_size(keys), "Missing KEY equality for pattern(`%s`)",
+                string_of_term(pat));
+    term expected = dest_comb(pat).tm2;
+    thm eq = keys[*key_index];
+    *key_index = *key_index + 1;
+    struct dest_eq_results sides = dest_eq(concl(eq));
+    ENSURE_COND(equals_term(sides.tm1, expected) && equals_term(sides.tm2, tm),
+                "KEY equality(`%s`) does not align pattern(`%s`) with candidate(`%s`)",
+                string_of_thm(eq), string_of_term(pat), string_of_term(tm));
+    return eq;
+  }
+
+  if (is_marker(pat, "DEFER")) {
+    ENSURE_COND(*deferred_index < vector_size(deferred_eqs),
+                "Missing DEFER equality for pattern(`%s`)", string_of_term(pat));
+    term expected = dest_comb(pat).tm2;
+    thm eq = deferred_eqs[*deferred_index];
+    *deferred_index = *deferred_index + 1;
+    struct dest_eq_results sides = dest_eq(concl(eq));
+    ENSURE_COND(equals_term(sides.tm1, expected) && equals_term(sides.tm2, tm),
+                "DEFER equality(`%s`) does not align pattern(`%s`) with candidate(`%s`)",
+                string_of_thm(eq), string_of_term(pat), string_of_term(tm));
+    return eq;
+  }
+
+  if (is_comb(pat)) {
+    ENSURE_COND(is_comb(tm), "Application pattern(`%s`) matched non-application(`%s`)",
+                string_of_term(pat), string_of_term(tm));
+    dest_comb_results pat_comb = dest_comb(pat);
+    dest_comb_results tm_comb = dest_comb(tm);
+    thm fun_eq =
+        align_pattern(pat_comb.tm1, tm_comb.tm1, keys, deferred_eqs, key_index, deferred_index);
+    thm arg_eq =
+        align_pattern(pat_comb.tm2, tm_comb.tm2, keys, deferred_eqs, key_index, deferred_index);
+    return mk_comb_rule(fun_eq, arg_eq);
+  }
+
+  ENSURE_COND(equals_term(pat, tm), "Pattern atom(`%s`) is not candidate atom(`%s`)",
+              string_of_term(pat), string_of_term(tm));
+  return refl_rule(pat);
+err:
+  ERR_FUN_PUTS("align_pattern", cstr_term(pat), cstr_term(tm));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm operation_hconv(const operation op, const term symhp, const term_list arguments) {
+  term_pair_list input_bindings = bind_inputs(op, arguments);
+  term symhp_body = strip_sl_exists(symhp).hp;
+  term_list available = strip_sl_sep(symhp_body);
+  term_list consumes;
+  term_pair_list renames = freshen_schema(op, symhp, input_bindings, &consumes);
+  match_env env = new_match_env(input_bindings);
+  term_list selected;
+  ENSURE_COND(select_resources(consumes, available, &env, &selected),
+              "Operation patterns cannot be matched against unused branch-heap resources");
+
+  term_pair_list all_bindings = env.bindings;
+  thm_list deferred_eqs = (thm_list)vector_create();
+  for (int i = 0; i < vector_size(env.deferred); ++i) {
+    term expected = env.deferred[i].fst;
+    term actual = env.deferred[i].snd;
+    thm eq = equals_term(expected, actual) ? refl_rule(expected) : solve_eq(expected, actual);
+    if (IS_NULL(eq)) {
+      eq = cst_add_axiom_to_header(mk_eq(expected, actual));
+    }
+    vector_add(&deferred_eqs, eq);
+  }
+
+  term_list instantiated_consumes = (term_list)vector_create();
+  for (int i = 0; i < vector_size(consumes); ++i) {
+    vector_add(&instantiated_consumes, subst(all_bindings, consumes[i]));
+  }
+
+  term consume_pat = list_mk_sl_sep(instantiated_consumes);
+  term selected_resources = list_mk_sl_sep(selected);
+  int key_index = 0;
+  int deferred_index = 0;
+  thm selection_eq = align_pattern(consume_pat, selected_resources, env.keys, deferred_eqs,
+                                   &key_index, &deferred_index);
+  ENSURE_COND(key_index == vector_size(env.keys) && deferred_index == vector_size(deferred_eqs),
+              "Not all marker equality evidence was consumed");
+
+  thm local_ent = spec_all_rule(op.lemma);
+  local_ent = inst_rule(renames, local_ent);
+  local_ent = inst_rule(all_bindings, local_ent);
+
+  term_list symhp_fact_props = symhp_facts(symhp);
+  term conclusion = concl(local_ent);
+  while (is_imp(conclusion)) {
+    term required = dest_imp(conclusion).tm1;
+    thm premise_proof = discharge_fact(symhp_fact_props, required);
+    local_ent = match_mp_rule(local_ent, premise_proof);
+    conclusion = concl(local_ent);
+  }
+
+  return trans_slrule(
+    eq2ent(gsym_rule(selection_eq)), local_ent);
+err:
+  ERR_FUN_PUTS("operation_hconv", cstr_term(symhp), cstr_term_list(arguments), cstr_thm(op.lemma));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm rename_exists_hconv(const thm entailment, const term_list existential_names) {
+  ENSURE_COND(!IS_NULL(entailment), "The SL entailment theorem is null");
+  ENSURE_COND(is_sl_ent(concl(entailment)), "Theorem(`%s`) does not conclude an SL entailment",
+              string_of_thm(entailment));
+  term entailment_tm = concl(entailment);
+  term consequent = dest_sl_ent(entailment_tm).tm2;
+  term_list consequent_evs = strip_sl_exists(consequent).vs;
+  ENSURE_COND(vector_size(existential_names) == vector_size(consequent_evs),
+              "Expected %d existential name(s), but received %d", vector_size(consequent_evs),
+              vector_size(existential_names));
+  term consequent_body = strip_sl_exists(consequent).hp;
+  term_list external_vars = term_list_subtract(free_vars(consequent_body), consequent_evs);
+  term_pair_list renames = (term_pair_list)vector_create();
+  for (int i = 0; i < vector_size(consequent_evs); ++i) {
+    ENSURE_COND(is_var(existential_names[i]), "Existential rename(`%s`) is not a variable",
+                string_of_term(existential_names[i]));
+    ENSURE_COND(equals_type(type_of(existential_names[i]), type_of(consequent_evs[i])),
+                "Existential rename(`%s`) has the wrong type",
+                string_of_term(existential_names[i]));
+    ENSURE_COND(term_list_index(external_vars, existential_names[i]) < 0,
+                "Existential rename(`%s`) would capture a free variable",
+                string_of_term(existential_names[i]));
+    for (int j = 0; j < i; ++j) {
+      ENSURE_COND(!equals_term(existential_names[i], existential_names[j]),
+                  "Existential rename(`%s`) is duplicated", string_of_term(existential_names[i]));
+    }
+    vector_add(&renames, ((term_pair){existential_names[i], consequent_evs[i]}));
+  }
+  term renamed_consequent = list_mk_sl_exists(existential_names, subst(renames, consequent_body));
+  thm alpha_eq = alpha_rule(consequent, renamed_consequent);
+  thm alpha_entailment = eq2ent(alpha_eq);
+  return trans_slrule(entailment, alpha_entailment);
+err:
+  ERR_FUN_PUTS("rename_exists_hconv", cstr_thm(entailment), cstr_term_list(existential_names));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm entailment_hconv(const thm theorem) {
+  thm local_ent = undisch_all_rule(theorem);
+  ENSURE_COND(is_sl_ent(concl(local_ent)),
+              "Theorem(`%s`) does not conclude an SL entailment",
+              string_of_thm(local_ent));
+  return local_ent;
+err:
+  ERR_FUN_PUTS("entailment_hconv", cstr_thm(theorem));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm add_facts_hconv(const thm_list fact_theorems) {
+  ENSURE_COND(fact_theorems != NULL, "The fact theorem list is null");
+  thm_list facts = (thm_list)vector_create();
+  term_list produced = (term_list)vector_create();
+  for (int i = 0; i < vector_size(fact_theorems); ++i) {
+    thm fact = undisch_all_rule(fact_theorems[i]);
+    ENSURE_COND(is_bool_type(type_of(concl(fact))),
+                "Theorem(`%s`) does not conclude a proposition",
+                string_of_thm(fact));
+    vector_add(&facts, fact);
+    vector_add(&produced, mk_sl_fact(concl(fact)));
+  }
+
+  thm local_ent = refl_slrule(sl_emp());
+  for (int i = (int)vector_size(facts) - 1; i >= 0; --i) {
+    local_ent = intro_fact_slrule(facts[i], local_ent);
+  }
+  return rehcon_slrule(local_ent, list_mk_sl_sep(produced));
+err:
+  ERR_FUN_PUTS("add_facts_hconv", cstr_thm_list(fact_theorems));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm add_fact_hconv(const thm fact_theorem) {
+  return add_facts_hconv(thm_list_n(1, fact_theorem));
+}
+)]];
+
+[[tc::function(
+static void collect_conjunct_leaves(const thm theorem,
+                                          thm_list *leaves) {
+  if (is_conj(concl(theorem))) {
+    collect_conjunct_leaves(conjunct1_rule(theorem), leaves);
+    collect_conjunct_leaves(conjunct2_rule(theorem), leaves);
+    return;
+  }
+  vector_add(leaves, theorem);
+}
+)]];
+
+[[tc::function(
+thm add_conjuncts_hconv(const thm conjunctive_theorem) {
+  ENSURE_COND(!IS_NULL(conjunctive_theorem),
+              "The conjunctive fact theorem is null");
+  thm opened = undisch_all_rule(conjunctive_theorem);
+  ENSURE_COND(is_bool_type(type_of(concl(opened))),
+              "Theorem(`%s`) does not conclude a proposition",
+              string_of_thm(opened));
+
+  thm_list leaves = (thm_list)vector_create();
+  collect_conjunct_leaves(opened, &leaves);
+  return add_facts_hconv(leaves);
+err:
+  ERR_FUN_PUTS("add_conjuncts_hconv", cstr_thm(conjunctive_theorem));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm add_data_at_range_hconv(const term address, const term ty,
+                                  const term value) {
+  thm range_ent = ispecl_rule(
+      TERM_LIST(address, ty, value), get_data_at_range());
+  return rewrite_rule(
+      THM_LIST(get_min_of_def(), get_max_of_def()), range_ent);
+}
+)]];
+
+[[tc::function(
+thm remove_fact_hconv(const term proposition) {
+  return elim_fact_slrule(proposition, refl_slrule(sl_emp()));
+}
+)]];
+
+[[tc::function(
+thm forget_fact_hconv(const term symhp, const term proposition) {
+  ENSURE_COND(is_sl_prop(symhp), "Term(`%s`) is not a branch symbolic heap", string_of_term(symhp));
+  ENSURE_COND(is_bool_type(type_of(proposition)), "Term(`%s`) is not a proposition",
+              string_of_term(proposition));
+
+  term wanted = mk_sl_fact(proposition);
+  term_list conjuncts = strip_sl_sep(strip_sl_exists(symhp).hp);
+  int occurrences = 0;
+  for (int i = 0; i < vector_size(conjuncts); ++i) {
+    if (alpha_compare(conjuncts[i], wanted) == 0) ++occurrences;
+  }
+
+  thm local_ent = refl_slrule(sl_emp());
+  for (int i = 0; i < occurrences; ++i) {
+    local_ent = elim_fact_slrule(proposition, local_ent);
+  }
+  return local_ent;
+err:
+  ERR_FUN_PUTS("forget_fact_hconv", cstr_term(symhp), cstr_term(proposition));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+static int find_last_pattern_binding(const term_pair_list bindings, const term pattern_var) {
+  for (int i = (int)vector_size(bindings) - 1; i >= 0; --i) {
+    if (equals_term(bindings[i].snd, pattern_var)) return i;
+  }
+  return -1;
+}
+)]];
+
+[[tc::function(
+static bool match_symhp_conjunct_term(const term pattern, const term candidate,
+                                            const term_list schema_vars, term_pair_list* captures,
+                                            term_pair_list* bound_pairs,
+                                            term_list* candidate_bound_vars) {
+  if (!equals_type(type_of(pattern), type_of(candidate))) return false;
+
+  if (is_var(pattern)) {
+    int bound_index = find_last_pattern_binding(*bound_pairs, pattern);
+    if (bound_index >= 0) {
+      return alpha_compare((*bound_pairs)[bound_index].fst, candidate) == 0;
+    }
+
+    if (term_list_index(schema_vars, pattern) >= 0) {
+      for (int i = 0; i < vector_size(*candidate_bound_vars); ++i) {
+        if (var_free_in((*candidate_bound_vars)[i], candidate)) return false;
+      }
+
+      int capture_index = find_binding(*captures, pattern);
+      if (capture_index >= 0) {
+        return alpha_compare((*captures)[capture_index].fst, candidate) == 0;
+      }
+      vector_add(captures, ((term_pair){candidate, pattern}));
+      return true;
+    }
+
+    if (term_list_index(*candidate_bound_vars, candidate) >= 0) return false;
+    return alpha_compare(pattern, candidate) == 0;
+  }
+
+  if (is_const(pattern)) {
+    return is_const(candidate) && alpha_compare(pattern, candidate) == 0;
+  }
+
+  if (is_comb(pattern)) {
+    if (!is_comb(candidate)) return false;
+    dest_comb_results pattern_comb = dest_comb(pattern);
+    dest_comb_results candidate_comb = dest_comb(candidate);
+    return match_symhp_conjunct_term(pattern_comb.tm1, candidate_comb.tm1, schema_vars, captures,
+                                     bound_pairs, candidate_bound_vars) &&
+           match_symhp_conjunct_term(pattern_comb.tm2, candidate_comb.tm2, schema_vars, captures,
+                                     bound_pairs, candidate_bound_vars);
+  }
+
+  if (is_abs(pattern)) {
+    if (!is_abs(candidate)) return false;
+    dest_abs_results pattern_abs = dest_abs(pattern);
+    dest_abs_results candidate_abs = dest_abs(candidate);
+    if (!equals_type(type_of(pattern_abs.v), type_of(candidate_abs.v))) {
+      return false;
+    }
+
+    vector_add(bound_pairs, ((term_pair){candidate_abs.v, pattern_abs.v}));
+    vector_add(candidate_bound_vars, candidate_abs.v);
+    bool matches = match_symhp_conjunct_term(pattern_abs.tm, candidate_abs.tm, schema_vars,
+                                             captures, bound_pairs, candidate_bound_vars);
+    vector_erase(*bound_pairs, vector_size(*bound_pairs) - 1, 1);
+    vector_erase(*candidate_bound_vars, vector_size(*candidate_bound_vars) - 1, 1);
+    return matches;
+  }
+
+  return false;
+}
+)]];
+
+[[tc::function(
+static bool symhp_conjunct_matches_pattern(const term pattern, const term conjunct) {
+  struct strip_abs_results shape = strip_abs(pattern);
+  if (vector_size(shape.vs) == 0) {
+    return alpha_compare(shape.tm, conjunct) == 0;
+  }
+
+  term_pair_list captures = (term_pair_list)vector_create();
+  term_pair_list bound_pairs = (term_pair_list)vector_create();
+  term_list candidate_bound_vars = (term_list)vector_create();
+  if (!match_symhp_conjunct_term(shape.tm, conjunct, shape.vs, &captures, &bound_pairs,
+                                 &candidate_bound_vars)) {
+    return false;
+  }
+
+  term instance = subst(captures, shape.tm);
+  return alpha_compare(instance, conjunct) == 0;
+}
+)]];
+
+[[tc::function(
+static bool symhp_conjunct_matches_any_pattern(const term conjunct,
+                                                     const term_list patterns) {
+  for (int i = 0; i < vector_size(patterns); ++i) {
+    if (symhp_conjunct_matches_pattern(patterns[i], conjunct)) return true;
+  }
+  return false;
+}
+)]];
+
+[[tc::function(
+static bool validate_symhp_conjunct_patterns(const term_list patterns,
+                                                   const char* operation_name) {
+  ENSURE_COND(patterns != NULL, "The branch-heap-conjunct pattern list is null");
+  for (int i = 0; i < vector_size(patterns); ++i) {
+    struct strip_abs_results shape = strip_abs(patterns[i]);
+    ENSURE_COND(is_sl_prop(shape.tm),
+                "Branch-heap-conjunct pattern(`%s`) does not have an SL assertion body",
+                string_of_term(patterns[i]));
+  }
+  return true;
+err:
+  ERR_FUN_PUTS(operation_name, cstr_term_list(patterns));
+  return false;
+}
+)]];
+
+[[tc::function(
+thm convert_conjuncts_hconv(const term symhp, const conv conversion,
+                                  const term_list patterns) {
+  ENSURE_COND(!IS_NULL(conversion), "The conjunct conversion is null");
+  ENSURE_COND(validate_symhp_conjunct_patterns(patterns, "convert_conjuncts_hconv"),
+              "Invalid branch-heap-conjunct pattern list");
+
+  term symhp_body = strip_sl_exists(symhp).hp;
+  term_list conjuncts = strip_sl_sep(symhp_body);
+  thm_list selected_eqs = (thm_list)vector_create();
+  for (int i = 0; i < vector_size(conjuncts); ++i) {
+    if (!symhp_conjunct_matches_any_pattern(conjuncts[i], patterns)) continue;
+
+    thm conjunct_eq = apply_conversion(conversion, conjuncts[i]);
+    ENSURE_OK("Conversion failed on selected branch-heap conjunct(`%s`)",
+              string_of_term(conjuncts[i]));
+    ENSURE_COND(is_eq(concl(conjunct_eq)),
+                "Conversion on branch-heap conjunct(`%s`) did not return an equality",
+                string_of_term(conjuncts[i]));
+    struct dest_eq_results sides = dest_eq(concl(conjunct_eq));
+    ENSURE_COND(alpha_compare(sides.tm1, conjuncts[i]) == 0,
+                "Conversion equality(`%s`) does not start at selected conjunct(`%s`)",
+                string_of_thm(conjunct_eq), string_of_term(conjuncts[i]));
+    ENSURE_COND(is_sl_prop(sides.tm2), "Conversion equality(`%s`) does not produce an SL assertion",
+                string_of_thm(conjunct_eq));
+    vector_add(&selected_eqs, conjunct_eq);
+  }
+
+  if (vector_size(selected_eqs) == 0) {
+    return refl_slrule(list_mk_sl_sep(strip_sl_resources(symhp_body)));
+  }
+
+  thm selected_eq = list_mk_binop_rule(sl_sep(), selected_eqs);
+  return eq2ent(selected_eq);
+err:
+  ERR_FUN_PUTS("convert_conjuncts_hconv", cstr_term(symhp), GRAY("<conv>"),
+               cstr_term_list(patterns));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm abbrev_hconv(const term symhp, const term equation) {
+  ENSURE_COND(is_sl_prop(symhp), "Term(`%s`) is not a branch symbolic heap",
+              string_of_term(symhp));
+  ENSURE_COND(is_eq(equation), "Abbreviation term(`%s`) is not an equation",
+              string_of_term(equation));
+  struct dest_eq_results definition = dest_eq(equation);
+  term variable = definition.tm1;
+  term defining_term = definition.tm2;
+  ENSURE_COND(is_var(variable), "Abbreviation left side(`%s`) is not a variable",
+              string_of_term(variable));
+  ENSURE_COND(!var_free_in(variable, defining_term),
+              "Abbreviation variable(`%s`) occurs in defining term(`%s`)",
+              string_of_term(variable), string_of_term(defining_term));
+
+  strip_sl_exists_results opened = strip_sl_exists(symhp);
+  ENSURE_COND(term_list_index(opened.vs, variable) < 0,
+              "Abbreviation variable(`%s`) is already an outer existential binder",
+              string_of_term(variable));
+  ENSURE_COND(!var_free_in(variable, opened.hp),
+              "Abbreviation variable(`%s`) is not fresh for the branch symbolic heap",
+              string_of_term(variable));
+
+  term_list conjuncts = strip_sl_resources(opened.hp);
+  term_list abbreviated_conjuncts = (term_list)vector_create();
+  int changed = 0;
+  for (int i = 0; i < vector_size(conjuncts); ++i) {
+    term abbreviated = subst_one(variable, defining_term, conjuncts[i]);
+    if (alpha_compare(abbreviated, conjuncts[i]) != 0) ++changed;
+    vector_add(&abbreviated_conjuncts, abbreviated);
+  }
+  if (changed == 0) return refl_slrule(sl_emp());
+
+  term abbreviated_body = list_mk_sl_sep(abbreviated_conjuncts);
+  term reversed_equation = mk_eq(defining_term, variable);
+  term existential_body = mk_sl_sep(mk_sl_fact(reversed_equation), abbreviated_body);
+  term target = mk_sl_exists(variable, existential_body);
+  term instantiated_body = subst_one(defining_term, variable, existential_body);
+
+  thm with_equation = intro_fact_slrule(refl_rule(defining_term),
+                                        refl_slrule(opened.hp));
+  with_equation = rehcon_slrule(with_equation, instantiated_body);
+  ENSURE_COND(!IS_NULL(with_equation),
+              "Abbreviation of term(`%s`) is not reversible",
+              string_of_term(defining_term));
+  return exists_slrule(target, defining_term, with_equation);
+err:
+  ERR_FUN_PUTS("abbrev_hconv", cstr_term(symhp), cstr_term(equation));
+  return empty_theorem;
+}
+)]];
+
+[[tc::global(
+typedef struct occurrence_alignment {
+  bool matches;
+  int selected;
+  term abstracted;
+  thm normalized_eq;
+} occurrence_alignment;
+)]];
+
+[[tc::function(
+static thm prove_selected_candidate(const term candidate, const term defining_term,
+                                          const term_list symhp_fact_props,
+                                          term_list* proved_candidates,
+                                          thm_list* candidate_eqs) {
+  for (int i = 0; i < vector_size(*proved_candidates); ++i) {
+    if (alpha_compare(candidate, (*proved_candidates)[i]) != 0) continue;
+    if (equals_term(candidate, (*proved_candidates)[i])) return (*candidate_eqs)[i];
+    return trans_rule(alpha_rule(candidate, (*proved_candidates)[i]), (*candidate_eqs)[i]);
+  }
+
+  thm candidate_eq;
+  if (alpha_compare(candidate, defining_term) == 0) {
+    candidate_eq = alpha_rule(candidate, defining_term);
+  } else {
+    candidate_eq = solve_eq(candidate, defining_term);
+    if (IS_NULL(candidate_eq)) {
+      candidate_eq = discharge_fact(symhp_fact_props, mk_eq(candidate, defining_term));
+    }
+  }
+  vector_add(proved_candidates, candidate);
+  vector_add(candidate_eqs, candidate_eq);
+  return candidate_eq;
+}
+)]];
+
+[[tc::function(
+static occurrence_alignment align_occurrence_pattern(
+    const term pattern, const term candidate, const term variable,
+    const term defining_term, term_list* active_binders, const bool build_proof,
+    const term_list symhp_fact_props, term_list* proved_candidates,
+    thm_list* candidate_eqs) {
+  occurrence_alignment no_match = {false, 0, empty_term, empty_theorem};
+  if (!equals_type(type_of(pattern), type_of(candidate))) return no_match;
+
+  if (is_var(pattern)) {
+    if (term_list_index(*active_binders, pattern) >= 0) {
+      if (alpha_compare(pattern, candidate) != 0) return no_match;
+      return (occurrence_alignment){true, 0, candidate,
+                                    build_proof ? refl_rule(candidate) : empty_theorem};
+    }
+
+    if (equals_term(pattern, variable)) {
+      thm selected_eq = empty_theorem;
+      if (build_proof) {
+        selected_eq = prove_selected_candidate(candidate, defining_term, symhp_fact_props,
+                                               proved_candidates, candidate_eqs);
+      }
+      return (occurrence_alignment){true, 1, variable, selected_eq};
+    }
+
+    if (term_list_index(*active_binders, candidate) >= 0 ||
+        alpha_compare(pattern, candidate) != 0) {
+      return no_match;
+    }
+    return (occurrence_alignment){true, 0, candidate,
+                                  build_proof ? refl_rule(candidate) : empty_theorem};
+  }
+
+  if (is_const(pattern)) {
+    if (!is_const(candidate) || alpha_compare(pattern, candidate) != 0) return no_match;
+    return (occurrence_alignment){true, 0, candidate,
+                                  build_proof ? refl_rule(candidate) : empty_theorem};
+  }
+
+  if (is_comb(pattern)) {
+    if (!is_comb(candidate)) return no_match;
+    dest_comb_results pattern_comb = dest_comb(pattern);
+    dest_comb_results candidate_comb = dest_comb(candidate);
+    occurrence_alignment fun = align_occurrence_pattern(
+        pattern_comb.tm1, candidate_comb.tm1, variable, defining_term,
+        active_binders, build_proof, symhp_fact_props, proved_candidates,
+        candidate_eqs);
+    if (!fun.matches) return no_match;
+    occurrence_alignment arg = align_occurrence_pattern(
+        pattern_comb.tm2, candidate_comb.tm2, variable, defining_term,
+        active_binders, build_proof, symhp_fact_props, proved_candidates,
+        candidate_eqs);
+    if (!arg.matches) return no_match;
+    return (occurrence_alignment){
+        true, fun.selected + arg.selected, mk_comb(fun.abstracted, arg.abstracted),
+        build_proof ? mk_comb_rule(fun.normalized_eq, arg.normalized_eq)
+                    : empty_theorem};
+  }
+
+  if (is_abs(pattern)) {
+    if (!is_abs(candidate)) return no_match;
+    dest_abs_results pattern_abs = dest_abs(pattern);
+    dest_abs_results candidate_abs = dest_abs(candidate);
+    if (!equals_type(type_of(pattern_abs.v), type_of(candidate_abs.v))) return no_match;
+
+    term fresh = genvar(type_of(pattern_abs.v));
+    term pattern_body = subst_one(fresh, pattern_abs.v, pattern_abs.tm);
+    term candidate_body = subst_one(fresh, candidate_abs.v, candidate_abs.tm);
+    vector_add(active_binders, fresh);
+    occurrence_alignment body = align_occurrence_pattern(
+        pattern_body, candidate_body, variable, defining_term, active_binders,
+        build_proof, symhp_fact_props, proved_candidates, candidate_eqs);
+    vector_erase(*active_binders, vector_size(*active_binders) - 1, 1);
+    if (!body.matches) return no_match;
+
+    thm abstraction_eq = empty_theorem;
+    if (build_proof) {
+      term aligned_candidate = mk_abs(fresh, candidate_body);
+      abstraction_eq = trans_rule(alpha_rule(candidate, aligned_candidate),
+                                  abs_rule(fresh, body.normalized_eq));
+    }
+    return (occurrence_alignment){true, body.selected,
+                                  mk_abs(fresh, body.abstracted), abstraction_eq};
+  }
+
+  return no_match;
+}
+)]];
+
+[[tc::function(
+static bool validate_occurrence_patterns(const term_list patterns,
+                                               const term variable) {
+  ENSURE_COND(patterns != NULL, "The occurrence-abbreviation pattern list is null");
+  for (int i = 0; i < vector_size(patterns); ++i) {
+    ENSURE_COND(is_sl_prop(patterns[i]),
+                "Occurrence-abbreviation pattern(`%s`) is not an SL assertion",
+                string_of_term(patterns[i]));
+    ENSURE_COND(var_free_in(variable, patterns[i]),
+                "Abbreviation variable(`%s`) does not occur free in pattern(`%s`)",
+                string_of_term(variable), string_of_term(patterns[i]));
+  }
+  return true;
+err:
+  ERR_FUN_PUTS("validate_occurrence_patterns", cstr_term_list(patterns),
+               cstr_term(variable));
+  return false;
+}
+)]];
+
+[[tc::function(
+thm abbrev_occurrences_hconv(const term symhp, const term equation,
+                                   const term_list patterns) {
+  ENSURE_COND(is_sl_prop(symhp), "Term(`%s`) is not a branch symbolic heap",
+              string_of_term(symhp));
+  ENSURE_COND(is_eq(equation), "Occurrence-abbreviation term(`%s`) is not an equation",
+              string_of_term(equation));
+  struct dest_eq_results definition = dest_eq(equation);
+  term variable = definition.tm1;
+  term defining_term = definition.tm2;
+  ENSURE_COND(is_var(variable), "Occurrence-abbreviation left side(`%s`) is not a variable",
+              string_of_term(variable));
+  ENSURE_COND(!var_free_in(variable, defining_term),
+              "Abbreviation variable(`%s`) occurs in defining term(`%s`)",
+              string_of_term(variable), string_of_term(defining_term));
+  ENSURE_COND(validate_occurrence_patterns(patterns, variable),
+              "Invalid occurrence-abbreviation pattern list");
+
+  strip_sl_exists_results opened = strip_sl_exists(symhp);
+  ENSURE_COND(term_list_index(opened.vs, variable) < 0,
+              "Abbreviation variable(`%s`) is already an outer existential binder",
+              string_of_term(variable));
+  ENSURE_COND(!var_free_in(variable, opened.hp),
+              "Abbreviation variable(`%s`) is not fresh for the branch symbolic heap",
+              string_of_term(variable));
+
+  term_list conjuncts = strip_sl_resources(opened.hp);
+  term_list selected_patterns = (term_list)vector_create();
+  int selected_conjuncts = 0;
+
+  for (int i = 0; i < vector_size(conjuncts); ++i) {
+    term chosen_pattern = empty_term;
+    term chosen_target = empty_term;
+    for (int j = 0; j < vector_size(patterns); ++j) {
+      term_list active_binders = (term_list)vector_create();
+      term_list unused_candidates = (term_list)vector_create();
+      thm_list unused_eqs = (thm_list)vector_create();
+      occurrence_alignment plan = align_occurrence_pattern(
+          patterns[j], conjuncts[i], variable, defining_term, &active_binders,
+          false, term_list_n(0), &unused_candidates, &unused_eqs);
+      if (!plan.matches) continue;
+      ENSURE_COND(plan.selected > 0,
+                  "Occurrence-abbreviation pattern(`%s`) matched without selecting an occurrence",
+                  string_of_term(patterns[j]));
+      if (IS_NULL(chosen_pattern)) {
+        chosen_pattern = patterns[j];
+        chosen_target = plan.abstracted;
+      } else {
+        ENSURE_COND(alpha_compare(chosen_target, plan.abstracted) == 0,
+                    "Occurrence-abbreviation patterns select conflicting occurrences in conjunct(`%s`)",
+                    string_of_term(conjuncts[i]));
+      }
+    }
+    if (!IS_NULL(chosen_pattern)) ++selected_conjuncts;
+    vector_add(&selected_patterns, chosen_pattern);
+  }
+  if (selected_conjuncts == 0) return refl_slrule(sl_emp());
+
+  term_list symhp_fact_props = symhp_facts(symhp);
+  term_list proved_candidates = (term_list)vector_create();
+  thm_list candidate_eqs = (thm_list)vector_create();
+  thm_list conjunct_eqs = (thm_list)vector_create();
+  term_list abbreviated_conjuncts = (term_list)vector_create();
+  for (int i = 0; i < vector_size(conjuncts); ++i) {
+    if (IS_NULL(selected_patterns[i])) {
+      vector_add(&conjunct_eqs, refl_rule(conjuncts[i]));
+      vector_add(&abbreviated_conjuncts, conjuncts[i]);
+      continue;
+    }
+
+    term_list active_binders = (term_list)vector_create();
+    occurrence_alignment aligned = align_occurrence_pattern(
+        selected_patterns[i], conjuncts[i], variable, defining_term,
+        &active_binders, true, symhp_fact_props, &proved_candidates,
+        &candidate_eqs);
+    ENSURE_COND(aligned.matches && aligned.selected > 0 &&
+                    !IS_NULL(aligned.normalized_eq),
+                "Planned occurrence-abbreviation pattern no longer matches conjunct(`%s`)",
+                string_of_term(conjuncts[i]));
+    vector_add(&conjunct_eqs, aligned.normalized_eq);
+    vector_add(&abbreviated_conjuncts, aligned.abstracted);
+  }
+
+  thm body_eq = list_mk_binop_rule(sl_sep(), conjunct_eqs);
+  term abbreviated_body = list_mk_sl_sep(abbreviated_conjuncts);
+  term reversed_equation = mk_eq(defining_term, variable);
+  term existential_body = mk_sl_sep(mk_sl_fact(reversed_equation), abbreviated_body);
+  term target = mk_sl_exists(variable, existential_body);
+  term instantiated_body = subst_one(defining_term, variable, existential_body);
+
+  thm with_equation = intro_fact_slrule(refl_rule(defining_term), eq2ent(body_eq));
+  with_equation = rehcon_slrule(with_equation, instantiated_body);
+  ENSURE_COND(!IS_NULL(with_equation),
+              "Occurrence abbreviation of term(`%s`) is not reversible",
+              string_of_term(defining_term));
+  return exists_slrule(target, defining_term, with_equation);
+err:
+  ERR_FUN_PUTS("abbrev_occurrences_hconv", cstr_term(symhp), cstr_term(equation),
+               cstr_term_list(patterns));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+static thm add_theorem_assumption(const term assumption, const thm theorem) {
+  return mp_rule(disch_rule(assumption, theorem), assume_rule(assumption));
+}
+)]];
+
+[[tc::function(
+thm substitute_hconv(const term symhp, const thm equation) {
+  thm undisch_equation = undisch_all_rule(equation);
+  ENSURE_COND(is_eq(concl(undisch_equation)),
+              "The substitution theorem(`%s`) does not conclude an equation",
+              string_of_thm(undisch_equation));
+
+  term symhp_body = strip_sl_exists(symhp).hp;
+  term_list conjuncts = strip_sl_sep(symhp_body);
+  term_list equation_hyps = hyp(undisch_equation);
+  term_list hypothesis_facts = (term_list)vector_create();
+  for (int i = 0; i < vector_size(equation_hyps); ++i) {
+    vector_add(&hypothesis_facts, mk_sl_fact(equation_hyps[i]));
+  }
+  term_list target_conjuncts = term_list_subtract(conjuncts, hypothesis_facts);
+  term target = list_mk_sl_sep(target_conjuncts);
+  thm target_eq = apply_conversion(subs_conv(THM_LIST(undisch_equation)), target);
+  for (int i = 0; i < vector_size(equation_hyps); ++i) {
+    target_eq = add_theorem_assumption(equation_hyps[i], target_eq);
+  }
+
+  return eq2ent(target_eq);
+err:
+  ERR_FUN_PUTS("substitute_hconv", cstr_term(symhp), cstr_thm(equation));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm substitute_fact_hconv(const term symhp, const term equation) {
+  ENSURE_COND(is_eq(equation),
+              "Term(`%s`) is not an equation", string_of_term(equation));
+  thm substitution = substitute_hconv(symhp, assume_rule(equation));
+  ENSURE_OK("Could not construct substitution from equality fact(`%s`)",
+            string_of_term(equation));
+  thm consumed = elim_fact_slrule(equation, substitution);
+  return add_theorem_assumption(equation, consumed);
+err:
+  ERR_FUN_PUTS("substitute_fact_hconv", cstr_term(symhp),
+               cstr_term(equation));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm rewrite_hconv(const term symhp, const thm_list rules) {
+  term symhp_body = strip_sl_exists(symhp).hp;
+  term_list conjuncts = strip_sl_sep(symhp_body);
+  term_list target_conjuncts = vector_copy(conjuncts);
+  thm_list checked_rules = (thm_list)vector_create();
+  for (int i = 0; i < vector_size(rules); ++i) {
+    vector_add(&checked_rules, undisch_all_rule(rules[i]));
+    term_list hyps = hyp(checked_rules[i]);
+    for (int j = 0; j < vector_size(hyps); ++j) {
+      hyps[j] = mk_sl_fact(hyps[j]);
+    }
+    target_conjuncts = term_list_subtract(target_conjuncts, hyps);
+  }
+  term target = list_mk_sl_sep(target_conjuncts);
+  thm target_eq = apply_conversion(pure_rewrite_conv(checked_rules), target);
+  for (int i = 0; i < vector_size(checked_rules); ++i) {
+    term_list hyps = hyp(checked_rules[i]);
+    for (int j = 0; j < vector_size(hyps); ++j) {
+      target_eq = add_theorem_assumption(hyps[j], target_eq);
+    }
+  }
+  return eq2ent(target_eq);
+err:
+  ERR_FUN_PUTS("rewrite_hconv", cstr_term(symhp), cstr_thm_list(rules));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm assume_fact_hconv(const term symhp, const term proposition) {
+  term_list symhp_fact_props = symhp_facts(symhp);
+  thm obligation = cst_add_axiom_to_header(mk_imp_chain(symhp_fact_props, proposition));
+  return add_fact_hconv(obligation);
+}
+)]];
+
+[[tc::function(
+thm assert_fact_by_simp_hconv(const term symhp, const term goal_tm,
+                                    const thm_list rules) {
+  term_list symhp_fact_props = symhp_facts(symhp);
+  gnode root = gnode_new_with_ccl(mk_imp_chain(symhp_fact_props, goal_tm));
+  gnode leaf = AUTO_INTROS_TAC(root);
+  leaf = CONV_WITH_ASMP_TAC(leaf, simp_conv, rules);
+  return add_fact_hconv(gnode_prove(root));
+}
+)]];
+
+[[tc::function(
+thm branches_hconv(const term symst, const thm_list local_ents) {
+  ENSURE_COND(is_sl_prop(symst), "Term(`%s`) is not a full symbolic state", string_of_term(symst));
+  ENSURE_COND(local_ents != NULL, "The local_ent list is null");
+  term_list symhps = strip_binop(sl_or(), symst);
+  ENSURE_COND(vector_size(symhps) == vector_size(local_ents),
+              "Expected %d local_ent theorem(s), but received %d", (int)vector_size(symhps),
+              (int)vector_size(local_ents));
+  thm_list symhp_ents = (thm_list)vector_create();
+  for (int i = 0; i < vector_size(symhps); ++i) {
+    ENSURE_COND(!IS_NULL(local_ents[i]), "The local_ent for symbolic heap(`%s`) is null",
+                string_of_term(symhps[i]));
+    thm symhp_ent = local_apply(symhps[i], local_ents[i]);
+    ENSURE_COND(!IS_NULL(symhp_ent), "Could not lift the local_ent for symbolic heap(`%s`)",
+                string_of_term(symhps[i]));
+    vector_add(&symhp_ents, symhp_ent);
+  }
+  thm symst_ent = list_disj_mono_slrule(symhp_ents);
+  return symst_ent;
+err:
+  ERR_FUN_PUTS("branches_hconv", cstr_term(symst), cstr_thm_list(local_ents));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm uniform_branches_hconv(const term symst, const thm local_ent) {
+  term_list symhps = strip_binop(sl_or(), symst);
+  thm_list local_ents = (thm_list)vector_create();
+  for (int i = 0; i < vector_size(symhps); ++i) {
+    vector_add(&local_ents, local_ent);
+  }
+  return branches_hconv(symst, local_ents);
+}
+)]];
+
+#define MAP_SYMHPS_OR_RETURN(symst_out, symhp_name, theorems_out, build_expr)    \
+  do {                                                                           \
+    (symst_out) = get_symbolic_state();                                          \
+    term_list operational_symhps = strip_binop(sl_or(), (symst_out));            \
+    (theorems_out) = (thm_list)vector_create();                                  \
+    for (int operational_i = 0; operational_i < vector_size(operational_symhps); \
+         ++operational_i) {                                                      \
+      term symhp_name = operational_symhps[operational_i];                       \
+      thm operational_theorem = (build_expr);                                    \
+      if (IS_NULL(operational_theorem)) return;                                  \
+      vector_add(&(theorems_out), operational_theorem);                          \
+    }                                                                            \
+  } while (0)
+
+[[tc::function(
+void apply_operation_st(const operation op, const term_list arguments) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, local_ents, operation_hconv(op, symhp, arguments));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void apply_operation_as_st(const operation op, const term_list arguments,
+                                 const term_list existential_names) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(
+      symst, symhp, local_ents,
+      rename_exists_hconv(operation_hconv(op, symhp, arguments), existential_names));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void apply_hconv_st(const thm theorem) {
+  term symst = get_symbolic_state();
+  thm local_ent = entailment_hconv(theorem);
+  if (IS_NULL(local_ent)) return;
+  thm symst_ent = uniform_branches_hconv(symst, local_ent);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void add_facts_st(const thm_list theorems) {
+  term symst = get_symbolic_state();
+  thm local_ent = add_facts_hconv(theorems);
+  if (IS_NULL(local_ent)) return;
+  thm symst_ent = uniform_branches_hconv(symst, local_ent);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+#ifdef CSTAR_USERLIB_V2
+[[tc::function(
+void add_fact_st(const thm theorem) { add_facts_st(thm_list_n(1, theorem)); }
+)]];
+#endif
+
+[[tc::function(
+void add_conjuncts_st(const thm theorem) {
+  apply_hconv_st(add_conjuncts_hconv(theorem));
+}
+)]];
+
+#ifdef CSTAR_USERLIB_V2
+[[tc::function(
+void add_data_at_range_st(const term address, const term ty,
+                                const term value) {
+  apply_hconv_st(add_data_at_range_hconv(address, ty, value));
+}
+)]];
+#endif
+
+[[tc::function(
+void remove_fact_st(const term proposition) {
+  apply_hconv_st(remove_fact_hconv(proposition));
+}
+)]];
+
+[[tc::function(
+void forget_fact_st(const term proposition) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, local_ents, forget_fact_hconv(symhp, proposition));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void assume_fact_st(term proposition) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, local_ents, assume_fact_hconv(symhp, proposition));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void convert_conjuncts_st(const conv conversion, const term_list patterns) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, local_ents,
+                       convert_conjuncts_hconv(symhp, conversion, patterns));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void abbrev_st(const term equation) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, local_ents,
+                       abbrev_hconv(symhp, equation));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void abbrev_occurrences_st(const term equation, const term_list patterns) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, local_ents,
+                       abbrev_occurrences_hconv(symhp, equation, patterns));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void rename_exists_st(const term_list existential_names) {
+  term symst;
+  thm_list symhp_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, symhp_ents,
+                       rename_exists_hconv(refl_slrule(symhp), existential_names));
+  thm symst_ent = list_disj_mono_slrule(symhp_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void substitute_st(const thm equation) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, local_ents, substitute_hconv(symhp, equation));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void substitute_fact_st(const term equation) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, local_ents, substitute_fact_hconv(symhp, equation));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void rewrite_st(const thm_list rules) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, local_ents, rewrite_hconv(symhp, rules));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];
+
+[[tc::function(
+void assert_fact_by_simp_st(const term goal_tm, const thm_list rules) {
+  term symst;
+  thm_list local_ents;
+  MAP_SYMHPS_OR_RETURN(symst, symhp, local_ents, assert_fact_by_simp_hconv(symhp, goal_tm, rules));
+  thm symst_ent = branches_hconv(symst, local_ents);
+  if (IS_NULL(symst_ent)) return;
+  set_symbolic_state(symst_ent);
+}
+)]];

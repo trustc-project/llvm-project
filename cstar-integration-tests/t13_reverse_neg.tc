@@ -1,0 +1,89 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t13_reverse_pos.tc: in reverse, `v = t;` is mutated to
+// `v = 0;`, so cuts the traversal after one step, so the result is not `REVERSE l`.
+#include "userlib_v1/common.th"
+#include "operational/operational.th"
+#include "list.th"
+
+[[tc::global(
+int _e_reverse = cst_add_const_to_header(`REVERSE:(A)list->(A)list`);
+int _e_append = cst_add_const_to_header(`APPEND:(A)list->(A)list->(A)list`);
+)]];
+
+[[tc::function(
+thm mk_reverse_step(void) {
+  gnode root = gnode_new_with_ccl(
+      `!hv_ (rl_:(int)list) tl_. REVERSE (hv_::rl_) ++ tl_ == REVERSE rl_ ++ (hv_::tl_)`);
+  CONV_TAC(root, rewrite_conv(THM_LIST(get_theorem_by_name("REVERSE"),
+                  gsym_rule(get_theorem_by_name("APPEND_ASSOC")),
+                  get_theorem_by_name("APPEND_SING"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm reverse_step = mk_reverse_step();
+)]];
+
+_Unsafe struct list *reverse(struct list *p)
+    [[tc::params(`l:(int)list`)]]
+    [[tc::requires(`sll p l`)]]
+    [[tc::ensures(`sll __return (REVERSE l)`)]]
+{
+  struct list *w = 0;
+  struct list *v = p;
+
+  [[tc::proof(
+    apply_operation_st(sll_nil_intro, term_list_n(0));
+    thm eq0 = apply_conversion(
+        rewrite_conv(THM_LIST(get_theorem_by_name("REVERSE"), get_theorem_by_name("APPEND"))),
+        `REVERSE ([]:(int)list) ++ l`);
+    add_fact_st(sym_rule(eq0));
+  )]];
+
+  while (v != 0)
+      [[tc::invariant(`exists wv_ vv_ rl_ sl_.
+          data_at p__addr Tptr p__pre **
+          data_at w__addr Tptr wv_ **
+          data_at v__addr Tptr vv_ **
+          sll wv_ rl_ ** sll vv_ sl_ **
+          fact(l == REVERSE rl_ ++ sl_)`)]]
+  {
+    [[tc::proof(
+      apply_operation_as_st(sll_unfold, TERM_LIST(`vv_:addr`),
+          TERM_LIST(`hv_:int`, `tl_:(int)list`, `q_:addr`));
+    )]];
+    struct list *t = v->tail;
+    v->tail = w;
+    w = v;
+    v = 0;
+    [[tc::proof(
+      apply_operation_st(sll_fold, TERM_LIST(`vv_:addr`));
+      thm h_inv = assume_rule(`l == REVERSE (rl_:(int)list) ++ (sl_:(int)list)`);
+      thm h_split = assume_rule(`(sl_:(int)list) == hv_::tl_`);
+      thm step1 = rewrite_rule(THM_LIST(h_split), h_inv);
+      thm rstep = spec_rule(`tl_:(int)list`, spec_rule(`rl_:(int)list`,
+                    spec_rule(`hv_:int`, reverse_step)));
+      thm final_eq = trans_rule(step1, sym_rule(rstep));
+      add_fact_st(final_eq);
+    )]];
+  }
+
+  [[tc::proof(
+    apply_operation_st(sll_null, TERM_LIST(`vv_:addr`));
+    thm h_inv = assume_rule(`l == REVERSE (rl_:(int)list) ++ (sl_:(int)list)`);
+    thm h_nil = assume_rule(`(sl_:(int)list) == ([]:(int)list)`);
+    thm step1 = rewrite_rule(THM_LIST(h_nil, get_theorem_by_name("APPEND_NIL")), h_inv);
+    thm rl_eq = sym_rule(apply_conversion(
+        rewrite_conv(THM_LIST(step1, get_theorem_by_name("REVERSE_REVERSE"))),
+        `REVERSE (l:(int)list)`));
+    add_fact_st(rl_eq);
+    apply_operation_st(sll_congr, TERM_LIST(`wv_:addr`, `REVERSE (l:(int)list)`));
+  )]];
+
+  [[tc::proof(
+    apply_operation_st(sll_null_emp, TERM_LIST(`vv_:addr`));
+  )]];
+  return w;
+}

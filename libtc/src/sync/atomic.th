@@ -1,0 +1,71 @@
+#ifndef LIBTC_SYNC_ATOMIC_HTC
+#define LIBTC_SYNC_ATOMIC_HTC
+
+#include <stdatomic.h>
+
+typedef enum __attribute__((enum_extensibility(closed))) LoadOrder {
+    LoadRelaxed = memory_order_relaxed,
+    LoadConsume = memory_order_consume,
+    LoadAcquire = memory_order_acquire,
+    LoadSeqCst  = memory_order_seq_cst,
+} LoadOrder;
+
+typedef enum __attribute__((enum_extensibility(closed))) StoreOrder {
+    StoreRelaxed = memory_order_relaxed,
+    StoreRelease = memory_order_release,
+    StoreSeqCst  = memory_order_seq_cst,
+} StoreOrder;
+
+// C read-modify-write operations accept every memory_order value.
+typedef enum __attribute__((enum_extensibility(closed))) RmwOrder {
+    RmwRelaxed = memory_order_relaxed,
+    RmwConsume = memory_order_consume,
+    RmwAcquire = memory_order_acquire,
+    RmwRelease = memory_order_release,
+    RmwAcqRel  = memory_order_acq_rel,
+    RmwSeqCst  = memory_order_seq_cst,
+} RmwOrder;
+
+_Owned struct AtomicI32 {
+_Public:
+    atomic_int v;
+};
+
+_Safe AtomicI32 AtomicI32::new(int initial) {
+    AtomicI32 a = {0};
+    _Unsafe { atomic_init(&a.v, initial); }
+    return a;
+}
+
+_Safe int AtomicI32::load(const This *_Borrow this, LoadOrder order) {
+    _Unsafe {
+        const atomic_int *p = &this->v;
+        return atomic_load_explicit(p, (memory_order)order);
+    }
+}
+
+_Safe void AtomicI32::store(const This *_Borrow this, int val, StoreOrder order) {
+    _Unsafe {
+        AtomicI32 *a = (AtomicI32 *)(void *)this;
+        atomic_int *p = &a->v;
+        atomic_store_explicit(p, val, (memory_order)order);
+    }
+}
+
+_Safe int AtomicI32::fetch_add(const This *_Borrow this, int delta, RmwOrder order) {
+    _Unsafe {
+        AtomicI32 *a = (AtomicI32 *)(void *)this;
+        atomic_int *p = &a->v;
+        return atomic_fetch_add_explicit(p, delta, (memory_order)order);
+    }
+}
+
+_Safe int AtomicI32::fetch_sub(const This *_Borrow this, int delta, RmwOrder order) {
+    _Unsafe {
+        AtomicI32 *a = (AtomicI32 *)(void *)this;
+        atomic_int *p = &a->v;
+        return atomic_fetch_sub_explicit(p, delta, (memory_order)order);
+    }
+}
+
+#endif

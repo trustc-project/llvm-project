@@ -1,0 +1,12 @@
+// RUN: cp %s %t.tc
+// RUN: clangd --check=%t.tc 2>&1 | FileCheck %s
+
+_Trait Print {
+  void print(This * _Borrow this);
+};
+
+_Trait Print_Owned {
+  void print(This * _Owned this);
+};
+
+// CHECK: All checks completed, 0 errors

@@ -1,0 +1,144 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+#include "operational/operational.th"
+#include "list.th"
+#include "userlib_v1/wand_frame.th"
+
+[[tc::global(
+int _e_append = cst_add_const_to_header(`APPEND:(A)list->(A)list->(A)list`);
+
+thm ctx_def = new_fun_definition(
+    `ctx (cur:addr) (root:addr) (rest:(int)list) (whole:(int)list) (suffix:(int)list) : hprop =
+       ((sll cur (APPEND rest suffix)) -* (sll root (APPEND whole suffix)))`);
+int _e_ctx = cst_add_const_to_header(`ctx`);
+)]];
+
+[[tc::function(
+static thm mk_node_fold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ hv_ tl_ q_. ~(p_==0i) ==>
+         ((data_at (field_addr p_ Tlist Fhead) Tint hv_ **
+           data_at (field_addr p_ Tlist Ftail) Tptr q_) **
+          sll q_ tl_
+          |-- sll p_ (hv_::tl_))`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "hv_");
+  gnode g2 = GEN_TAC(g1, "tl_");
+  gnode g3 = GEN_TAC(g2, "q_");
+  gnode g4 = DISCH_TAC(g3, "Hne");
+  gnode_list sl = SL_MODE(g4, "(Hh * Ht) * Hs");
+  gnode consq = HCON_CONV_SLTAC(sl[0], rewrite_conv(THM_LIST(sll_def)));
+  gnode consq2 = EXISTS_SLTAC(consq, `q_:addr`);
+  gnode_list pp = PURE_SLTAC(consq2);
+  ACCEPT_TAC(pp[0], assume_rule(`~((p_:addr) == 0i)`));
+  AUTO_FRAME_SLTAC(pp[1]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm node_fold_rule = mk_node_fold();
+)]];
+
+_Unsafe struct list *append(struct list *p, struct list *q)
+    [[tc::params(`l1:(int)list`, `l2:(int)list`)]]
+    [[tc::requires(`sll p l1 ** sll q l2`)]]
+    [[tc::ensures(`sll __return (APPEND l1 l2)`)]]
+{
+  if (p == 0) {
+    [[tc::proof(
+      apply_operation_st(sll_null, TERM_LIST(`p__pre:addr`));
+      thm h_l1nil = assume_rule(`(l1:(int)list) == []`);
+      thm l2_eq = sym_rule(apply_conversion(
+          rewrite_conv(THM_LIST(h_l1nil, get_theorem_by_name("APPEND"))),
+          `(l1:(int)list) ++ l2`));
+      add_fact_st(l2_eq);
+      apply_operation_st(sll_congr, TERM_LIST(`q__pre:addr`, `APPEND (l1:(int)list) l2`));
+      apply_operation_st(sll_null_emp, TERM_LIST(`p__pre:addr`));
+    )]];
+    return q;
+  };
+  struct list *cur = p;
+  [[tc::proof(
+    apply_operation_as_st(sll_unfold, TERM_LIST(`p__pre:addr`),
+        TERM_LIST(`hd_:int`, `suf_:(int)list`, `nx_:addr`));
+
+    thm unfold_fact = assume_rule(`(l1:(int)list) == hd_::suf_`);
+    thm eqQP = apply_conversion(rewrite_conv(THM_LIST(sym_rule(unfold_fact))),
+        `sll p__pre (APPEND ((hd_:int)::(suf_:(int)list)) l2)`);
+    thm ctx_wand = intro_wand_slrule(
+        `sll p__pre (APPEND ((hd_:int)::(suf_:(int)list)) l2)`,
+        eq2ent(eqQP));
+
+    thm ctx_unfold_eq = apply_conversion(rewrite_conv(THM_LIST(ctx_def)),
+        `ctx p__pre p__pre ((hd_:int)::(suf_:(int)list)) l1 l2`);
+    thm ctx_established = trans_slrule(ctx_wand, eq2ent(sym_rule(ctx_unfold_eq)));
+
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), ctx_established));
+)]];
+  while (cur->tail != 0)
+      [[tc::invariant(`exists cv_ hd_ nx_ suf_.
+          data_at p__addr Tptr p__pre **
+          data_at q__addr Tptr q__pre **
+          data_at cur__addr Tptr cv_ **
+          ctx cv_ p__pre (CONS hd_ suf_) l1 l2 **
+          data_at (field_addr cv_ Tlist Fhead) Tint hd_ **
+          data_at (field_addr cv_ Tlist Ftail) Tptr nx_ **
+          sll nx_ suf_ **
+          sll q__pre l2 **
+          fact(~(cv_ == 0i))`)]]
+  {
+    cur = cur->tail;
+    [[tc::proof(
+      thm rebuild = undisch_rule(
+          spec_rule(`nx_:addr`,
+            spec_rule(`APPEND (suf_:(int)list) l2`,
+              spec_rule(`hd_:int`,
+                spec_rule(`cv_:addr`, node_fold_rule)))));
+      term layer_tm = dest_sl_sep(dest_sl_ent(concl(rebuild)).tm1).tm1;
+
+      thm transported = wand_frame_transport(rebuild,
+          `sll p__pre (APPEND (l1:(int)list) l2)`);
+
+      thm eq_cur = apply_conversion(
+          rewrite_conv(THM_LIST(ctx_def, get_theorem_by_name("APPEND"))),
+          `ctx cv_ p__pre ((hd_:int)::(suf_:(int)list)) l1 l2`);
+
+      thm step1 = frame_left_slrule(layer_tm, eq2ent(eq_cur));
+      thm step2 = trans_slrule(step1, transported);
+
+      thm eq_next = apply_conversion(rewrite_conv(THM_LIST(ctx_def)),
+          `ctx nx_ p__pre (suf_:(int)list) l1 l2`);
+
+      thm step3 = trans_slrule(step2, eq2ent(sym_rule(eq_next)));
+
+      cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), step3));
+
+      apply_operation_as_st(sll_unfold, TERM_LIST(`nx_:addr`),
+          TERM_LIST(`hd2_:int`, `suf2_:(int)list`, `nx2_:addr`));
+
+      thm suf_eq = assume_rule(`(suf_:(int)list) == hd2_::suf2_`);
+      thm eq_rest = apply_conversion(rewrite_conv(THM_LIST(suf_eq)),
+          `ctx nx_ p__pre (suf_:(int)list) l1 l2`);
+      cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), eq2ent(eq_rest)));
+    )]];
+  }
+  cur->tail = q;
+  [[tc::proof(
+    apply_operation_st(sll_null, TERM_LIST(`nx_:addr`));
+    apply_operation_st(sll_fold, TERM_LIST(`cv_:addr`));
+    apply_operation_st(sll_null_emp, TERM_LIST(`nx_:addr`));
+
+    thm suf_nil = assume_rule(`(suf_:(int)list) == ([]:(int)list)`);
+    thm eq_final = apply_conversion(
+        rewrite_conv(THM_LIST(ctx_def, suf_nil, get_theorem_by_name("APPEND"))),
+        `ctx cv_ p__pre ((hd_:int)::(suf_:(int)list)) l1 l2`);
+
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), eq2ent(eq_final)));
+
+    thm applied = wand_frame_apply(`sll cv_ ((hd_:int)::l2)`,
+        `sll p__pre (APPEND (l1:(int)list) l2)`);
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), applied));
+  )]];
+  return p;
+}

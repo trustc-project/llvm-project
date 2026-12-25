@@ -1,0 +1,20 @@
+// verify_all: expect-error=Cannot derive the precondition of Memory Read
+// Source: Juliet CWE562_Return_of_Stack_Variable_Address__return_buf_01.c, `_bad`.
+#include "userlib_v3/veriftime.th"
+
+_Unsafe int *cwe562_helper_bad(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+{
+    int localValue = 42;
+    return &localValue;
+}
+
+_Unsafe int cwe562_return_buf_bad(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 42i)`)))]]
+{
+    int *data = cwe562_helper_bad();
+    int value = *data;
+    return value;
+}

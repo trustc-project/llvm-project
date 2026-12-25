@@ -1,0 +1,312 @@
+// verify_all: expect-vcs=0
+// Source: SVCOMP pthread/sync01 (unreach-call: TRUE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+#include "concur/ghostbit.th"
+
+int num;
+int gM;
+int gEmpty;
+int gFull;
+int gr1;
+int gr2;
+
+_Safe void __VERIFIER_assert(int cond)
+    [[tc::requires(`fact(~(cond == 0i))`)]]
+    [[tc::ensures(`emp`)]]
+;
+
+[[tc::global(
+thm sy_inv_def = cst_new_fun_definition(
+    "sy_inv",
+    `sy_inv (c:addr) (h1:addr) (h2:addr) -|-
+        exists (n:int) (r1:int) (r2:int).
+            data_at c Tint n ** greg h1 r1 ** greg h2 r2 **
+            fact(0i <= r1) ** fact(r1 <= 1i) **
+            fact(-- 1i <= r2) ** fact(r2 <= 0i) **
+            fact(n == 1i + r1 + r2)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm sy_inv_at(void) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`num__addr:addr`, `c:addr`},
+        (term_pair){`gr1__addr:addr`, `h1:addr`},
+        (term_pair){`gr2__addr:addr`, `h2:addr`}), sy_inv_def);
+}
+)]];
+
+[[tc::function(
+thm sy_inv_fold(const term wn, const term w1, const term w2) {
+    term body = `data_at num__addr Tint ${wn:int} **
+                 greg gr1__addr ${w1:int} ** greg gr2__addr ${w2:int} **
+                 fact(0i <= ${w1:int}) ** fact(${w1:int} <= 1i) **
+                 fact(-- 1i <= ${w2:int}) ** fact(${w2:int} <= 0i) **
+                 fact(${wn:int} == 1i + ${w1:int} + ${w2:int})`;
+    thm ent = refl_slrule(body);
+    ent = exists_slrule(
+        `exists (r2:int).
+            data_at num__addr Tint ${wn:int} **
+            greg gr1__addr ${w1:int} ** greg gr2__addr r2 **
+            fact(0i <= ${w1:int}) ** fact(${w1:int} <= 1i) **
+            fact(-- 1i <= r2) ** fact(r2 <= 0i) **
+            fact(${wn:int} == 1i + ${w1:int} + r2)`,
+        w2, ent);
+    ent = exists_slrule(
+        `exists (r1:int) (r2:int).
+            data_at num__addr Tint ${wn:int} **
+            greg gr1__addr r1 ** greg gr2__addr r2 **
+            fact(0i <= r1) ** fact(r1 <= 1i) **
+            fact(-- 1i <= r2) ** fact(r2 <= 0i) **
+            fact(${wn:int} == 1i + r1 + r2)`,
+        w1, ent);
+    ent = exists_slrule(
+        `exists (n:int) (r1:int) (r2:int).
+            data_at num__addr Tint n **
+            greg gr1__addr r1 ** greg gr2__addr r2 **
+            fact(0i <= r1) ** fact(r1 <= 1i) **
+            fact(-- 1i <= r2) ** fact(r2 <= 0i) **
+            fact(n == 1i + r1 + r2)`,
+        wn, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(sy_inv_at())));
+}
+)]];
+
+[[tc::global(
+thm sy1pre_def = cst_new_fun_definition(
+    "sy1pre",
+    `sy1pre (l:addr) (c:addr) (h1:addr) (h2:addr) (y:addr) -|-
+        is_lock l (sy_inv c h1 h2) ** greg_tok h1 0i`,
+    `:addr->addr->addr->addr->addr->hprop`);
+
+thm sy1post_def = cst_new_fun_definition(
+    "sy1post",
+    `sy1post (l:addr) (c:addr) (h1:addr) (h2:addr) (y:addr) -|-
+        is_lock_frozen l (sy_inv c h1 h2) ** greg_tok h1 1i`,
+    `:addr->addr->addr->addr->addr->hprop`);
+
+thm sy2pre_def = cst_new_fun_definition(
+    "sy2pre",
+    `sy2pre (l:addr) (c:addr) (h1:addr) (h2:addr) (y:addr) -|-
+        is_lock l (sy_inv c h1 h2) ** greg_tok h2 0i`,
+    `:addr->addr->addr->addr->addr->hprop`);
+
+thm sy2post_def = cst_new_fun_definition(
+    "sy2post",
+    `sy2post (l:addr) (c:addr) (h1:addr) (h2:addr) (y:addr) -|-
+        is_lock_frozen l (sy_inv c h1 h2) ** greg_tok h2 (-- 1i)`,
+    `:addr->addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm syfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`gM__addr:addr`, `l:addr`},
+        (term_pair){`num__addr:addr`, `c:addr`},
+        (term_pair){`gr1__addr:addr`, `h1:addr`},
+        (term_pair){`gr2__addr:addr`, `h2:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int thread1(int *x)
+    [[tc::requires(`sy1pre gM__addr num__addr gr1__addr gr2__addr x`)]]
+    [[tc::ensures(`sy1post gM__addr num__addr gr1__addr gr2__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(syfam_at(sy1pre_def, `x__pre:addr`)));)]];
+
+    spinlock_lock(&_Mut gM);
+    [[tc::proof(apply_hconv_st(eq2ent(sy_inv_at()));)]];
+
+    while (num > 0)
+        [[tc::invariant(`exists (n:int) (r1:int) (r2:int).
+        data_at x__addr Tptr x__pre **
+        data_at num__addr Tint n **
+        greg gr1__addr r1 ** greg gr2__addr r2 **
+        greg_tok gr1__addr 0i **
+        fact(0i <= r1) ** fact(r1 <= 1i) **
+        fact(-- 1i <= r2) ** fact(r2 <= 0i) **
+        fact(n == 1i + r1 + r2) **
+        locked gM__addr **
+        is_lock gM__addr (sy_inv num__addr gr1__addr gr2__addr)
+    `)]]
+    {
+        [[tc::proof(apply_hconv_st(sy_inv_fold(`n:int`, `r1:int`, `r2:int`));)]];
+        [[tc::where(`RI:hprop`, `sy_inv num__addr gr1__addr gr2__addr`)]]
+        cond_wait(&_Mut gEmpty, &_Mut gM);
+        [[tc::proof(apply_hconv_st(eq2ent(sy_inv_at()));)]];
+    }
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gr1__addr:addr`, `r1:int`, `0i`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `n == 1i + r1 + r2 ==> r1 == 0i ==> -- 1i <= r2 ==> 0i <= n`));
+    )]];
+
+    num = num + 1;
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gr1__addr:addr`, `r1:int`, `0i`, `1i`), greg_set));
+        add_fact_st(int_arith_rule(
+            `n == 1i + r1 + r2 ==> r1 == 0i ==> n + 1i == 1i + 1i + r2`));
+        add_fact_st(int_arith_rule(`0i <= 1i`));
+        add_fact_st(int_arith_rule(`1i <= 1i`));
+        apply_hconv_st(sy_inv_fold(`n + 1i`, `1i`, `r2:int`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `sy_inv num__addr gr1__addr gr2__addr`)]]
+    spinlock_unlock(&_Mut gM);
+
+    cond_signal(&_Mut gFull);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `gM__addr:addr`, `sy_inv num__addr gr1__addr gr2__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(syfam_at(sy1post_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int thread2(int *x)
+    [[tc::requires(`sy2pre gM__addr num__addr gr1__addr gr2__addr x`)]]
+    [[tc::ensures(`sy2post gM__addr num__addr gr1__addr gr2__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(syfam_at(sy2pre_def, `x__pre:addr`)));)]];
+
+    spinlock_lock(&_Mut gM);
+    [[tc::proof(apply_hconv_st(eq2ent(sy_inv_at()));)]];
+
+    while (num == 0)
+        [[tc::invariant(`exists (n:int) (r1:int) (r2:int).
+        data_at x__addr Tptr x__pre **
+        data_at num__addr Tint n **
+        greg gr1__addr r1 ** greg gr2__addr r2 **
+        greg_tok gr2__addr 0i **
+        fact(0i <= r1) ** fact(r1 <= 1i) **
+        fact(-- 1i <= r2) ** fact(r2 <= 0i) **
+        fact(n == 1i + r1 + r2) **
+        locked gM__addr **
+        is_lock gM__addr (sy_inv num__addr gr1__addr gr2__addr)
+    `)]]
+    {
+        [[tc::proof(apply_hconv_st(sy_inv_fold(`n:int`, `r1:int`, `r2:int`));)]];
+        [[tc::where(`RI:hprop`, `sy_inv num__addr gr1__addr gr2__addr`)]]
+        cond_wait(&_Mut gFull, &_Mut gM);
+        [[tc::proof(apply_hconv_st(eq2ent(sy_inv_at()));)]];
+    }
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gr2__addr:addr`, `r2:int`, `0i`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `n == 1i + r1 + r2 ==> r2 == 0i ==> 0i <= r1 ==> 1i <= n \/ n <= 0i`));
+        add_fact_st(int_arith_rule(
+            `n == 1i + r1 + r2 ==> r2 == 0i ==> 0i <= r1 ==> 0i < n + 1i`));
+    )]];
+
+    num = num - 1;
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gr2__addr:addr`, `r2:int`, `0i`, `-- 1i`), greg_set));
+        add_fact_st(int_arith_rule(
+            `n == 1i + r1 + r2 ==> r2 == 0i ==> n - 1i == 1i + r1 + -- 1i`));
+        add_fact_st(int_arith_rule(`-- 1i <= -- 1i`));
+        add_fact_st(int_arith_rule(`-- 1i <= 0i`));
+        apply_hconv_st(sy_inv_fold(`n - 1i`, `r1:int`, `-- 1i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `sy_inv num__addr gr1__addr gr2__addr`)]]
+    spinlock_unlock(&_Mut gM);
+
+    cond_signal(&_Mut gEmpty);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `gM__addr:addr`, `sy_inv num__addr gr1__addr gr2__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(syfam_at(sy2post_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe void sy_newlock(int *lk)
+    [[tc::requires(`data_at num__addr Tint 1i`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock lk (sy_inv num__addr gr1__addr gr2__addr)`,
+           `greg_tok gr1__addr 0i`, `greg_tok gr2__addr 0i`)))]]
+;
+
+_Unsafe int sy_main(int *t1, int *t2)
+    [[tc::requires(`data_at num__addr Tint 0i`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock gM__addr (sy_inv num__addr gr1__addr gr2__addr)`,
+           `sy1post gM__addr num__addr gr1__addr gr2__addr t1`,
+           `sy2post gM__addr num__addr gr1__addr gr2__addr t2`,
+           `fact(__return == 0i)`)))]]
+{
+    num = 1;
+
+    sy_newlock(&gM);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gM__addr:addr`,
+                      `sy_inv num__addr gr1__addr gr2__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(syfam_at(sy1pre_def, `t1__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `sy1pre gM__addr num__addr gr1__addr gr2__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `sy1post gM__addr num__addr gr1__addr gr2__addr`)]]
+    int c1 = thread_create(t1, thread1, t1);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `gM__addr:addr`, `sy_inv num__addr gr1__addr gr2__addr`)));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gM__addr:addr`,
+                      `sy_inv num__addr gr1__addr gr2__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(syfam_at(sy2pre_def, `t2__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `sy2pre gM__addr num__addr gr1__addr gr2__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `sy2post gM__addr num__addr gr1__addr gr2__addr`)]]
+    int c2 = thread_create(t2, thread2, t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `gM__addr:addr`, `sy_inv num__addr gr1__addr gr2__addr`)));
+    )]];
+
+    thread_join(t1);
+    thread_join(t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(syfam_at(sy1post_def, `t1__pre:addr`)));
+        apply_hconv_st(eq2ent(syfam_at(sy2post_def, `t2__pre:addr`)));
+    )]];
+
+    spinlock_lock(&_Mut gM);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sy_inv_at()));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gr1__addr:addr`, `r1:int`, `1i`), greg_agree));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gr2__addr:addr`, `r2:int`, `-- 1i`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `n == 1i + r1 + r2 ==> r1 == 1i ==> r2 == -- 1i ==> n == 1i`));
+    )]];
+
+    int v = num;
+    __VERIFIER_assert(v == 1);
+
+    [[tc::proof(apply_hconv_st(sy_inv_fold(`n:int`, `r1:int`, `r2:int`));)]];
+    [[tc::where(`RI:hprop`, `sy_inv num__addr gr1__addr gr2__addr`)]]
+    spinlock_unlock(&_Mut gM);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(syfam_at(sy1post_def, `t1__pre:addr`))));
+        apply_hconv_st(eq2ent(sym_rule(syfam_at(sy2post_def, `t2__pre:addr`))));
+    )]];
+    return 0;
+}

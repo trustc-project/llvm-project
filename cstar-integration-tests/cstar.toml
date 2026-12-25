@@ -1,0 +1,5 @@
+# C* project configuration. All fields are optional.
+includes = []
+libs = []
+# cflags = ""
+link_flags = "-lproof"

@@ -1,0 +1,12 @@
+/*
+ * Run:    clang -fverify=interval test-07-null.tc -o /dev/null
+ * Expect:
+ *   test-07-null.tc:7: error: postcondition never holds: ensures \result != \null;
+ */
+
+/*@ ensures \result != \null; */ 
+int *f(void) { return 0; }
+
+int main(void) { 
+  return f() == 0;
+}

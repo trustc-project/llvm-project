@@ -1,0 +1,19 @@
+// forget<T>() 是"有意泄漏"的合法语义：调用点注入 ms_forget 标记块，
+// 退出泄漏扫描应跳过（与 TC 静态层接受 forget 一致），全程无误报。
+// 覆盖：指针实参（整块放弃）与聚合实参（放弃其 _Owned 指针字段）。
+#include "trustc_safety.th"
+
+struct S {
+    int *_Owned a;
+};
+
+int main(void) {
+    int *_Owned p = safe_malloc(1);
+    *p = 1;
+    forget<int *_Owned>(p);
+
+    struct S s = { .a = safe_malloc(2) };
+    *s.a = 3;
+    forget<struct S>(s);
+    return 0;
+}

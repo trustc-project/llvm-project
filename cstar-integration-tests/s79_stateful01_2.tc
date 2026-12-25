@@ -1,0 +1,435 @@
+// verify_all: expect-vcs=0
+// Source: SVCOMP pthread/stateful01-2 (ConcurrencySafety-Main: unreach-call, TRUE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+#include "concur/ghostbit.th"
+
+int data1;
+int data2;
+int gMa;
+int gMb;
+int g11; int g12; int g21; int g22;
+
+_Safe void __VERIFIER_assert(int cond)
+    [[tc::requires(`fact(~(cond == 0i))`)]]
+    [[tc::ensures(`emp`)]]
+;
+
+[[tc::global(
+thm st2_inv_def = cst_new_fun_definition(
+    "st2_inv",
+    `st2_inv (c1:addr) (c2:addr) (g11:addr) (g12:addr) (g21:addr) (g22:addr) -|-
+        exists (a:int) (b:int) (p1:int) (p2:int) (q1:int) (q2:int).
+            data_at c1 Tint a ** data_at c2 Tint b **
+            greg g11 p1 ** greg g12 p2 ** greg g21 q1 ** greg g22 q2 **
+            fact(0i <= p1) ** fact(p1 <= 1i) **
+            fact(0i <= p2) ** fact(p2 <= 5i) **
+            fact(0i <= q1) ** fact(q1 <= 1i) **
+            fact(-- 6i <= q2) ** fact(q2 <= 0i) **
+            fact(a == 10i + p1 + p2) **
+            fact(b == 10i + q1 + q2)`,
+    `:addr->addr->addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm st2_inv_at(void) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`data1__addr:addr`, `c1:addr`},
+        (term_pair){`data2__addr:addr`, `c2:addr`},
+        (term_pair){`g11__addr:addr`, `g11:addr`},
+        (term_pair){`g12__addr:addr`, `g12:addr`},
+        (term_pair){`g21__addr:addr`, `g21:addr`},
+        (term_pair){`g22__addr:addr`, `g22:addr`}), st2_inv_def);
+}
+)]];
+
+[[tc::function(
+thm st2_inv_fold(const term wa, const term wb, const term w1,
+                       const term w2, const term w3, const term w4) {
+    term body = `data_at data1__addr Tint ${wa:int} ** data_at data2__addr Tint ${wb:int} **
+                 greg g11__addr ${w1:int} ** greg g12__addr ${w2:int} **
+                 greg g21__addr ${w3:int} ** greg g22__addr ${w4:int} **
+                 fact(0i <= ${w1:int}) ** fact(${w1:int} <= 1i) **
+                 fact(0i <= ${w2:int}) ** fact(${w2:int} <= 5i) **
+                 fact(0i <= ${w3:int}) ** fact(${w3:int} <= 1i) **
+                 fact(-- 6i <= ${w4:int}) ** fact(${w4:int} <= 0i) **
+                 fact(${wa:int} == 10i + ${w1:int} + ${w2:int}) **
+                 fact(${wb:int} == 10i + ${w3:int} + ${w4:int})`;
+    thm ent = refl_slrule(body);
+    ent = exists_slrule(
+        `exists (q2:int).
+            data_at data1__addr Tint ${wa:int} ** data_at data2__addr Tint ${wb:int} **
+            greg g11__addr ${w1:int} ** greg g12__addr ${w2:int} **
+            greg g21__addr ${w3:int} ** greg g22__addr q2 **
+            fact(0i <= ${w1:int}) ** fact(${w1:int} <= 1i) **
+            fact(0i <= ${w2:int}) ** fact(${w2:int} <= 5i) **
+            fact(0i <= ${w3:int}) ** fact(${w3:int} <= 1i) **
+            fact(-- 6i <= q2) ** fact(q2 <= 0i) **
+            fact(${wa:int} == 10i + ${w1:int} + ${w2:int}) **
+            fact(${wb:int} == 10i + ${w3:int} + q2)`,
+        w4, ent);
+    ent = exists_slrule(
+        `exists (q1:int) (q2:int).
+            data_at data1__addr Tint ${wa:int} ** data_at data2__addr Tint ${wb:int} **
+            greg g11__addr ${w1:int} ** greg g12__addr ${w2:int} **
+            greg g21__addr q1 ** greg g22__addr q2 **
+            fact(0i <= ${w1:int}) ** fact(${w1:int} <= 1i) **
+            fact(0i <= ${w2:int}) ** fact(${w2:int} <= 5i) **
+            fact(0i <= q1) ** fact(q1 <= 1i) **
+            fact(-- 6i <= q2) ** fact(q2 <= 0i) **
+            fact(${wa:int} == 10i + ${w1:int} + ${w2:int}) **
+            fact(${wb:int} == 10i + q1 + q2)`,
+        w3, ent);
+    ent = exists_slrule(
+        `exists (p2:int) (q1:int) (q2:int).
+            data_at data1__addr Tint ${wa:int} ** data_at data2__addr Tint ${wb:int} **
+            greg g11__addr ${w1:int} ** greg g12__addr p2 **
+            greg g21__addr q1 ** greg g22__addr q2 **
+            fact(0i <= ${w1:int}) ** fact(${w1:int} <= 1i) **
+            fact(0i <= p2) ** fact(p2 <= 5i) **
+            fact(0i <= q1) ** fact(q1 <= 1i) **
+            fact(-- 6i <= q2) ** fact(q2 <= 0i) **
+            fact(${wa:int} == 10i + ${w1:int} + p2) **
+            fact(${wb:int} == 10i + q1 + q2)`,
+        w2, ent);
+    ent = exists_slrule(
+        `exists (p1:int) (p2:int) (q1:int) (q2:int).
+            data_at data1__addr Tint ${wa:int} ** data_at data2__addr Tint ${wb:int} **
+            greg g11__addr p1 ** greg g12__addr p2 **
+            greg g21__addr q1 ** greg g22__addr q2 **
+            fact(0i <= p1) ** fact(p1 <= 1i) **
+            fact(0i <= p2) ** fact(p2 <= 5i) **
+            fact(0i <= q1) ** fact(q1 <= 1i) **
+            fact(-- 6i <= q2) ** fact(q2 <= 0i) **
+            fact(${wa:int} == 10i + p1 + p2) **
+            fact(${wb:int} == 10i + q1 + q2)`,
+        w1, ent);
+    ent = exists_slrule(
+        `exists (b:int) (p1:int) (p2:int) (q1:int) (q2:int).
+            data_at data1__addr Tint ${wa:int} ** data_at data2__addr Tint b **
+            greg g11__addr p1 ** greg g12__addr p2 **
+            greg g21__addr q1 ** greg g22__addr q2 **
+            fact(0i <= p1) ** fact(p1 <= 1i) **
+            fact(0i <= p2) ** fact(p2 <= 5i) **
+            fact(0i <= q1) ** fact(q1 <= 1i) **
+            fact(-- 6i <= q2) ** fact(q2 <= 0i) **
+            fact(${wa:int} == 10i + p1 + p2) **
+            fact(b == 10i + q1 + q2)`,
+        wb, ent);
+    ent = exists_slrule(
+        `exists (a:int) (b:int) (p1:int) (p2:int) (q1:int) (q2:int).
+            data_at data1__addr Tint a ** data_at data2__addr Tint b **
+            greg g11__addr p1 ** greg g12__addr p2 **
+            greg g21__addr q1 ** greg g22__addr q2 **
+            fact(0i <= p1) ** fact(p1 <= 1i) **
+            fact(0i <= p2) ** fact(p2 <= 5i) **
+            fact(0i <= q1) ** fact(q1 <= 1i) **
+            fact(-- 6i <= q2) ** fact(q2 <= 0i) **
+            fact(a == 10i + p1 + p2) **
+            fact(b == 10i + q1 + q2)`,
+        wa, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(st2_inv_at())));
+}
+)]];
+
+_Unsafe void st2_t1_c1(int *lk)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock lk (st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr)`,
+            `greg_tok g11__addr 0i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock lk (st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr)`,
+           `greg_tok g11__addr 1i`)))]]
+{
+    spinlock_lock((int *_Borrow)lk);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(st2_inv_at()));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g11__addr:addr`, `p1:int`, `0i`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `a == 10i + p1 + p2 ==> 0i <= p1 ==> 0i <= p2 ==> 10i <= a`));
+        add_fact_st(int_arith_rule(
+            `a == 10i + p1 + p2 ==> p1 <= 1i ==> p2 <= 5i ==> a <= 16i`));
+    )]];
+
+    data1 = data1 + 1;
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g11__addr:addr`, `p1:int`, `0i`, `1i`), greg_set));
+        add_fact_st(int_arith_rule(`a == 10i + p1 + p2 ==> p1 == 0i ==> a + 1i == 10i + 1i + p2`));
+        add_fact_st(int_arith_rule(`0i <= 1i`));
+        add_fact_st(int_arith_rule(`1i <= 1i`));
+        apply_hconv_st(st2_inv_fold(`a + 1i`, `b:int`, `1i`, `p2:int`, `q1:int`, `q2:int`));
+    )]];
+    [[tc::where(`RI:hprop`, `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)]]
+    spinlock_unlock((int *_Borrow)lk);
+    return;
+}
+
+_Unsafe void st2_t1_c2(int *lk)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock lk (st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr)`,
+            `greg_tok g21__addr 0i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock lk (st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr)`,
+           `greg_tok g21__addr 1i`)))]]
+{
+    spinlock_lock((int *_Borrow)lk);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(st2_inv_at()));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g21__addr:addr`, `q1:int`, `0i`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `b == 10i + q1 + q2 ==> 0i <= q1 ==> -- 6i <= q2 ==> 4i <= b`));
+        add_fact_st(int_arith_rule(
+            `b == 10i + q1 + q2 ==> q1 <= 1i ==> q2 <= 0i ==> b <= 11i`));
+    )]];
+
+    data2 = data2 + 1;
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g21__addr:addr`, `q1:int`, `0i`, `1i`), greg_set));
+        add_fact_st(int_arith_rule(`b == 10i + q1 + q2 ==> q1 == 0i ==> b + 1i == 10i + 1i + q2`));
+        add_fact_st(int_arith_rule(`0i <= 1i`));
+        add_fact_st(int_arith_rule(`1i <= 1i`));
+        apply_hconv_st(st2_inv_fold(`a:int`, `b + 1i`, `p1:int`, `p2:int`, `1i`, `q2:int`));
+    )]];
+    [[tc::where(`RI:hprop`, `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)]]
+    spinlock_unlock((int *_Borrow)lk);
+    return;
+}
+
+_Unsafe void st2_t2_c1(int *lk)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock lk (st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr)`,
+            `greg_tok g12__addr 0i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock lk (st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr)`,
+           `greg_tok g12__addr 5i`)))]]
+{
+    spinlock_lock((int *_Borrow)lk);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(st2_inv_at()));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g12__addr:addr`, `p2:int`, `0i`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `a == 10i + p1 + p2 ==> 0i <= p1 ==> 0i <= p2 ==> 10i <= a`));
+        add_fact_st(int_arith_rule(
+            `a == 10i + p1 + p2 ==> p1 <= 1i ==> p2 <= 5i ==> a <= 16i`));
+    )]];
+
+    data1 = data1 + 5;
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g12__addr:addr`, `p2:int`, `0i`, `5i`), greg_set));
+        add_fact_st(int_arith_rule(`a == 10i + p1 + p2 ==> p2 == 0i ==> a + 5i == 10i + p1 + 5i`));
+        add_fact_st(int_arith_rule(`0i <= 5i`));
+        add_fact_st(int_arith_rule(`5i <= 5i`));
+        apply_hconv_st(st2_inv_fold(`a + 5i`, `b:int`, `p1:int`, `5i`, `q1:int`, `q2:int`));
+    )]];
+    [[tc::where(`RI:hprop`, `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)]]
+    spinlock_unlock((int *_Borrow)lk);
+    return;
+}
+
+_Unsafe void st2_t2_c2(int *lk)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock lk (st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr)`,
+            `greg_tok g22__addr 0i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock lk (st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr)`,
+           `greg_tok g22__addr (-- 6i)`)))]]
+{
+    spinlock_lock((int *_Borrow)lk);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(st2_inv_at()));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g22__addr:addr`, `q2:int`, `0i`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `b == 10i + q1 + q2 ==> 0i <= q1 ==> -- 6i <= q2 ==> 4i <= b`));
+        add_fact_st(int_arith_rule(
+            `b == 10i + q1 + q2 ==> q1 <= 1i ==> q2 <= 0i ==> b <= 11i`));
+    )]];
+
+    data2 = data2 - 6;
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g22__addr:addr`, `q2:int`, `0i`, `-- 6i`), greg_set));
+        add_fact_st(int_arith_rule(`b == 10i + q1 + q2 ==> q2 == 0i ==> b - 6i == 10i + q1 + -- 6i`));
+        add_fact_st(int_arith_rule(`-- 6i <= -- 6i`));
+        add_fact_st(int_arith_rule(`-- 6i <= 0i`));
+        apply_hconv_st(st2_inv_fold(`a:int`, `b - 6i`, `p1:int`, `p2:int`, `q1:int`, `-- 6i`));
+    )]];
+    [[tc::where(`RI:hprop`, `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)]]
+    spinlock_unlock((int *_Borrow)lk);
+    return;
+}
+
+[[tc::global(
+thm st2pre1_def = cst_new_fun_definition(
+    "st2pre1",
+    `st2pre1 (l:addr) (c1:addr) (c2:addr) (h11:addr) (h12:addr) (h21:addr) (h22:addr) (y:addr) -|-
+        is_lock l (st2_inv c1 c2 h11 h12 h21 h22) **
+        greg_tok h11 0i ** greg_tok h21 0i`,
+    `:addr->addr->addr->addr->addr->addr->addr->addr->hprop`);
+thm st2post1_def = cst_new_fun_definition(
+    "st2post1",
+    `st2post1 (l:addr) (c1:addr) (c2:addr) (h11:addr) (h12:addr) (h21:addr) (h22:addr) (y:addr) -|-
+        is_lock_frozen l (st2_inv c1 c2 h11 h12 h21 h22) **
+        greg_tok h11 1i ** greg_tok h21 1i`,
+    `:addr->addr->addr->addr->addr->addr->addr->addr->hprop`);
+thm st2pre2_def = cst_new_fun_definition(
+    "st2pre2",
+    `st2pre2 (l:addr) (c1:addr) (c2:addr) (h11:addr) (h12:addr) (h21:addr) (h22:addr) (y:addr) -|-
+        is_lock l (st2_inv c1 c2 h11 h12 h21 h22) **
+        greg_tok h12 0i ** greg_tok h22 0i`,
+    `:addr->addr->addr->addr->addr->addr->addr->addr->hprop`);
+thm st2post2_def = cst_new_fun_definition(
+    "st2post2",
+    `st2post2 (l:addr) (c1:addr) (c2:addr) (h11:addr) (h12:addr) (h21:addr) (h22:addr) (y:addr) -|-
+        is_lock_frozen l (st2_inv c1 c2 h11 h12 h21 h22) **
+        greg_tok h12 5i ** greg_tok h22 (-- 6i)`,
+    `:addr->addr->addr->addr->addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm st2fam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`gMa__addr:addr`, `l:addr`},
+        (term_pair){`data1__addr:addr`, `c1:addr`},
+        (term_pair){`data2__addr:addr`, `c2:addr`},
+        (term_pair){`g11__addr:addr`, `h11:addr`},
+        (term_pair){`g12__addr:addr`, `h12:addr`},
+        (term_pair){`g21__addr:addr`, `h21:addr`},
+        (term_pair){`g22__addr:addr`, `h22:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int thread1(int *x)
+    [[tc::requires(`st2pre1 gMa__addr data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr x`)]]
+    [[tc::ensures(`st2post1 gMa__addr data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(st2fam_at(st2pre1_def, `x__pre:addr`)));)]];
+
+    st2_t1_c1(&gMa);
+    st2_t1_c2(&gMa);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `gMa__addr:addr`,
+            `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(st2fam_at(st2post1_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int thread2(int *x)
+    [[tc::requires(`st2pre2 gMa__addr data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr x`)]]
+    [[tc::ensures(`st2post2 gMa__addr data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(st2fam_at(st2pre2_def, `x__pre:addr`)));)]];
+
+    st2_t2_c1(&gMa);
+    st2_t2_c2(&gMa);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `gMa__addr:addr`,
+            `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(st2fam_at(st2post2_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe void st_newlock(int *lk)
+    [[tc::requires(Hconj(TERM_LIST(`data_at data1__addr Tint 10i`, `data_at data2__addr Tint 10i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock lk (st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr)`,
+           `greg_tok g11__addr 0i`, `greg_tok g12__addr 0i`,
+           `greg_tok g21__addr 0i`, `greg_tok g22__addr 0i`)))]]
+;
+
+_Unsafe int st_main(int *t1, int *t2)
+    [[tc::requires(Hconj(TERM_LIST(`data_at data1__addr Tint 0i`, `data_at data2__addr Tint 0i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock gMa__addr (st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr)`,
+           `st2post1 gMa__addr data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr t1`,
+           `st2post2 gMa__addr data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr t2`,
+           `fact(__return == 0i)`)))]]
+{
+    data1 = 10;
+    data2 = 10;
+
+    st_newlock(&gMa);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMa__addr:addr`,
+                      `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`),
+            is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(st2fam_at(st2pre1_def, `t1__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `st2pre1 gMa__addr data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `st2post1 gMa__addr data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)]]
+    int r1 = thread_create(t1, thread1, t1);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `gMa__addr:addr`,
+            `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMa__addr:addr`,
+                      `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`),
+            is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(st2fam_at(st2pre2_def, `t2__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `st2pre2 gMa__addr data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `st2post2 gMa__addr data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)]]
+    int r2 = thread_create(t2, thread2, t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `gMa__addr:addr`,
+            `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)));
+    )]];
+
+    thread_join(t1);
+    thread_join(t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(st2fam_at(st2post1_def, `t1__pre:addr`)));
+        apply_hconv_st(eq2ent(st2fam_at(st2post2_def, `t2__pre:addr`)));
+    )]];
+
+    spinlock_lock(&_Mut gMa);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(st2_inv_at()));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g11__addr:addr`, `p1:int`, `1i`), greg_agree));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g12__addr:addr`, `p2:int`, `5i`), greg_agree));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g21__addr:addr`, `q1:int`, `1i`), greg_agree));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g22__addr:addr`, `q2:int`, `-- 6i`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `a == 10i + p1 + p2 ==> p1 == 1i ==> p2 == 5i ==> a == 16i`));
+        add_fact_st(int_arith_rule(
+            `b == 10i + q1 + q2 ==> q1 == 1i ==> q2 == -- 6i ==> b == 5i`));
+    )]];
+
+    int v1 = data1;
+    int v2 = data2;
+
+    __VERIFIER_assert(v1 == 16);
+    __VERIFIER_assert(v2 == 5);
+
+    [[tc::proof(
+        apply_hconv_st(st2_inv_fold(`a:int`, `b:int`, `p1:int`, `p2:int`,
+                                    `q1:int`, `q2:int`));
+    )]];
+    [[tc::where(`RI:hprop`, `st2_inv data1__addr data2__addr g11__addr g12__addr g21__addr g22__addr`)]]
+    spinlock_unlock(&_Mut gMa);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(st2fam_at(st2post1_def, `t1__pre:addr`))));
+        apply_hconv_st(eq2ent(sym_rule(st2fam_at(st2post2_def, `t2__pre:addr`))));
+    )]];
+    return 0;
+}

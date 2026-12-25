@@ -1,0 +1,91 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+
+[[tc::global(
+thm vst_twice_result_def =
+    new_fun_definition(`vst_twice_result (n:int) : int = n + n`);
+int _vst_twice_result_export =
+    cst_add_const_to_header(`vst_twice_result`);
+
+thm vst_switch_f_result_def =
+    new_fun_definition(`vst_switch_f_result (x:int) : int = 1i`);
+int _vst_switch_f_result_export =
+    cst_add_const_to_header(`vst_switch_f_result`);
+
+thm twice_case_zero = rewrite_rule(
+    THM_LIST(sym_rule(vst_twice_result_def)),
+    int_arith_rule(`!n:int. n == 0i ==> 0i == n + n`));
+thm twice_case_one = rewrite_rule(
+    THM_LIST(sym_rule(vst_twice_result_def)),
+    int_arith_rule(`!n:int. n == 1i ==> 2i == n + n`));
+thm twice_case_neg_one = rewrite_rule(
+    THM_LIST(sym_rule(vst_twice_result_def)),
+    int_arith_rule(`!n:int. n == --1i ==> --2i == n + n`));
+thm twice_case_else = gen_rule(`n:int`, sym_rule(vst_twice_result_def));
+
+thm f_case_result = gen_rule(`x:int`, sym_rule(vst_switch_f_result_def));
+)]];
+
+_Safe int twice(int n)
+    [[tc::requires(
+      `fact(--2147483648i <= n + n && n + n <= 2147483647i)`)]]
+    [[tc::ensures(`fact(__return == vst_twice_result n)`)]]
+{
+  int result;
+  if (n == 0) {
+    result = 0;
+    [[tc::proof(
+      add_fact_st(undisch_rule(spec_rule(`n__pre:int`, twice_case_zero)));
+    )]];
+  } else if (n == 1) {
+    result = 2;
+    [[tc::proof(
+      add_fact_st(undisch_rule(spec_rule(`n__pre:int`, twice_case_one)));
+    )]];
+  } else if (n == -1) {
+    result = -2;
+    [[tc::proof(
+      add_fact_st(undisch_rule(spec_rule(`n__pre:int`, twice_case_neg_one)));
+    )]];
+  } else {
+    result = n + n;
+    [[tc::proof(
+      add_fact_st(spec_rule(`n__pre:int`, twice_case_else));
+    )]];
+  }
+  return result;
+}
+
+_Safe int f(unsigned int x)
+    [[tc::requires(`emp`)]]
+    [[tc::ensures(`fact(__return == vst_switch_f_result x)`)]]
+{
+  int result;
+  if (x == 1u) {
+    result = 1;
+    [[tc::proof(
+      add_fact_st(spec_rule(`x__pre:int`, f_case_result));
+    )]];
+  } else if (x == 2u) {
+    result = 1;
+    [[tc::proof(
+      add_fact_st(spec_rule(`x__pre:int`, f_case_result));
+    )]];
+  } else if (x == 3u) {
+    result = 1;
+    [[tc::proof(
+      add_fact_st(spec_rule(`x__pre:int`, f_case_result));
+    )]];
+  } else if (x == 0xffffffffu) {
+    result = 1;
+    [[tc::proof(
+      add_fact_st(spec_rule(`x__pre:int`, f_case_result));
+    )]];
+  } else {
+    result = 1;
+    [[tc::proof(
+      add_fact_st(spec_rule(`x__pre:int`, f_case_result));
+    )]];
+  }
+  return result;
+}

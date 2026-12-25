@@ -1,0 +1,719 @@
+#pragma once
+
+#include "fun.th"
+#include "num.th"
+
+[[tc::global(
+int _ra_fpfun_FINITE_reg = cst_add_const_to_header(`FINITE:(A->bool)->bool`);
+int _ra_fpfun_INFINITE_reg = cst_add_const_to_header(`INFINITE:(A->bool)->bool`);
+
+static thm _DIFF = get_theorem_by_name("DIFF");
+static thm _SUBSET = get_theorem_by_name("SUBSET");
+static thm _IN = get_theorem_by_name("IN");
+static thm _IN_ELIM_THM = get_theorem_by_name("IN_ELIM_THM");
+static thm _UNION = get_theorem_by_name("UNION");
+static thm _FINITE_SUBSET = get_theorem_by_name("FINITE_SUBSET");
+static thm _FINITE_UNION = get_theorem_by_name("FINITE_UNION");
+static thm _FINITE_RULES = get_theorem_by_name("FINITE_RULES");
+static thm _INFINITE = get_theorem_by_name("INFINITE");
+static thm _INFINITE_DIFF_FINITE = get_theorem_by_name("INFINITE_DIFF_FINITE");
+static thm _EMPTY = get_theorem_by_name("EMPTY");
+static thm _INSERT_DEF = get_theorem_by_name("INSERT_DEF");
+static thm _FUN_EQ = get_theorem_by_name("FUN_EQ_THM");
+static thm _FINITE_INSERT = get_theorem_by_name("FINITE_INSERT");
+static thm _IN_INSERT = get_theorem_by_name("IN_INSERT");
+static thm _IN_DIFF = get_theorem_by_name("IN_DIFF");
+static thm _INFINITE_NONEMPTY = get_theorem_by_name("INFINITE_NONEMPTY");
+static thm _MEMBER_NOT_EMPTY = get_theorem_by_name("MEMBER_NOT_EMPTY");
+
+
+indtype fpfun_type =
+    new_datatype_definition("fpfun = FP (D->A) | FP_E");
+int _ra_fpfun_type = cst_add_type_to_header("fpfun", 2);
+int _ra_FP_reg = cst_add_const_to_header(`FP:(D->A)->(A,D)fpfun`);
+int _ra_FP_E_reg = cst_add_const_to_header(`FP_E:(A,D)fpfun`);
+
+static thm fpfun_payload_def = cst_new_fun_definition(
+    "fpfun_payload",
+    `fpfun_payload (default: D->A) (FP (f: D->A)) = f
+    && fpfun_payload default (FP_E: (A,D)fpfun) = default`,
+    `: (D->A)->(A,D)fpfun->D->A`
+);
+
+static thm fpfun_FP_eq = meson_solver(
+    THM_LIST(fpfun_payload_def),
+    `!(f: D->A) g. (FP f = FP g) <=> (f = g)`
+);
+
+thm fpfun_support_def = cst_new_fun_definition(
+    "fpfun_support",
+    `fpfun_support (unit: A) (f: D->A) = \(d: D). ~(f d = unit)`,
+    `: A->(D->A)->D->bool`
+);
+
+thm fpfun_update_def = cst_new_fun_definition(
+    "fpfun_update",
+    `fpfun_update (unit: A) (f: D->A) (d: D) (v: A) =
+        \(d': D). if d' = d then v else f d'`,
+    `: A->(D->A)->D->A->D->A`
+);
+
+thm fpfun_prod_def = cst_new_fun_definition(
+    "fpfun_prod",
+    `fpfun_prod (prod: A->A->A) (unit: A) (FP_E: (A,D)fpfun) x = FP_E
+    && fpfun_prod prod unit x (FP_E: (A,D)fpfun) = FP_E
+    && fpfun_prod prod unit (FP (f: D->A)) (FP (g: D->A)) =
+        (if ~FINITE (fpfun_support unit f) &&
+            ~FINITE (fpfun_support unit g)
+         then FP_E
+         else FP (\d: D. prod (f d) (g d)))`,
+    `: (A->A->A)->A->(A,D)fpfun->(A,D)fpfun->(A,D)fpfun`
+);
+
+thm fpfun_valid_def = cst_new_fun_definition(
+    "fpfun_valid",
+    `fpfun_valid (valid: A->bool) (unit: A) (FP_E: (A,D)fpfun) = F
+    && fpfun_valid valid unit (FP (f: D->A)) =
+        (FINITE (fpfun_support unit f) && !d. valid (f d))`,
+    `: (A->bool)->A->(A,D)fpfun->bool`
+);
+
+thm fpfun_unit_def = cst_new_fun_definition(
+    "fpfun_unit",
+    `fpfun_unit (unit: A) = FP (\d: D. unit)`,
+    `: A->(A,D)fpfun`
+);
+
+
+thm fpfun_singleton_def = cst_new_fun_definition(
+    "fpfun_singleton",
+    `fpfun_singleton (unit: A) (d: D) (v: A) =
+        FP (\d': D. if d' = d then v else unit)`,
+    `: A->D->A->(A,D)fpfun`
+);
+)]];
+
+
+[[tc::function(
+static thm get_fpfun_finite_singleton_support(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(unit: A) (d: D) v.
+        FINITE (fpfun_support unit (\d'. if d' = d then v else unit))`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list sides = ASSERT_TAC(
+        g,
+        `fpfun_support (unit: A) (\(d': D). if d' == d then v else unit)
+        = if v = unit then {} else (d INSERT {})`,
+        NULL
+    );
+    MESON_TAC(sides[0], THM_LIST(_FINITE_RULES));
+    gnode asrt = CONV_TAC(
+        sides[1],
+        rewrite_conv(THM_LIST(fpfun_support_def, _FUN_EQ, _IN_ELIM_THM))
+    );
+    asrt = AUTO_INTROS_TAC(asrt);
+    gnode_list cases = BOOL_CASES_TAC(asrt, `(v: A) = unit`, NULL);
+    cases = BOOL_CASES_LIST_TAC(cases, `(x: D) = d`, NULL);
+    REWRITE_MESON_ALL_TAC(
+        cases,
+        THM_LIST(
+            _EMPTY,
+            _INSERT_DEF,
+            _IN
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fpfun_finite_singleton_support = get_fpfun_finite_singleton_support();
+
+thm fpfun_singleton_lookup_same = meson_solver(
+    THM_LIST(),
+    `!(unit: A) (d: D) v.
+        (\d'. if d' = d then v else unit) d = v`
+);
+
+thm fpfun_singleton_lookup_diff = meson_solver(
+    THM_LIST(),
+    `!(unit: A) (d: D) (d': D) v.
+        ~(d' = d) ==> (\x. if x = d then v else unit) d' = unit`
+);
+
+thm fpfun_valid_inv = meson_solver(
+    THM_LIST(
+        fpfun_valid_def,
+        get_datatype_cases("fpfun"),
+        get_datatype_distinctness("fpfun")
+    ),
+    `!(valid: A->bool) unit (x: (A,D)fpfun).
+        fpfun_valid valid unit x
+        ==> ?f. x = FP f && FINITE (fpfun_support unit f) && !d. valid (f d)`
+);
+)]];
+
+[[tc::function(
+static thm get_fpfun_prod_support(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!prod valid (unit: A) (f: D->A) g.
+        is_pcm prod valid unit
+        ==> ~(~FINITE (fpfun_support unit f) &&
+            ~FINITE (fpfun_support unit g))
+        ==> fpfun_prod prod unit (FP f) (FP g) =
+            FP (\d. prod (f d) (g d)) &&
+            fpfun_support unit (\d. prod (f d) (g d))
+                SUBSET (fpfun_support unit f UNION fpfun_support unit g) &&
+            (fpfun_support unit f DIFF fpfun_support unit g)
+                SUBSET fpfun_support unit (\d. prod (f d) (g d)) &&
+            (fpfun_support unit g DIFF fpfun_support unit f)
+                SUBSET fpfun_support unit (\d. prod (f d) (g d))`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list parts = CONJ_TAC(g);
+    gnode prod = parts[0];
+    prod = REWRITE_MESON_TAC(prod, THM_LIST(fpfun_prod_def));
+    gnode subsets = parts[1];
+    subsets = CONV_TAC(
+        subsets,
+        rewrite_conv(
+            THM_LIST(
+                fpfun_support_def,
+                _SUBSET,
+                _IN,
+                _DIFF,
+                _UNION,
+                _IN_ELIM_THM
+            )
+        )
+    );
+    subsets = MESON_TAC(subsets, THM_LIST(is_pcm_def, is_pcs_def));
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fpfun_prod_support = get_fpfun_prod_support();
+)]];
+
+[[tc::function(
+static thm get_fpfun_prod_e(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) unit (x: (A,D)fpfun).
+            fpfun_prod prod unit FP_E x = FP_E &&
+            fpfun_prod prod unit x FP_E = FP_E`
+    );
+    thm_list rules = THM_LIST(fpfun_prod_def);
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list parts = CONJ_TAC(g);
+    REWRITE_MESON_ALL_TAC(parts, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fpfun_prod_e = get_fpfun_prod_e();
+
+thm fpfun_prod_finite = meson_solver(
+    THM_LIST(
+        fpfun_prod_support,
+        _FINITE_SUBSET,
+        _FINITE_UNION
+    ),
+    `!(prod: A->A->A) valid unit (f: D->A) g.
+        is_pcm prod valid unit
+        ==> FINITE (fpfun_support unit f)
+        ==> FINITE (fpfun_support unit g)
+        ==> fpfun_prod prod unit (FP f) (FP g) =
+            FP (\d. prod (f d) (g d)) &&
+            FINITE (fpfun_support unit (\d. prod (f d) (g d)))`
+);
+
+thm fpfun_prod_one_infinite = meson_solver(
+    THM_LIST(
+        fpfun_prod_support,
+        _INFINITE,
+        _INFINITE_DIFF_FINITE,
+        _FINITE_SUBSET
+    ),
+    `!(prod: A->A->A) valid unit (f: D->A) g.
+        is_pcm prod valid unit
+        ==> ((~FINITE (fpfun_support unit f) &&
+              FINITE (fpfun_support unit g)) ||
+             (FINITE (fpfun_support unit f) &&
+              ~FINITE (fpfun_support unit g)))
+        ==> fpfun_prod prod unit (FP f) (FP g) =
+            FP (\d. prod (f d) (g d)) &&
+            ~FINITE (fpfun_support unit (\d. prod (f d) (g d)))`
+);
+
+thm fpfun_prod_infinite = meson_solver(
+    THM_LIST(fpfun_prod_def),
+    `!(prod: A->A->A) unit (f: D->A) g.
+        ~FINITE (fpfun_support unit f)
+        ==> ~FINITE (fpfun_support unit g)
+        ==> fpfun_prod prod unit (FP f) (FP g) = FP_E`
+);
+)]];
+
+[[tc::function(
+static thm get_fpfun_prod_singleton_same(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) unit (d: D) a b.
+            is_pcm prod valid unit
+            ==> fpfun_prod prod unit
+                (fpfun_singleton unit d a)
+                (fpfun_singleton unit d b)
+                = fpfun_singleton unit d (prod a b)`
+    );
+    thm_list rewrite_rules = THM_LIST(
+        fpfun_prod_def,
+        fpfun_singleton_def,
+        fpfun_FP_eq,
+        fpfun_finite_singleton_support,
+        is_pcm_def,
+        is_pcs_def,
+        _FUN_EQ
+    );
+    thm_list solve_rules = THM_LIST(_FUN_EQ);
+    gnode g = CONV_TAC(root, rewrite_conv(rewrite_rules));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list cases = BOOL_CASES_TAC(g, `x:D = d`, "Heq");
+    REWRITE_MESON_ALL_TAC(cases, solve_rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fpfun_prod_singleton_same = get_fpfun_prod_singleton_same();
+)]];
+
+[[tc::function(
+static thm get_fpfun_update_support_subset(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(unit: A) (f: D->A) d v.
+            fpfun_support unit (fpfun_update unit f d v)
+            SUBSET (d INSERT fpfun_support unit f)`
+    );
+    thm_list rewrite_rules = THM_LIST(
+        fpfun_support_def,
+        fpfun_update_def,
+        _SUBSET,
+        _IN_INSERT,
+        _IN_ELIM_THM
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rewrite_rules));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list cases = BOOL_CASES_TAC(g, `x:D = d`, "Heq");
+    REWRITE_MESON_ALL_TAC(cases, THM_LIST());
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fpfun_update_support_subset =
+    get_fpfun_update_support_subset();
+
+thm fpfun_finite_update_support = meson_solver(
+    THM_LIST(
+        fpfun_update_support_subset,
+        _FINITE_SUBSET,
+        _FINITE_INSERT
+    ),
+    `!(unit: A) (f: D->A) d v.
+        FINITE (fpfun_support unit f)
+        ==> FINITE (fpfun_support unit (fpfun_update unit f d v))`
+);
+)]];
+
+[[tc::function(
+static thm get_fpfun_fresh_from_infinite(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(unit: A) (f: D->A).
+            INFINITE (:D)
+            ==> FINITE (fpfun_support unit f)
+            ==> ?d. f d = unit`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list gs = ASSERT_TAC(
+        g,
+        `exists (d: D). d IN ((:D) DIFF (fpfun_support (unit: A) f))`,
+        NULL
+    );
+    MESON_TAC(
+        gs[1],
+        THM_LIST(
+            _INFINITE_DIFF_FINITE,
+            _INFINITE_NONEMPTY,
+            _MEMBER_NOT_EMPTY
+        )
+    );
+    g = ASMP_EXISTS_TAC(gs[0], "H_1", "d");
+    g = EXISTS_TAC(g, `d: D`);
+    g = MESON_TAC(g, THM_LIST(_IN_DIFF, _IN, fpfun_support_def));
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fpfun_fresh_from_infinite = get_fpfun_fresh_from_infinite();
+
+
+
+static thm _fpfun_pcm_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm fpfun_pcm_lift(thm is_pcm)
+{
+    if(IS_NULL(_fpfun_pcm_lift))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(prod: A->A->A) (valid: A->bool) unit.
+                is_pcm prod valid unit
+                ==> is_pcm
+                    ((fpfun_prod prod unit):
+                        (A,D)fpfun->(A,D)fpfun->(A,D)fpfun)
+                    ((fpfun_valid valid unit): (A,D)fpfun->bool)
+                    (fpfun_unit unit: (A,D)fpfun)`
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        g = CONV_TAC(g, rewrite_conv(THM_LIST(is_pcm_def, is_pcs_def)));
+        gnode_list parts = CONJ_TAC(g);
+        gnode_list is_pcs_parts1 = CONJ_TAC(parts[0]);
+        gnode_list is_pcs_parts2 = CONJ_TAC(is_pcs_parts1[1]);
+        gnode_list units = CONJ_TAC(parts[1]);
+
+        thm_list rules = THM_LIST(
+            fpfun_prod_def,
+            fpfun_valid_def,
+            fpfun_unit_def,
+            fpfun_prod_finite,
+            fpfun_prod_one_infinite,
+            fpfun_prod_infinite,
+            fpfun_prod_e,
+            is_pcm_def,
+            is_pcs_def,
+            _FUN_EQ,
+            fpfun_FP_eq
+        );
+
+        gnode assoc = is_pcs_parts1[0];
+        assoc = AUTO_INTROS_TAC(assoc);
+        gnode_list assoc_cases = CASES_TAC(assoc, `a: (A,D)fpfun`, "Ca");
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `b: (A,D)fpfun`, "Cb");
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `c: (A,D)fpfun`, "Cc");
+        for(int i = 1;i < vector_size(assoc_cases);++i)
+        {
+            REWRITE_MESON_TAC(assoc_cases[i], THM_LIST(fpfun_prod_def));
+        }
+        gnode assoc_fp = CONV_WITH_ASMP_TAC(assoc_cases[0], rewrite_conv, THM_LIST());
+        gnode_list assoc_fp_cases = BOOL_CASES_TAC(
+            assoc_fp, `FINITE (fpfun_support (unit: A) (a: D->A))`, "Sa"
+        );
+        assoc_fp_cases = BOOL_CASES_LIST_TAC(
+            assoc_fp_cases, `FINITE (fpfun_support (unit: A) (a_: D->A))`, "Sa__"
+        );
+        assoc_fp_cases = BOOL_CASES_LIST_TAC(
+            assoc_fp_cases, `FINITE (fpfun_support (unit: A) (a__: D->A))`, "Sa___"
+        );
+        assoc_fp_cases = BOOL_CASES_LIST_TAC(
+            assoc_fp_cases,
+            `FINITE (fpfun_support (unit: A) (\d:D. (prod: A->A->A) (a d) (a_ d)))`,
+            "Spl"
+        );
+        assoc_fp_cases = BOOL_CASES_LIST_TAC(
+            assoc_fp_cases,
+            `FINITE (fpfun_support (unit: A) (\d:D. (prod: A->A->A) (a_ d) (a__ d)))`,
+            "Spr"
+        );
+        REWRITE_MESON_ALL_TAC(assoc_fp_cases, rules);
+
+        gnode comm = is_pcs_parts2[0];
+        comm = AUTO_INTROS_TAC(comm);
+        gnode_list comm_cases = CASES_TAC(comm, `a: (A,D)fpfun`, "Ca");
+        comm_cases = CASES_LIST_TAC(comm_cases, `b: (A,D)fpfun`, "Cb");
+        for(int i = 1;i < vector_size(comm_cases);++i)
+        {
+            REWRITE_MESON_TAC(comm_cases[i], THM_LIST(fpfun_prod_def));
+        }
+        gnode comm_fp = CONV_WITH_ASMP_TAC(comm_cases[0], rewrite_conv, THM_LIST());
+        gnode_list comm_fp_cases = BOOL_CASES_TAC(
+            comm_fp, `FINITE (fpfun_support (unit: A) (a: D->A))`, "Sa"
+        );
+        comm_fp_cases = BOOL_CASES_LIST_TAC(
+            comm_fp_cases, `FINITE (fpfun_support (unit: A) (a_: D->A))`, "Sa_"
+        );
+        REWRITE_MESON_ALL_TAC(comm_fp_cases, rules);
+
+        gnode valid_down = is_pcs_parts2[1];
+        valid_down = AUTO_INTROS_TAC(valid_down);
+        valid_down = UNDISCH_TAC(valid_down, "H_0");
+        gnode_list valid_down_cases = CASES_TAC(valid_down, `a: (A,D)fpfun`, "Ca");
+        valid_down_cases = CASES_LIST_TAC(valid_down_cases, `b: (A,D)fpfun`, "Cb");
+        for(int i = 1;i < vector_size(valid_down_cases);++i)
+        {
+            REWRITE_MESON_TAC(valid_down_cases[i], rules);
+        }
+        gnode valid_down_fp = CONV_WITH_ASMP_TAC(
+            valid_down_cases[0], rewrite_conv, THM_LIST()
+        );
+        gnode_list valid_down_fp_cases = BOOL_CASES_TAC(
+            valid_down_fp, `FINITE (fpfun_support (unit: A) (a: D->A))`, "Sa"
+        );
+        valid_down_fp_cases = BOOL_CASES_LIST_TAC(
+            valid_down_fp_cases, `FINITE (fpfun_support (unit: A) (a_: D->A))`, "Sa_"
+        );
+        REWRITE_MESON_ALL_TAC(valid_down_cases, rules);
+
+        gnode unit_finite_root = gnode_new_with_ccl(
+            `FINITE (fpfun_support (unit: A) (\(d: D). unit))`
+        );
+        REWRITE_MESON_TAC(
+            unit_finite_root,
+            THM_LIST(
+                fpfun_support_def,
+                sym_rule(_EMPTY),
+                _FINITE_RULES
+            )
+        );
+        thm unit_finite = gnode_prove(unit_finite_root);
+
+        gnode unit = CONV_TAC(units[0], rewrite_conv(rules));
+        unit = ASSUME_TAC(unit, unit_finite, NULL);
+        unit = AUTO_INTROS_TAC(unit);
+        gnode_list unit_cases = CASES_TAC(unit, `a: (A,D)fpfun`, "Ca");
+        REWRITE_MESON_ALL_TAC(unit_cases, rules);
+
+        gnode valid_unit = units[1];
+        valid_unit = ASSUME_TAC(valid_unit, unit_finite, NULL);
+        REWRITE_MESON_TAC(valid_unit, rules);
+
+        _fpfun_pcm_lift = gnode_prove(root);
+    }
+    return match_mp_rule(_fpfun_pcm_lift, is_pcm);
+}
+)]];
+
+
+[[tc::function(
+thm get_fpfun_singleton_update(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) unit (d: D) a B.
+            is_pcm prod valid unit
+            ==> frame_preserve prod valid a B
+            ==> frame_preserve
+                (fpfun_prod prod unit)
+                (fpfun_valid valid unit)
+                (fpfun_singleton unit d a)
+                (\g. ?b. B b && g = fpfun_singleton unit d b)`
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(frame_preserve_def)));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list gs = ASSERT_TAC(
+        g,
+        `(fpfun_valid valid unit (fpfun_singleton unit (d: D) (a: A)))
+        /\ (fpfun_valid valid unit (f: (A,D)fpfun))`,
+        NULL
+    );
+    MESON_TAC(
+        gs[1],
+        THM_LIST(
+            disch_all_rule(fpfun_pcm_lift(assume_rule(`is_pcm prod valid (unit: A)`))),
+            is_pcm_def,
+            is_pcs_def
+        )
+    );
+    g = ASMP_CONJ_TAC(gs[0], "H_2", "Vs", "Vf");
+    g = ASMP_MATCH_MP_TAC(g, fpfun_valid_inv, "Vf");
+    g = ASMP_CONV_TAC(
+        g,
+        rewrite_conv(THM_LIST(fpfun_singleton_def, fpfun_valid_def)),
+        CONST_STRING_LIST("Vs")
+    );
+    g = ASMP_EXISTS_TAC(g, "Vf", "f_");
+    g = ASMP_CONJ_TAC(g, "Vs", NULL, NULL);
+    g = ASMP_CONJ_TAC(g, "Vf", NULL, NULL);
+    g = ASMP_CONJ_TAC(g, "Vf_0", "Vf_0", "Vf_1");
+    gs = ASSERT_TAC(
+        g,
+        `exists (b: A). (B b) /\ valid ((prod: A->A->A) b ((f_: D->A) d))`,
+        NULL
+    );
+    gnode asrt = gs[1];
+    asrt = UNDISCH_TAC(asrt, "H_1");
+    asrt = CONV_WITH_ASMP_TAC(
+        asrt,
+        rewrite_conv,
+        THM_LIST(
+            fpfun_singleton_def,
+            fpfun_prod_def,
+            fpfun_valid_def
+        )
+    );
+    MESON_TAC(asrt, THM_LIST());
+    gnode core = gs[0];
+    core = ASMP_EXISTS_TAC(core, "H_2", "b_");
+    core = EXISTS_TAC(core, `fpfun_singleton unit (d: D) (b_: A)`);
+    gnode_list core_parts = CONJ_TAC(core);
+    g = EXISTS_TAC(core_parts[0], `b_: A`);
+    MESON_TAC(g, THM_LIST());
+    gnode valid = core_parts[1];
+    valid = ASSUME_TAC(valid, fpfun_finite_singleton_support, NULL);
+    valid = CONV_WITH_ASMP_TAC(
+        valid,
+        rewrite_conv,
+        THM_LIST(
+            fpfun_singleton_def,
+            fpfun_prod_def,
+            fpfun_valid_def
+        )
+    );
+    gnode_list valid_parts = CONJ_TAC(valid);
+    gnode finite = valid_parts[0];
+    thm rule = simp_rule(
+        THM_LIST(),
+        ispecl_rule(
+            TERM_LIST(
+                `prod: A->A->A`,
+                `valid: A->bool`,
+                `unit: A`,
+                `\(d_: D). if d_ = d then (b_: A) else unit`,
+                `f_: D->A`
+            ),
+            fpfun_prod_finite
+        )
+    );
+    REWRITE_MESON_TAC(finite, THM_LIST(rule));
+    gnode point_valid = valid_parts[1];
+    point_valid = AUTO_INTROS_TAC(point_valid);
+    gnode_list point_valid_cases = BOOL_CASES_TAC(point_valid, `(d_: D) = d`, NULL);
+    REWRITE_MESON_ALL_TAC(point_valid_cases, THM_LIST(is_pcm_def));
+
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fpfun_singleton_update = get_fpfun_singleton_update();
+)]];
+
+[[tc::function(
+static thm get_fpfun_singleton_update_singleton(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) unit (d: D) a b.
+        is_pcm prod valid unit
+        ==> frame_preserve_singleton prod valid a b
+        ==> frame_preserve_singleton
+            (fpfun_prod prod unit)
+            (fpfun_valid valid unit)
+            (fpfun_singleton unit d a)
+            (fpfun_singleton unit d b)`
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(frame_preserve_singleton_def)));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list gs = ASSERT_TAC(
+        g,
+        `(\(b':(A,D)fpfun). (b':(A,D)fpfun) == fpfun_singleton unit d b)
+        = (\g. ?b_. ((\(b':A). (b':A) == b)) b_ && g = fpfun_singleton unit d b_)`,
+        NULL
+    );
+    gnode asrt = CONV_TAC(gs[1], rewrite_conv(THM_LIST(_FUN_EQ)));
+    MESON_TAC(asrt, THM_LIST());
+    g = CONV_WITH_ASMP_TAC(gs[0], pure_rewrite_conv, THM_LIST());
+    g = UNDISCH_TAC(g, "H_0");
+    g = UNDISCH_TAC(g, "H");
+    g = CONV_TAC(g, rewrite_conv(THM_LIST(fpfun_singleton_update)));
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fpfun_singleton_update_singleton = get_fpfun_singleton_update_singleton();
+)]];
+
+[[tc::function(
+thm get_fpfun_alloc_update(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) v.
+            is_pcm prod valid unit
+            ==> INFINITE (:D)
+            ==> valid v
+            ==> frame_preserve
+                (fpfun_prod prod unit)
+                (fpfun_valid valid unit)
+                (fpfun_unit unit)
+                (\g. ?(d: D). g = fpfun_singleton unit d v)`
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(frame_preserve_def)));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list gs = ASSERT_TAC(
+        g,
+        `(fpfun_prod prod unit (fpfun_unit unit) (f: (A,D)fpfun)) = f`,
+        NULL
+    );
+    MESON_TAC(
+        gs[1],
+        THM_LIST(
+            disch_all_rule(fpfun_pcm_lift(assume_rule(`is_pcm prod valid (unit: A)`))),
+            is_pcm_def,
+            is_pcs_def
+        )
+    );
+    gnode core = UNDISCH_TAC(gs[0], "H_2");
+    core = CONV_WITH_ASMP_TAC(core, rewrite_conv, THM_LIST());
+    gs = CASES_TAC(core, `f: (A,D)fpfun`, "Cf");
+    REWRITE_MESON_TAC(gs[1], THM_LIST(fpfun_valid_def));
+    core = CONV_WITH_ASMP_TAC(gs[0], rewrite_conv, THM_LIST(fpfun_valid_def));
+    core = AUTO_INTROS_TAC(core);
+    core = ASMP_CONJ_TAC(core, "H_2", NULL, NULL);
+    gs = ASSERT_TAC(core, `exists (d: D). (a: D->A) d = unit`, NULL);
+    MESON_TAC(gs[1], THM_LIST(fpfun_fresh_from_infinite));
+    core = ASMP_EXISTS_TAC(gs[0], "H_5", "d_");
+    core = EXISTS_TAC(core, `fpfun_singleton unit (d_: D) (v: A)`);
+    gs = CONJ_TAC(core);
+    MESON_TAC(gs[0], THM_LIST());
+    core = gs[1];
+    core = ASSUME_TAC(core, fpfun_finite_singleton_support, NULL);
+    core = CONV_WITH_ASMP_TAC(
+        core,
+        rewrite_conv,
+        THM_LIST(fpfun_singleton_def, fpfun_prod_def, fpfun_valid_def)
+    );
+    gs = CONJ_TAC(core);
+    gnode finite = gs[0];
+    thm rule = simp_rule(
+        THM_LIST(),
+        ispecl_rule(
+            TERM_LIST(
+                `prod: A->A->A`,
+                `valid: A->bool`,
+                `unit: A`,
+                `\(d: D). if d = d_ then (v: A) else unit`,
+                `a: D->A`
+            ),
+            fpfun_prod_finite
+        )
+    );
+    REWRITE_MESON_TAC(finite, THM_LIST(rule));
+    gnode point_valid = AUTO_INTROS_TAC(gs[1]);
+    gnode_list point_valid_cases = BOOL_CASES_TAC(point_valid, `(d: D) = d_`, NULL);
+    REWRITE_MESON_ALL_TAC(point_valid_cases, THM_LIST(is_pcm_def, is_pcs_def));
+
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fpfun_alloc_update = get_fpfun_alloc_update();
+)]];

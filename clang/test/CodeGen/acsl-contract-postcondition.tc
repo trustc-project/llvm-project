@@ -1,0 +1,20 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -debug-info-kind=line-tables-only -o - -x tc %s | FileCheck %s
+
+// The postcondition is assumed in the caller after the call, like Frama-C.
+// CHECK: define {{.*}} @main(
+// CHECK: call i32 @g(
+// The assumption is a branch to unreachable...
+// CHECK: br i1 {{.*}} label %acsl.assume.end, label %acsl.assume.fail
+// CHECK: acsl.assume.fail:
+// CHECK: unreachable
+// ...and the assertion that relies on it is still checked.
+// CHECK: call void @__ikos_assert(
+// CHECK: ret i32
+/*@ ensures \result > 100; */
+int g(int a) { return a; }
+
+int main(void) {
+  int r = g(1);
+  //@ assert r > 100;
+  return r;
+}

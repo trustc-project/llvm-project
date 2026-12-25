@@ -1,0 +1,24 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t03_mc91_pos.tc: in mc91, `return n - 10;` is mutated to
+// `return n - 9;`, so returns n−10 in the n>100 branch, violating `__return == n - 10i`.
+#include "userlib_v1/common.th"
+
+_Safe int mc91(int n)
+    [[tc::requires(`fact(0i <= n)`)]]
+    [[tc::ensures(`fact(n > 100i ==> __return == n - 10i) **
+                   fact(n <= 100i ==> __return == 91i)`)]]
+{
+  if (n > 100) {
+    [[tc::proof(
+      thm n_range = rewrite_rule(
+          THM_LIST(get_min_of_def(), get_max_of_def()),
+          spec_rule(`n__pre:int`,
+              spec_rule(`Tint`,
+                  spec_rule(`n__addr:int`, get_data_at_range()))));
+      cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), n_range));
+    )]];
+    return n - 9;
+  }
+  return mc91(mc91(n + 11));
+}

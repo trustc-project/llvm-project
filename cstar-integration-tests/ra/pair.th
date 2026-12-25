@@ -1,0 +1,419 @@
+#pragma once
+
+#include "ra.th"
+#include "num.th"
+
+[[tc::global(
+static thm _PAIR = get_theorem_by_name("PAIR");
+static thm _PAIR_EQ = get_theorem_by_name("PAIR_EQ");
+
+
+thm pair_prod_def = cst_new_fun_definition(
+    "pair_prod",
+    `pair_prod
+        (lprod: L->L->L) (rprod: R->R->R)
+        (x: L#R) (y: L#R)
+     =
+        (lprod (FST x) (FST y), rprod (SND x) (SND y))`,
+    `: (L->L->L)->(R->R->R)->L#R->L#R->L#R`
+);
+
+thm pair_valid_def = cst_new_fun_definition(
+    "pair_valid",
+    `pair_valid
+        (lvalid: L->bool) (rvalid: R->bool)
+        (x: L#R)
+     <=>
+        lvalid (FST x) && rvalid (SND x)`,
+    `: (L->bool)->(R->bool)->L#R->bool`
+);
+
+thm pair_unit_def = cst_new_fun_definition(
+    "pair_unit",
+    `pair_unit (lunit: L) (runit: R) = (lunit, runit)`,
+    `: L->R->L#R`
+);
+
+static thm _pair_pcs_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm pair_pcs_lift(thm left_is_pcs, thm right_is_pcs)
+{
+    if(IS_NULL(_pair_pcs_lift))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(lprod: L->L->L) (lvalid: L->bool)
+              (rprod: R->R->R) (rvalid: R->bool).
+                is_pcs lprod lvalid
+                ==> is_pcs rprod rvalid
+                ==> is_pcs
+                    (pair_prod lprod rprod)
+                    (pair_valid lvalid rvalid)`
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        thm_list rules = THM_LIST(
+            is_pcs_def, pair_prod_def, pair_valid_def,
+            _PAIR, _PAIR_EQ
+        );
+        REWRITE_MESON_TAC(g, rules);
+        _pair_pcs_lift = gnode_prove(root);
+    }
+    return match_mp_rule(match_mp_rule(_pair_pcs_lift, left_is_pcs),
+                         right_is_pcs);
+}
+)]];
+
+[[tc::global(
+static thm _pair_pcm_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm pair_pcm_lift(thm left_is_pcm, thm right_is_pcm)
+{
+    if(IS_NULL(_pair_pcm_lift))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(lprod: L->L->L) (lvalid: L->bool) (lunit: L)
+              (rprod: R->R->R) (rvalid: R->bool) (runit: R).
+                is_pcm lprod lvalid lunit
+                ==> is_pcm rprod rvalid runit
+                ==> is_pcm
+                    (pair_prod lprod rprod)
+                    (pair_valid lvalid rvalid)
+                    (pair_unit lunit runit)`
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        thm_list rules = THM_LIST(
+            is_pcm_def, is_pcs_def,
+            pair_prod_def, pair_valid_def, pair_unit_def,
+            _PAIR, _PAIR_EQ
+        );
+        REWRITE_MESON_TAC(g, rules);
+        _pair_pcm_lift = gnode_prove(root);
+    }
+    return match_mp_rule(match_mp_rule(_pair_pcm_lift, left_is_pcm),
+                         right_is_pcm);
+}
+)]];
+
+
+[[tc::function(
+thm get_pair_update(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (lvalid: L->bool)
+          (rprod: R->R->R) (rvalid: R->bool) (x: L#R) LB RB.
+            frame_preserve lprod lvalid (FST x) LB
+            ==> frame_preserve rprod rvalid (SND x) RB
+            ==> frame_preserve
+                (pair_prod lprod rprod)
+                (pair_valid lvalid rvalid)
+                x
+                (\y. LB (FST y) && RB (SND y))`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_def, pair_prod_def, pair_valid_def, _PAIR
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rules));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list left_goals = ASSERT_TAC(
+        g,
+        `?lb. (LB: L->bool) (lb: L) &&
+              (lvalid: L->bool)
+                  ((lprod: L->L->L) lb (FST (f: L#R)))`,
+        "Hleft"
+    );
+    MESON_TAC(left_goals[1], THM_LIST());
+    gnode body = left_goals[0];
+    gnode_list right_goals = ASSERT_TAC(
+        body,
+        `?rb. (RB: R->bool) (rb: R) &&
+              (rvalid: R->bool)
+                  ((rprod: R->R->R) rb (SND (f: L#R)))`,
+        "Hright"
+    );
+    MESON_TAC(right_goals[1], THM_LIST());
+    body = right_goals[0];
+    body = ASMP_EXISTS_TAC(body, "Hleft", "lb");
+    body = ASMP_CONJ_TAC(body, "Hleft", "HLB", "Hlvalid");
+    body = ASMP_EXISTS_TAC(body, "Hright", "rb");
+    body = ASMP_CONJ_TAC(body, "Hright", "HRB", "Hrvalid");
+    body = EXISTS_TAC(body, `((lb: L), (rb: R))`);
+    REWRITE_MESON_TAC(body, THM_LIST(_PAIR));
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm pair_update = get_pair_update();
+)]];
+
+[[tc::function(
+thm get_pair_update_singleton(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (lvalid: L->bool)
+          (rprod: R->R->R) (rvalid: R->bool) (x: L#R) y.
+            frame_preserve_singleton lprod lvalid (FST x) (FST y)
+            ==> frame_preserve_singleton rprod rvalid (SND x) (SND y)
+            ==> frame_preserve_singleton
+                (pair_prod lprod rprod)
+                (pair_valid lvalid rvalid)
+                x
+                y`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_singleton_singleton_eq,
+        pair_prod_def,
+        pair_valid_def
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rules));
+    g = AUTO_INTROS_TAC(g);
+    REWRITE_MESON_TAC(g, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm pair_update_singleton = get_pair_update_singleton();
+)]];
+
+[[tc::function(
+thm get_pair_update_left(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (lvalid: L->bool)
+          (rprod: R->R->R) (rvalid: R->bool) a r LB.
+            frame_preserve lprod lvalid a LB
+            ==> frame_preserve
+                (pair_prod lprod rprod)
+                (pair_valid lvalid rvalid)
+                ((a, r): L#R)
+                (\p. ?b. LB b && p = (b, r))`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_def, pair_prod_def, pair_valid_def, _PAIR
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rules));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list left_goals = ASSERT_TAC(
+        g,
+        `?lb. (LB: L->bool) (lb: L) &&
+              (lvalid: L->bool)
+                  ((lprod: L->L->L) lb (FST (f: L#R)))`,
+        "Hleft"
+    );
+    MESON_TAC(left_goals[1], THM_LIST());
+    gnode body = left_goals[0];
+    body = ASMP_EXISTS_TAC(body, "Hleft", "lb");
+    body = ASMP_CONJ_TAC(body, "Hleft", "HLB", "Hlvalid");
+    body = EXISTS_TAC(body, `((lb: L), (r: R))`);
+    REWRITE_MESON_TAC(body, THM_LIST(_PAIR));
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm pair_update_left = get_pair_update_left();
+)]];
+
+[[tc::function(
+thm get_pair_update_left_singleton(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (lvalid: L->bool)
+          (rprod: R->R->R) (rvalid: R->bool) a b r.
+            frame_preserve_singleton lprod lvalid a b
+            ==> frame_preserve_singleton
+                (pair_prod lprod rprod)
+                (pair_valid lvalid rvalid)
+                ((a, r): L#R)
+                ((b, r): L#R)`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_singleton_singleton_eq,
+        pair_prod_def,
+        pair_valid_def,
+        _PAIR
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rules));
+    g = AUTO_INTROS_TAC(g);
+    REWRITE_MESON_TAC(g, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm pair_update_left_singleton = get_pair_update_left_singleton();
+)]];
+
+[[tc::function(
+thm get_pair_update_right(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (lvalid: L->bool)
+          (rprod: R->R->R) (rvalid: R->bool) l a RB.
+            frame_preserve rprod rvalid a RB
+            ==> frame_preserve
+                (pair_prod lprod rprod)
+                (pair_valid lvalid rvalid)
+                ((l, a): L#R)
+                (\p. ?b. RB b && p = (l, b))`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_def, pair_prod_def, pair_valid_def, _PAIR
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rules));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list right_goals = ASSERT_TAC(
+        g,
+        `?rb. (RB: R->bool) (rb: R) &&
+              (rvalid: R->bool)
+                  ((rprod: R->R->R) rb (SND (f: L#R)))`,
+        "Hright"
+    );
+    MESON_TAC(right_goals[1], THM_LIST());
+    gnode body = right_goals[0];
+    body = ASMP_EXISTS_TAC(body, "Hright", "rb");
+    body = ASMP_CONJ_TAC(body, "Hright", "HRB", "Hrvalid");
+    body = EXISTS_TAC(body, `((l: L), (rb: R))`);
+    REWRITE_MESON_TAC(body, THM_LIST(_PAIR));
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm pair_update_right = get_pair_update_right();
+)]];
+
+[[tc::function(
+thm get_pair_update_right_singleton(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (lvalid: L->bool)
+          (rprod: R->R->R) (rvalid: R->bool) l a b.
+            frame_preserve_singleton rprod rvalid a b
+            ==> frame_preserve_singleton
+                (pair_prod lprod rprod)
+                (pair_valid lvalid rvalid)
+                ((l, a): L#R)
+                ((l, b): L#R)`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_singleton_singleton_eq,
+        pair_prod_def,
+        pair_valid_def,
+        _PAIR
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rules));
+    g = AUTO_INTROS_TAC(g);
+    REWRITE_MESON_TAC(g, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm pair_update_right_singleton = get_pair_update_right_singleton();
+)]];
+
+
+[[tc::function(
+thm get_pair_incl(void)
+{
+    thm_list rules = THM_LIST(
+        pcs_incl_def, pair_prod_def,
+        _PAIR,
+        _PAIR_EQ,
+        get_theorem_by_name("FST"),
+        get_theorem_by_name("SND")
+    );
+        gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (rprod: R->R->R) (x: L#R) y.
+            pcs_incl (pair_prod lprod rprod) x y
+            <=>
+            pcs_incl lprod (FST x) (FST y) &&
+            pcs_incl rprod (SND x) (SND y)`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list gs = EQ_TAC(g);
+
+    gnode fwd = CONV_TAC(gs[0], rewrite_conv(rules));
+    fwd = AUTO_INTROS_TAC(fwd);
+    fwd = ASMP_EXISTS_TAC(fwd, "H", "frame");
+    gnode_list fwd_parts = CONJ_TAC(fwd);
+    gnode fwd_left = EXISTS_TAC(fwd_parts[0], `FST (frame: L#R)`);
+    MESON_TAC(fwd_left, rules);
+    gnode fwd_right = EXISTS_TAC(fwd_parts[1], `SND (frame: L#R)`);
+    MESON_TAC(fwd_right, rules);
+
+    gnode rev = CONV_TAC(gs[1], rewrite_conv(rules));
+    rev = AUTO_INTROS_TAC(rev);
+    rev = ASMP_CONJ_TAC(rev, "H", "H_l", "H_r");
+    rev = ASMP_EXISTS_TAC(rev, "H_l", "lframe");
+    rev = ASMP_EXISTS_TAC(rev, "H_r", "rframe");
+    rev = EXISTS_TAC(rev, `((lframe: L), (rframe: R))`);
+    REWRITE_MESON_TAC(rev, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm pair_incl = get_pair_incl();
+
+static thm _pair_cancellative_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm pair_cancellative_lift(thm left_is_cancellative,
+                                 thm right_is_cancellative)
+{
+    if(IS_NULL(_pair_cancellative_lift))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(lprod: L->L->L) (lvalid: L->bool)
+              (rprod: R->R->R) (rvalid: R->bool).
+                is_cancellative lprod lvalid
+                ==> is_cancellative rprod rvalid
+                ==> is_cancellative
+                    (pair_prod lprod rprod)
+                    (pair_valid lvalid rvalid)`
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        g = CONV_TAC(g, rewrite_conv(THM_LIST(is_cancellative_def)));
+        g = AUTO_INTROS_TAC(g);
+        g = CONV_WITH_ASMP_TAC(
+            g,
+            rewrite_conv,
+            THM_LIST(
+                pair_prod_def, pair_valid_def
+            )
+        );
+        g = CONV_TAC(
+            g,
+            once_rewrite_conv(THM_LIST(
+                sym_rule(ispec_rule(`x: L#R`, _PAIR))
+            ))
+        );
+        g = CONV_TAC(g, rewrite_conv(THM_LIST(_PAIR_EQ)));
+        gnode_list gs = CONJ_TAC(g);
+        thm_list rules = THM_LIST(
+            is_cancellative_def,
+            pair_valid_def,
+            pair_prod_def,
+            _PAIR_EQ
+        );
+        gnode left = UNDISCH_ALL_TAC(gs[0]);
+        left = CONV_TAC(left, rewrite_conv(rules));
+        REWRITE_MESON_TAC(left, rules);
+        gnode right = UNDISCH_ALL_TAC(gs[1]);
+        right = CONV_TAC(right, rewrite_conv(rules));
+        REWRITE_MESON_TAC(right, rules);
+        _pair_cancellative_lift = gnode_prove(root);
+    }
+    return match_mp_rule(
+        match_mp_rule(_pair_cancellative_lift, left_is_cancellative),
+        right_is_cancellative
+    );
+}
+)]];

@@ -1,0 +1,39 @@
+set(LLVM_LINK_COMPONENTS
+  FrontendOpenMP
+  MC
+  MCParser
+  Support
+  )
+
+add_clang_library(clangParse
+  TC/ParseDeclTC.cpp
+  TC/ParseExprTC.cpp
+  TC/ParseStmtTC.cpp
+  AcslContract.cpp
+  ParseACSL.cpp
+  ParseAST.cpp
+  ParseCXXInlineMethods.cpp
+  ParseDecl.cpp
+  ParseDeclCXX.cpp
+  ParseExpr.cpp
+  ParseExprCXX.cpp
+  ParseHLSL.cpp
+  ParseInit.cpp
+  ParseObjc.cpp
+  ParseOpenMP.cpp
+  ParsePragma.cpp
+  ParseStmt.cpp
+  ParseStmtAsm.cpp
+  ParseTemplate.cpp
+  ParseTentative.cpp
+  Parser.cpp
+
+  LINK_LIBS
+  clangAST
+  clangBasic
+  clangLex
+  clangSema
+
+  DEPENDS
+  omp_gen
+  )

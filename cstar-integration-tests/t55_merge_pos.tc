@@ -1,0 +1,534 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "relational/exec.th"
+
+struct list {
+  int head;
+  struct list *tail;
+};
+
+[[tc::global(
+thm sll_def;
+)]];
+
+[[tc::function(
+static int define_sll() {
+  new_const("Tlist", `:struct_name`);
+  new_const("Fhead", `:field`);
+  new_const("Ftail", `:field`);
+  sll_def = new_rec_definition(
+    get_theorem_by_name("list_RECURSION"),
+    `
+      (sll p [] -|- fact(p = 0i)) &&
+      (sll p (h :: t) -|-
+        fact(~(p = 0i)) ** exists q.
+          data_at (field_addr p Tlist Fhead) Tint h **
+          data_at (field_addr p Tlist Ftail) Tptr q **
+          sll q t)
+  `);
+  cst_add_const_to_header(`sll`);
+  cst_add_const_to_header(`APPEND:(int)list->(int)list->(int)list`);
+  cst_add_const_to_header(`REVERSE:(int)list->(int)list`);
+  return 0;
+}
+)]];
+
+[[tc::global(
+static int _define_sll_dummy = define_sll();
+)]];
+
+[[tc::function(
+static int mg_export_selectors(void) {
+  cst_add_const_to_header(`HD:(int)list->int`);
+  cst_add_const_to_header(`TL:(int)list->(int)list`);
+  return 0;
+}
+)]];
+
+[[tc::global(
+static int _MG_EXPORT_SELECTORS = mg_export_selectors();
+
+thm mg_body_def = new_fun_definition(
+    `mg_body ((l1:(int)list),(l2:(int)list),(acc:(int)list)) =
+       Achoice
+         (Achoice
+            (Aseq ((Atest (l1 = [])):int->uunit->int->bool)
+                  (Areturn ((INR (APPEND acc l2))
+                              :((int)list#(int)list#(int)list)+(int)list)))
+            (Aseq ((Atest (l2 = [])):int->uunit->int->bool)
+                  (Areturn ((INR (APPEND acc l1))
+                              :((int)list#(int)list#(int)list)+(int)list))))
+         (Achoice
+            (Aseq ((Atest (~(l1 = []) /\ ~(l2 = []) /\ HD l1 <= HD l2))
+                     :int->uunit->int->bool)
+                  (Areturn ((INL (TL l1, l2, APPEND acc [HD l1]))
+                              :((int)list#(int)list#(int)list)+(int)list)))
+            (Aseq ((Atest (~(l1 = []) /\ ~(l2 = []) /\ HD l2 <= HD l1))
+                     :int->uunit->int->bool)
+                  (Areturn ((INL (l1, TL l2, APPEND acc [HD l2]))
+                              :((int)list#(int)list#(int)list)+(int)list))))`);
+
+thm mg_pre_def = cst_new_fun_definition(
+    "mg_pre",
+    `mg_pre (l1:(int)list) (l2:(int)list) (acc:(int)list)
+            (X:(int)list->int->bool) : bool =
+       safeExec ATrue (Awhile mg_body (l1,l2,acc)) X`,
+    `:(int)list->(int)list->(int)list->((int)list->int->bool)->bool`);
+
+thm mg_post_def = cst_new_fun_definition(
+    "mg_post",
+    `mg_post (r:(int)list) (X:(int)list->int->bool) : bool =
+       safeExec ATrue (Areturn r) X`,
+    `:(int)list->((int)list->int->bool)->bool`);
+)]];
+
+[[tc::function(
+static term mg_exit_left(const term l1, const term l2,
+                               const term acc) {
+  return `Aseq ((Atest (${l1:(int)list} = [])):int->uunit->int->bool)
+               (Areturn ((INR (APPEND ${acc:(int)list} ${l2:(int)list}))
+                           :((int)list#(int)list#(int)list)+(int)list))`;
+}
+)]];
+
+[[tc::function(
+static term mg_exit_right(const term l1, const term l2,
+                                const term acc) {
+  return `Aseq ((Atest (${l2:(int)list} = [])):int->uunit->int->bool)
+               (Areturn ((INR (APPEND ${acc:(int)list} ${l1:(int)list}))
+                           :((int)list#(int)list#(int)list)+(int)list))`;
+}
+)]];
+
+[[tc::function(
+static term mg_take_left(const term l1, const term l2,
+                               const term acc) {
+  return `Aseq ((Atest (~(${l1:(int)list} = []) /\ ~(${l2:(int)list} = []) /\
+                        HD ${l1:(int)list} <= HD ${l2:(int)list}))
+                  :int->uunit->int->bool)
+               (Areturn ((INL (TL ${l1:(int)list}, ${l2:(int)list},
+                               APPEND ${acc:(int)list} [HD ${l1:(int)list}]))
+                           :((int)list#(int)list#(int)list)+(int)list))`;
+}
+)]];
+
+[[tc::function(
+static term mg_take_right(const term l1, const term l2,
+                                const term acc) {
+  return `Aseq ((Atest (~(${l1:(int)list} = []) /\ ~(${l2:(int)list} = []) /\
+                        HD ${l2:(int)list} <= HD ${l1:(int)list}))
+                  :int->uunit->int->bool)
+               (Areturn ((INL (${l1:(int)list}, TL ${l2:(int)list},
+                               APPEND ${acc:(int)list} [HD ${l2:(int)list}]))
+                           :((int)list#(int)list#(int)list)+(int)list))`;
+}
+)]];
+
+[[tc::function(
+static term mg_exit_group(const term l1, const term l2,
+                                const term acc) {
+  return `Achoice ${mg_exit_left(l1, l2, acc)
+                      :int->(((int)list#(int)list#(int)list)+(int)list)
+                         ->int->bool}
+                  ${mg_exit_right(l1, l2, acc)
+                      :int->(((int)list#(int)list#(int)list)+(int)list)
+                         ->int->bool}`;
+}
+)]];
+
+[[tc::function(
+static term mg_take_group(const term l1, const term l2,
+                                const term acc) {
+  return `Achoice ${mg_take_left(l1, l2, acc)
+                      :int->(((int)list#(int)list#(int)list)+(int)list)
+                         ->int->bool}
+                  ${mg_take_right(l1, l2, acc)
+                      :int->(((int)list#(int)list#(int)list)+(int)list)
+                         ->int->bool}`;
+}
+)]];
+
+[[tc::function(
+static thm mg_step(const term guard, const term res, const thm held) {
+  thm t_test = mp_rule(
+      ispecl_rule(TERM_LIST(`ATrue:int->bool`, guard), hseval_test), held);
+  thm t_ret = ispecl_rule(TERM_LIST(`ATrue:int->bool`, res), hseval_ret);
+  return match_mp_rule(match_mp_rule(hseval_seq, t_test), t_ret);
+}
+)]];
+
+[[tc::function(
+static thm mg_choose(const term c1, const term c2, const term res,
+                           const thm commit, const thm inner) {
+  return mp_rule(
+      ispecl_rule(TERM_LIST(`ATrue:int->bool`, c1, res, `ATrue:int->bool`, c2),
+                  commit),
+      inner);
+}
+)]];
+
+[[tc::function(
+static thm mg_arm(const term l1, const term l2, const term acc,
+                        const term guard, const term res, const thm held,
+                        const term ic1, const term ic2, const thm icommit,
+                        const thm ocommit) {
+  thm ch1 = mg_choose(ic1, ic2, res, icommit, mg_step(guard, res, held));
+  thm ch2 = mg_choose(mg_exit_group(l1, l2, acc), mg_take_group(l1, l2, acc),
+                      res, ocommit, ch1);
+  thm body_at = inst_rule(
+      TERM_PAIR_LIST((term_pair){l1, `l1:(int)list`},
+                     (term_pair){l2, `l2:(int)list`},
+                     (term_pair){acc, `acc:(int)list`}),
+      mg_body_def);
+  return conv_rule(rewrite_conv(THM_LIST(sym_rule(body_at))), ch2);
+}
+)]];
+
+[[tc::function(
+static thm mg_pre_at(const term l1, const term l2, const term acc) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){l1, `l1:(int)list`},
+                                  (term_pair){l2, `l2:(int)list`},
+                                  (term_pair){acc, `acc:(int)list`}),
+                   mg_pre_def);
+}
+)]];
+
+[[tc::function(
+static thm mg_post_at(const term r) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){r, `r:(int)list`}),
+                   mg_post_def);
+}
+)]];
+
+[[tc::function(
+static thm mg_pre_held(const term l1, const term l2, const term acc) {
+  return eq_mp_rule(
+      mg_pre_at(l1, l2, acc),
+      assume_rule(`mg_pre ${l1:(int)list} ${l2:(int)list} ${acc:(int)list}
+                          (X:(int)list->int->bool)`));
+}
+)]];
+
+[[tc::function(
+static void mg_commit_exit(const term l1, const term l2,
+                                 const term acc, const term guard,
+                                 const term result, const thm held,
+                                 const thm icommit) {
+  thm arm = mg_arm(
+      l1, l2, acc, guard,
+      `(INR ${result:(int)list})
+         :((int)list#(int)list#(int)list)+(int)list`,
+      held, mg_exit_left(l1, l2, acc), mg_exit_right(l1, l2, acc), icommit,
+      hseval_choice_left);
+  thm fin = match_mp_rule(match_mp_rule(highstep_awhile_exit, arm),
+                          mg_pre_held(l1, l2, acc));
+  add_fact_st(eq_mp_rule(sym_rule(mg_post_at(result)), fin));
+}
+)]];
+
+[[tc::function(
+static void mg_commit_take(const term l1, const term l2,
+                                 const term acc, const term guard,
+                                 const term n1, const term n2,
+                                 const term nacc, const thm held,
+                                 const thm icommit) {
+  thm arm = mg_arm(
+      l1, l2, acc, guard,
+      `(INL (${n1:(int)list}, ${n2:(int)list}, ${nacc:(int)list}))
+         :((int)list#(int)list#(int)list)+(int)list`,
+      held, mg_take_left(l1, l2, acc), mg_take_right(l1, l2, acc), icommit,
+      hseval_choice_right);
+  thm nxt = match_mp_rule(match_mp_rule(highstep_awhile_continue, arm),
+                          mg_pre_held(l1, l2, acc));
+  add_fact_st(eq_mp_rule(sym_rule(mg_pre_at(n1, n2, nacc)), nxt));
+}
+)]];
+
+[[tc::function(
+static thm prove_mg_app_cons(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (u:(int)list) (h:int) (t:(int)list).
+      APPEND (APPEND u [h]) t = APPEND u (CONS h t)
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      gsym_rule(get_theorem_by_name("APPEND_ASSOC")),
+      get_theorem_by_name("APPEND"))));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm MG_APP_CONS = prove_mg_app_cons();
+)]];
+
+[[tc::function(
+static thm prove_mg_app_nil(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (t:(int)list). APPEND [] t = t
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      get_theorem_by_name("APPEND"))));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm MG_APP_NIL = prove_mg_app_nil();
+
+thm MG_CONS_HD_TL = get_theorem_by_name("CONS_HD_TL");
+)]];
+
+[[tc::function(
+static thm prove_mg_open_null(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (p:addr) (l:(int)list). p = 0i ==> (sll p l |-- fact(l = []))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  gnode_list cases = CASES_TAC(g, `l:(int)list`, "C_l");
+
+  gnode nil_case = CONV_WITH_ASMP_TAC(cases[0], simp_conv,
+                                      THM_LIST(sll_def));
+  CONV_TAC(nil_case, rewrite_conv(THM_LIST(sl_fact_true_emp(),
+                                           get_hentail_refl())));
+
+  gnode cons_case = CONV_WITH_ASMP_TAC(cases[1], simp_conv,
+                                       THM_LIST(sll_def));
+  cons_case = AUTO_INIT_SLTAC(cons_case)[0];
+  CONTR_TAC(cons_case, assume_rule(`F`));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm MG_OPEN_NULL = prove_mg_open_null();
+)]];
+
+[[tc::function(
+static thm prove_mg_open_nonnull(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (p:addr) (l:(int)list).
+      ~(p = 0i) ==>
+      (sll p l |--
+       exists q:addr.
+         fact(~(l = [])) **
+         data_at (field_addr p Tlist Fhead) Tint (HD l) **
+         data_at (field_addr p Tlist Ftail) Tptr q **
+         sll q (TL l))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  gnode_list cases = CASES_TAC(g, `l:(int)list`, "C_l");
+
+  gnode nil_case = CONV_WITH_ASMP_TAC(cases[0], simp_conv,
+                                      THM_LIST(sll_def));
+  nil_case = AUTO_INIT_SLTAC(nil_case)[0];
+  CONTR_TAC(nil_case, assume_rule(`F`));
+
+  gnode cons_case = CONV_WITH_ASMP_TAC(
+      cases[1], simp_conv,
+      THM_LIST(sll_def, get_theorem_by_name("HD"),
+               get_theorem_by_name("TL"),
+               get_theorem_by_name("NOT_CONS_NIL")));
+  cons_case = AUTO_INIT_SLTAC(cons_case)[0];
+  cons_case = AUTO_HANT_DESTRUCT_SLTAC(cons_case)[0];
+  cons_case = LIST_EXISTS_SLTAC(cons_case, TERM_LIST(`q:addr`));
+  cons_case = CONV_SLTAC(cons_case, simp_conv(THM_LIST()));
+  AUTO_FRAME_SLTAC(cons_case);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm MG_OPEN_NONNULL = prove_mg_open_nonnull();
+)]];
+
+[[tc::function(
+static thm prove_mg_fold_cons(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (p:addr) (q:addr) (x:int) (xs:(int)list).
+      ~(p = 0i) ==>
+      (data_at (field_addr p Tlist Fhead) Tint x **
+       data_at (field_addr p Tlist Ftail) Tptr q **
+       sll q xs |-- sll p (CONS x xs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_TAC(g, once_rewrite_conv(THM_LIST(sll_def)));
+  g = AUTO_INIT_SLTAC(g)[0];
+  g = CONV_SLTAC(g, rewrite_conv(THM_LIST(assume_rule(`~((p:addr) = 0i)`),
+                                          sl_fact_true_emp())));
+  g = CLEAN_SLTAC(g);
+  g = EXISTS_SLTAC(g, `q:addr`);
+  AUTO_FRAME_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm MG_FOLD_CONS = prove_mg_fold_cons();
+)]];
+
+[[tc::function(
+static thm mg_reclose(const term p, const term q, const term l) {
+  thm folded = mp_rule(
+      ispecl_rule(TERM_LIST(p, q, `HD ${l:(int)list}`, `TL ${l:(int)list}`),
+                  MG_FOLD_CONS),
+      assume_rule(`~(${p:addr} = 0i)`));
+  thm hd_tl = sym_rule(mp_rule(ispec_rule(l, MG_CONS_HD_TL),
+                               assume_rule(`~(${l:(int)list} = [])`)));
+  return conv_rule(pure_rewrite_conv(THM_LIST(hd_tl)), folded);
+}
+)]];
+
+_Unsafe struct list *mg_merge(struct list *a, struct list *b)
+  [[tc::params(`l1:(int)list`, `l2:(int)list`, `acc:(int)list`,
+        `X:(int)list->int->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`sll a l1`, `sll b l2`, `fact(mg_pre l1 l2 acc X)`))))]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`ls:(int)list`),
+            TERM_LIST(`sll __return ls`,
+            `fact(mg_post (APPEND acc ls) X)`))))]]
+{
+  struct list *t;
+
+  if (a == 0)
+  {
+    [[tc::proof(
+        apply_hconv_st(mp_rule(
+            ispecl_rule(TERM_LIST(`a__pre:addr`, `l1:(int)list`),
+                        MG_OPEN_NULL),
+            assume_rule(`(a__pre:addr) = 0i`)));
+        mg_commit_exit(`l1:(int)list`, `l2:(int)list`, `acc:(int)list`,
+                       `(l1:(int)list) = []`,
+                       `APPEND (acc:(int)list) (l2:(int)list)`,
+                       assume_rule(`(l1:(int)list) = []`),
+                       hseval_choice_left);
+    )]];
+    return b;
+  }
+  else
+  {
+    if (b == 0)
+    {
+      [[tc::proof(
+          apply_hconv_st(mp_rule(
+              ispecl_rule(TERM_LIST(`b__pre:addr`, `l2:(int)list`),
+                          MG_OPEN_NULL),
+              assume_rule(`(b__pre:addr) = 0i`)));
+          mg_commit_exit(`l1:(int)list`, `l2:(int)list`, `acc:(int)list`,
+                         `(l2:(int)list) = []`,
+                         `APPEND (acc:(int)list) (l1:(int)list)`,
+                         assume_rule(`(l2:(int)list) = []`),
+                         hseval_choice_right);
+      )]];
+      return a;
+    }
+    else
+    {
+      [[tc::proof(
+          apply_hconv_st(mp_rule(
+              ispecl_rule(TERM_LIST(`a__pre:addr`, `l1:(int)list`),
+                          MG_OPEN_NONNULL),
+              assume_rule(`~((a__pre:addr) = 0i)`)));
+          apply_hconv_st(mp_rule(
+              ispecl_rule(TERM_LIST(`b__pre:addr`, `l2:(int)list`),
+                          MG_OPEN_NONNULL),
+              assume_rule(`~((b__pre:addr) = 0i)`)));
+          rename_hexists_raw_st(TERM_LIST(`qb:addr`, `qa:addr`));
+      )]];
+
+      if (a->head <= b->head)
+      {
+        [[tc::proof(
+            apply_hconv_st(mg_reclose(`b__pre:addr`, `qb:addr`,
+                                      `l2:(int)list`));
+            mg_commit_take(
+                `l1:(int)list`, `l2:(int)list`, `acc:(int)list`,
+                `~((l1:(int)list) = []) /\ ~((l2:(int)list) = []) /\
+                 HD (l1:(int)list) <= HD (l2:(int)list)`,
+                `TL (l1:(int)list)`, `l2:(int)list`,
+                `APPEND (acc:(int)list) [HD (l1:(int)list)]`,
+                conj_rule(assume_rule(`~((l1:(int)list) = [])`),
+                          conj_rule(assume_rule(`~((l2:(int)list) = [])`),
+                                    assume_rule(
+                                        `HD (l1:(int)list) <= HD (l2:(int)list)`))),
+                hseval_choice_left);
+        )]];
+
+        t = mg_merge(a->tail, b);
+        a->tail = t;
+
+        [[tc::proof(
+            rename_hexists_raw_st(TERM_LIST(`ls1:(int)list`, `tv:addr`,
+                                            `qa:addr`));
+            apply_hconv_st(mp_rule(
+                ispecl_rule(TERM_LIST(`a__pre:addr`, `tv:addr`,
+                                      `HD (l1:(int)list)`, `ls1:(int)list`),
+                            MG_FOLD_CONS),
+                assume_rule(`~((a__pre:addr) = 0i)`)));
+            rewrite_st(THM_LIST(ispecl_rule(
+                TERM_LIST(`acc:(int)list`, `HD (l1:(int)list)`,
+                          `ls1:(int)list`),
+                MG_APP_CONS)));
+        )]];
+        return a;
+      }
+      else
+      {
+        [[tc::proof(
+            apply_hconv_st(mg_reclose(`a__pre:addr`, `qa:addr`,
+                                      `l1:(int)list`));
+            mg_commit_take(
+                `l1:(int)list`, `l2:(int)list`, `acc:(int)list`,
+                `~((l1:(int)list) = []) /\ ~((l2:(int)list) = []) /\
+                 HD (l2:(int)list) <= HD (l1:(int)list)`,
+                `l1:(int)list`, `TL (l2:(int)list)`,
+                `APPEND (acc:(int)list) [HD (l2:(int)list)]`,
+                conj_rule(assume_rule(`~((l1:(int)list) = [])`),
+                          conj_rule(assume_rule(`~((l2:(int)list) = [])`),
+                                    mp_rule(int_arith_rule(
+                                                `HD (l1:(int)list) > HD (l2:(int)list)
+                                                   ==> HD (l2:(int)list) <= HD (l1:(int)list)`),
+                                            assume_rule(
+                                                `HD (l1:(int)list) > HD (l2:(int)list)`)))),
+                hseval_choice_right);
+        )]];
+
+        t = mg_merge(a, b->tail);
+        b->tail = t;
+
+        [[tc::proof(
+            rename_hexists_raw_st(TERM_LIST(`ls1:(int)list`, `tv:addr`,
+                                            `qb:addr`));
+            apply_hconv_st(mp_rule(
+                ispecl_rule(TERM_LIST(`b__pre:addr`, `tv:addr`,
+                                      `HD (l2:(int)list)`, `ls1:(int)list`),
+                            MG_FOLD_CONS),
+                assume_rule(`~((b__pre:addr) = 0i)`)));
+            rewrite_st(THM_LIST(ispecl_rule(
+                TERM_LIST(`acc:(int)list`, `HD (l2:(int)list)`,
+                          `ls1:(int)list`),
+                MG_APP_CONS)));
+        )]];
+        return b;
+      }
+    }
+  }
+}
+
+_Unsafe struct list *mg_merge_top(struct list *a, struct list *b)
+  [[tc::params(`l1:(int)list`, `l2:(int)list`, `X:(int)list->int->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`sll a l1`, `sll b l2`, `fact(mg_pre l1 l2 [] X)`))))]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`ls:(int)list`),
+            TERM_LIST(`sll __return ls`,
+            `fact(mg_post ls X)`))))]]
+{
+  struct list *r;
+  r = mg_merge(a, b);
+  [[tc::proof(
+      rewrite_st(THM_LIST(ispec_rule(`ls1:(int)list`, MG_APP_NIL)));
+  )]];
+  return r;
+}

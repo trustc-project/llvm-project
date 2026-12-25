@@ -1,0 +1,655 @@
+#pragma once
+
+#include "../ra/veriftime.th"
+#include "../ra/counter.th"
+
+[[tc::global(
+int _real = cst_add_type_to_header("real", 0);
+int _real_of_num = cst_add_const_to_header(`real_of_num`);
+int _real_div = cst_add_const_to_header(`real_div`);
+thm real_one = cst_new_fun_definition("real_one", `real_one = real_of_num(1)`, `:real`);
+thm real_two = cst_new_fun_definition("real_two", `real_two = real_of_num(2)`, `:real`);
+thm real_three = cst_new_fun_definition("real_three", `real_three = real_of_num(3)`, `:real`);
+
+thm NUM_OF_INT_OF_NUM = get_theorem_by_name("NUM_OF_INT_OF_NUM");
+
+int _ghost_const = (new_const("ghost", `: (A->A->A)->(A->bool)->A->hprop`), 0);
+int _ghost_header = cst_add_const_to_header(`ghost: (A->A->A)->(A->bool)->A->hprop`);
+
+thm ghost_star = new_axiom(`
+    !(prod: A->A->A) (valid: A->bool) (a: A) (b: A).
+        ghost prod valid a ** ghost prod valid b -|- ghost prod valid (prod a b)`
+);
+thm ghost_fact = new_axiom(`
+    !(prod: A->A->A) (valid: A->bool) (a: A).
+        ghost prod valid a |-- ghost prod valid a ** fact((valid a) <=> T)`
+);
+thm ghost_frame_preserve_singleton = new_axiom(`
+    !(prod: A->A->A) (valid: A->bool) (a: A) (b: A).
+        frame_preserve_singleton prod valid a b
+        ==> (ghost prod valid a |-- ghost prod valid b)`
+);
+
+thm auth_def = cst_new_fun_definition(
+    "auth",
+    `auth (q:real) (n:num) -|-
+        ghost counter_prod counter_valid
+            (auth_auth counter_base_unit (RA_E (FR q n)))`,
+    `:real->num->hprop`
+);
+
+thm frag_def = cst_new_fun_definition(
+    "frag",
+    `frag (q:real) (n:num) -|-
+        ghost counter_prod counter_valid
+            (auth_frag (RA_E (FR q n)))`,
+    `:real->num->hprop`
+);
+
+thm budget_left_def = cst_new_fun_definition(
+    "budget_left",
+    `budget_left (m:num) -|-
+        ghost (auth_prod ((+):num->num->num))
+              (auth_valid ((+):num->num->num) num_valid)
+              (auth_auth (0:num) (2 - m))`,
+    `:num->hprop`
+);
+
+thm permit_def = cst_new_fun_definition(
+    "permit",
+    `permit -|-
+        ghost (auth_prod ((+):num->num->num))
+              (auth_valid ((+):num->num->num) num_valid)
+              (auth_frag (1:num))`,
+    `:hprop`
+);
+
+thm permit_frozen_def = cst_new_fun_definition(
+    "permit_frozen",
+    `permit_frozen -|- permit`,
+    `:hprop`
+);
+
+thm I0_def = cst_new_fun_definition(
+    "I0",
+    `I0 (a:addr) -|- exists (m:num).
+        (data_at a Tint (int_of_num m) ** auth real_one m ** budget_left m)`,
+    `:addr->hprop`
+);
+)]];
+
+[[tc::function(
+thm I0_at(const term a) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`}), I0_def);
+}
+)]];
+
+[[tc::function(
+thm local_rewrite(const thm_list ths, const term tm) {
+    return apply_conversion(rewrite_conv(ths), tm);
+}
+)]];
+
+[[tc::function(
+thm local_eq_to_entail(const thm eq_or_entail) {
+    return eq2ent(eq_or_entail);
+}
+)]];
+
+[[tc::function(
+thm local_hentail_trans(const thm first, const thm second) {
+    return trans_slrule(first, second);
+}
+)]];
+
+[[tc::function(
+thm local_hexists_intro(const term hp, const term var, const term witness) {
+    term abstracted = subst_one(var, witness, hp);
+    term exists_hp = mk_sl_exists(var, abstracted);
+    return exists_slrule(exists_hp, witness, refl_slrule(hp));
+}
+)]];
+
+[[tc::function(
+thm local_rewrite_hprop(const term hp, const thm rw) {
+    thm eq = apply_conversion(rewrite_conv(THM_LIST(rw)), hp);
+    return eq2ent(eq);
+}
+)]];
+
+[[tc::function(
+thm local_rewrite_hconseq(const thm rw, const thm ent) {
+    term hcon = dest_sl_ent(concl(ent)).tm2;
+    thm eq = apply_conversion(rewrite_conv(THM_LIST(rw)), hcon);
+    return rehcon_slrule(ent, dest_eq(concl(eq)).tm2);
+}
+)]];
+
+[[tc::function(
+thm local_rewrite_hconseq_by_hprop_eq(const thm hprop_eq, const thm ent) {
+    term ent_tm = concl(ent);
+    term hant = dest_sl_ent(ent_tm).tm1;
+    thm ent_eq = mk_binop_rule(sl_ent(), refl_rule(hant), hprop_eq);
+    return eq_mp_rule(ent_eq, ent);
+}
+)]];
+
+[[tc::function(
+thm local_add_fact_to_state(const term st, const thm fact_th) {
+    thm base = refl_slrule(sl_emp());
+    thm with_fact = intro_fact_slrule(fact_th, base);
+    thm normalized = rehcon_slrule(with_fact, mk_sl_fact(concl(fact_th)));
+    return local_apply(st, normalized);
+}
+)]];
+
+#define LOCAL_APPLY_BRANCH(fun_ty, type, stmt) { \
+    term __st = cst_get_symbolic_state(); \
+    term_list __stl = strip_binop(sl_or(), __st); \
+    thm_list __ents = (thm_list)vector_create(); \
+    for (int __i = 0; __i < vector_size(__stl); ++__i) { \
+        type __res; \
+        term __cur_st = __stl[__i]; \
+        stmt; \
+        vector_add(&__ents, fun_ty(__cur_st, __res)); \
+    } \
+    thm __ent = list_disj_mono_slrule(__ents); \
+    cst_set_symbolic_state(__ent); \
+}
+
+[[tc::function(
+void local_apply_hentail(const thm ent) {
+    LOCAL_APPLY_BRANCH(local_apply, thm,
+        thm undischarged = undisch_all_rule(ent);
+        if (is_sl_eq(concl(undischarged))) {
+            __res = eq2ent(undischarged);
+        } else {
+            __res = undischarged;
+        }
+    )
+}
+)]];
+
+[[tc::function(
+void local_add_fact(const thm fact_th) {
+    LOCAL_APPLY_BRANCH(local_add_fact_to_state, thm,
+        __res = undisch_all_rule(fact_th);
+    )
+}
+)]];
+
+[[tc::function(
+thm rewrite_hprop_by_thm(const term hp, const thm rw) {
+    thm ent = refl_slrule(hp);
+    return local_rewrite_hconseq(rw, ent);
+}
+)]];
+
+[[tc::function(
+thm local_real_arith_rule(const term tm) {
+    thm eq = local_rewrite(
+        THM_LIST(real_one, real_two, real_three, frac_weight_valid_def), tm);
+    return eq_mp_rule(sym_rule(eq), real_arith_rule(dest_eq(concl(eq)).tm2));
+}
+)]];
+
+[[tc::function(
+thm local_num_arith_rule(const term tm) {
+    thm eq = local_rewrite(THM_LIST(NUM_OF_INT_OF_NUM), tm);
+    return eq_mp_rule(sym_rule(eq), arith_rule(dest_eq(concl(eq)).tm2));
+}
+)]];
+
+[[tc::function(
+term local_counter_ghost(const term res) {
+    return mk_comb(
+        mk_comb(
+            mk_comb(`ghost: (counter_res->counter_res->counter_res)->(counter_res->bool)->counter_res->hprop`,
+                    `counter_prod:counter_res->counter_res->counter_res`),
+            `counter_valid:counter_res->bool`),
+        res);
+}
+)]];
+
+[[tc::function(
+thm get_auth_frag_incr(void) {
+    gnode root = gnode_new_with_ccl(
+        `auth real_one m ** frag q n |--
+         auth real_one (m + 1) ** frag q (n + 1)`);
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+        auth_def, frag_def, real_one, sym_rule(counter_token_def))));
+
+    term source_auth = `auth_auth counter_base_unit (counter_token (m:num))`;
+    term source_frag = `auth_frag (RA_E (FR (q:real) (n:num)))`;
+    term target_auth = `auth_auth counter_base_unit (counter_token ((m:num) + 1))`;
+    term target_frag = `auth_frag (RA_E (FR (q:real) ((n:num) + 1)))`;
+    term source_combined =
+        `counter_prod
+            (auth_auth counter_base_unit (counter_token (m:num)))
+            (auth_frag (RA_E (FR (q:real) (n:num))))`;
+    term target_combined =
+        `counter_prod
+            (auth_auth counter_base_unit (counter_token ((m:num) + 1)))
+            (auth_frag (RA_E (FR (q:real) ((n:num) + 1))))`;
+
+    thm combine_source = ispecl_rule(
+        TERM_LIST(`counter_prod:counter_res->counter_res->counter_res`,
+                  `counter_valid:counter_res->bool`, source_auth, source_frag),
+        ghost_star);
+    thm combine_target = ispecl_rule(
+        TERM_LIST(`counter_prod:counter_res->counter_res->counter_res`,
+                  `counter_valid:counter_res->bool`, target_auth, target_frag),
+        ghost_star);
+    thm source_product = ispecl_rule(
+        TERM_LIST(`counter_token (m:num)`, `RA_E (FR (q:real) (n:num))`),
+        counter_auth_frag_prod);
+    thm target_product = ispecl_rule(
+        TERM_LIST(`counter_token ((m:num) + 1)`, `RA_E (FR (q:real) ((n:num) + 1))`),
+        counter_auth_frag_prod);
+    thm update = ispecl_rule(TERM_LIST(`q:real`, `m:num`, `n:num`),
+                             counter_auth_frag_succ_update);
+    update = conv_rule(rewrite_conv(THM_LIST(sym_rule(source_product),
+                                             sym_rule(target_product))),
+                       update);
+
+    thm frame_preserve = ispecl_rule(
+        TERM_LIST(`counter_prod:counter_res->counter_res->counter_res`,
+                  `counter_valid:counter_res->bool`,
+                  source_combined, target_combined),
+        ghost_frame_preserve_singleton);
+    frame_preserve = match_mp_rule(frame_preserve, update);
+
+    thm ent = eq2ent(combine_source);
+    ent = trans_slrule(ent, frame_preserve);
+    ent = trans_slrule(ent, eq2ent(sym_rule(combine_target)));
+    ACCEPT_TAC(g, ent);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm auth_frag_incr = get_auth_frag_incr();
+)]];
+
+[[tc::function(
+thm get_auth_agree_with_full_frag(void) {
+    gnode root = gnode_new_with_ccl(
+        `auth real_one m ** frag real_one n |--
+         auth real_one m ** frag real_one n ** fact(m == n)`);
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+        auth_def, frag_def, real_one, sym_rule(counter_token_def))));
+
+    term source_auth = `auth_auth counter_base_unit (counter_token (m:num))`;
+    term source_frag = `auth_frag (counter_token (n:num))`;
+    term source_combined =
+        `counter_prod
+            (auth_auth counter_base_unit (counter_token (m:num)))
+            (auth_frag (counter_token (n:num)))`;
+    term hp_combined = local_counter_ghost(source_combined);
+    term valid_tm =
+        `counter_valid
+            (counter_prod
+                (auth_auth counter_base_unit (counter_token (m:num)))
+                (auth_frag (counter_token (n:num)))) <=> T`;
+
+    thm combine = ispecl_rule(
+        TERM_LIST(`counter_prod:counter_res->counter_res->counter_res`,
+                  `counter_valid:counter_res->bool`, source_auth, source_frag),
+        ghost_star);
+    thm expose_validity = ispecl_rule(
+        TERM_LIST(`counter_prod:counter_res->counter_res->counter_res`,
+                  `counter_valid:counter_res->bool`, source_combined),
+        ghost_fact);
+
+    thm valid = match_mp_rule(
+        taut_rule(
+            `(counter_valid
+                (counter_prod
+                    (auth_auth counter_base_unit (counter_token (m:num)))
+                    (auth_frag (counter_token (n:num)))) <=> T)
+             ==> counter_valid
+                (counter_prod
+                    (auth_auth counter_base_unit (counter_token m))
+                    (auth_frag (counter_token n)))`),
+        assume_rule(valid_tm));
+    thm agree = ispecl_rule(TERM_LIST(`m:num`, `n:num`),
+                            counter_full_auth_frag_agree);
+    thm agree_fact = match_mp_rule(agree, valid);
+    thm add_agreement = intro_fact_slrule(agree_fact, refl_slrule(hp_combined));
+    add_agreement = rehcon_slrule(
+        add_agreement,
+        `ghost counter_prod counter_valid
+            (counter_prod
+                (auth_auth counter_base_unit (counter_token (m:num)))
+                (auth_frag (counter_token (n:num)))) **
+         fact((m:num) == (n:num))`);
+    add_agreement = elim_fact_slrule(valid_tm, add_agreement);
+    add_agreement = rehant_slrule(
+        add_agreement,
+        `ghost counter_prod counter_valid
+            (counter_prod
+                (auth_auth counter_base_unit (counter_token (m:num)))
+                (auth_frag (counter_token (n:num)))) **
+         fact(counter_valid
+            (counter_prod
+                (auth_auth counter_base_unit (counter_token (m:num)))
+                (auth_frag (counter_token (n:num)))) <=> T)`);
+
+    thm expand_target = frame_right_slrule(eq2ent(sym_rule(combine)),
+                                           `fact((m:num) == (n:num))`);
+    expand_target = rehcon_slrule(
+        expand_target,
+        `ghost counter_prod counter_valid
+            (auth_auth counter_base_unit (counter_token (m:num))) **
+         ghost counter_prod counter_valid
+            (auth_frag (counter_token (n:num))) **
+         fact((m:num) == (n:num))`);
+
+    thm ent = trans_slrule(eq2ent(combine), expose_validity);
+    ent = trans_slrule(ent, add_agreement);
+    ent = trans_slrule(ent, expand_target);
+    ent = rehant_slrule(
+        ent,
+        `ghost counter_prod counter_valid
+            (auth_auth counter_base_unit (counter_token (m:num))) **
+         ghost counter_prod counter_valid
+            (auth_frag (counter_token (n:num)))`);
+    ACCEPT_TAC(g, ent);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm auth_agree_with_full_frag = get_auth_agree_with_full_frag();
+)]];
+
+[[tc::function(
+thm get_frag_merge_additive(void) {
+    gnode root = gnode_new_with_ccl(
+        `frag p n ** frag q m |-- frag (p + q) (n + m)`);
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(frag_def)));
+
+    term frag_p = `auth_frag (RA_E (FR (p:real) (n:num)))`;
+    term frag_q = `auth_frag (RA_E (FR (q:real) (m:num)))`;
+    term prod_frag =
+        `counter_prod
+            (auth_frag (RA_E (FR (p:real) (n:num))))
+            (auth_frag (RA_E (FR (q:real) (m:num))))`;
+    term hp_prod = local_counter_ghost(prod_frag);
+    term valid_tm =
+        `counter_valid
+            (counter_prod
+                (auth_frag (RA_E (FR (p:real) (n:num))))
+                (auth_frag (RA_E (FR (q:real) (m:num))))) <=> T`;
+
+    thm combine = ispecl_rule(
+        TERM_LIST(`counter_prod:counter_res->counter_res->counter_res`,
+                  `counter_valid:counter_res->bool`, frag_p, frag_q),
+        ghost_star);
+    thm expose_validity = ispecl_rule(
+        TERM_LIST(`counter_prod:counter_res->counter_res->counter_res`,
+                  `counter_valid:counter_res->bool`, prod_frag),
+        ghost_fact);
+
+    thm valid = match_mp_rule(
+        taut_rule(
+            `(counter_valid
+                (counter_prod
+                    (auth_frag (RA_E (FR (p:real) (n:num))))
+                    (auth_frag (RA_E (FR (q:real) (m:num))))) <=> T)
+             ==> counter_valid
+                (counter_prod
+                    (auth_frag (RA_E (FR p n)))
+                    (auth_frag (RA_E (FR q m))))`),
+        assume_rule(valid_tm));
+    thm valids = match_mp_rule(
+        ispecl_rule(TERM_LIST(`p:real`, `q:real`, `n:num`, `m:num`),
+                    counter_frag_product_valid_weights),
+        valid);
+    thm product = ispecl_rule(TERM_LIST(`p:real`, `q:real`, `n:num`, `m:num`),
+                              counter_frag_prod_additive);
+    product = match_mp_rule(product, valids);
+    thm rewrite_to_sum = local_rewrite_hconseq_by_hprop_eq(
+        ap_term_rule(`ghost counter_prod counter_valid`, product),
+        refl_slrule(hp_prod));
+    rewrite_to_sum = elim_fact_slrule(valid_tm, rewrite_to_sum);
+    rewrite_to_sum = rehant_slrule(
+        rewrite_to_sum,
+        `ghost counter_prod counter_valid
+            (counter_prod
+                (auth_frag (RA_E (FR (p:real) (n:num))))
+                (auth_frag (RA_E (FR (q:real) (m:num))))) **
+         fact(counter_valid
+            (counter_prod
+                (auth_frag (RA_E (FR (p:real) (n:num))))
+                (auth_frag (RA_E (FR (q:real) (m:num))))) <=> T)`);
+
+    thm ent = trans_slrule(eq2ent(combine), expose_validity);
+    ent = trans_slrule(ent, rewrite_to_sum);
+    ent = rehant_slrule(
+        ent,
+        `ghost counter_prod counter_valid
+            (auth_frag (RA_E (FR (p:real) (n:num)))) **
+         ghost counter_prod counter_valid
+            (auth_frag (RA_E (FR (q:real) (m:num))))`);
+    ACCEPT_TAC(g, ent);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm frag_merge_additive = get_frag_merge_additive();
+)]];
+
+[[tc::function(
+thm get_frag_split_additive(void) {
+    gnode root = gnode_new_with_ccl(
+        `fact(frac_weight_valid p <=> T) **
+         fact(frac_weight_valid q <=> T) **
+         frag (p + q) (n + m) |--
+         frag p n ** frag q m`);
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(frag_def)));
+
+    term frag_p = `auth_frag (RA_E (FR (p:real) (n:num)))`;
+    term frag_q = `auth_frag (RA_E (FR (q:real) (m:num)))`;
+    term frag_sum = `auth_frag (RA_E (FR ((p:real) + q) ((n:num) + m)))`;
+    term hp_sum = local_counter_ghost(frag_sum);
+    term p_fact = `frac_weight_valid (p:real)`;
+    term q_fact = `frac_weight_valid (q:real)`;
+    term valid_sum_tm =
+        `counter_valid
+            (auth_frag (RA_E (FR ((p:real) + q) ((n:num) + m)))) <=> T`;
+
+    thm expose_validity = ispecl_rule(
+        TERM_LIST(`counter_prod:counter_res->counter_res->counter_res`,
+                  `counter_valid:counter_res->bool`, frag_sum),
+        ghost_fact);
+    thm expose_framed = frame_left_slrule(`fact(frac_weight_valid (q:real))`,
+                                          expose_validity);
+    expose_framed = frame_left_slrule(`fact(frac_weight_valid (p:real))`,
+                                      expose_framed);
+    expose_framed = rehant_slrule(
+        expose_framed,
+        `fact(frac_weight_valid (p:real)) **
+         fact(frac_weight_valid (q:real)) **
+         ghost counter_prod counter_valid
+            (auth_frag (RA_E (FR (p + q) ((n:num) + m))))`);
+    expose_framed = rehcon_slrule(
+        expose_framed,
+        `fact(frac_weight_valid (p:real)) **
+         fact(frac_weight_valid (q:real)) **
+         ghost counter_prod counter_valid
+            (auth_frag (RA_E (FR (p + q) ((n:num) + m)))) **
+         fact(counter_valid
+            (auth_frag (RA_E (FR (p + q) ((n:num) + m)))) <=> T)`);
+
+    thm p_valid = assume_rule(p_fact);
+    thm q_valid = assume_rule(q_fact);
+    thm valid_sum = match_mp_rule(
+        taut_rule(
+            `(counter_valid
+                (auth_frag (RA_E (FR ((p:real) + q) ((n:num) + m)))) <=> T)
+             ==> counter_valid
+                (auth_frag (RA_E (FR (p + q) (n + m))))`),
+        assume_rule(valid_sum_tm));
+    thm sum_valid = match_mp_rule(
+        ispecl_rule(TERM_LIST(`(p:real) + q`, `(n:num) + m`),
+                    counter_frag_valid_weight),
+        valid_sum);
+    thm product = ispecl_rule(TERM_LIST(`p:real`, `q:real`, `n:num`, `m:num`),
+                              counter_frag_prod_additive);
+    product = match_mp_rule(product,
+                            conj_rule(p_valid, conj_rule(q_valid, sum_valid)));
+    thm rewrite_to_prod = local_rewrite_hconseq_by_hprop_eq(
+        ap_term_rule(`ghost counter_prod counter_valid`, sym_rule(product)),
+        refl_slrule(hp_sum));
+
+    thm combine = ispecl_rule(
+        TERM_LIST(`counter_prod:counter_res->counter_res->counter_res`,
+                  `counter_valid:counter_res->bool`, frag_p, frag_q),
+        ghost_star);
+    rewrite_to_prod = trans_slrule(rewrite_to_prod, eq2ent(sym_rule(combine)));
+    rewrite_to_prod = elim_fact_slrule(valid_sum_tm, rewrite_to_prod);
+    rewrite_to_prod = elim_fact_slrule(q_fact, rewrite_to_prod);
+    rewrite_to_prod = elim_fact_slrule(p_fact, rewrite_to_prod);
+    rewrite_to_prod = rehant_slrule(
+        rewrite_to_prod,
+        `fact(frac_weight_valid (p:real)) **
+         fact(frac_weight_valid (q:real)) **
+         ghost counter_prod counter_valid
+            (auth_frag (RA_E (FR (p + q) ((n:num) + m)))) **
+         fact(counter_valid
+            (auth_frag (RA_E (FR (p + q) ((n:num) + m)))) <=> T)`);
+
+    thm ent = trans_slrule(expose_framed, rewrite_to_prod);
+    ACCEPT_TAC(g, ent);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm frag_split_additive = get_frag_split_additive();
+)]];
+
+[[tc::function(
+term local_permit_ghost(const term res) {
+    return mk_comb(
+        mk_comb(
+            mk_comb(`ghost: (((num)auth)->((num)auth)->((num)auth))
+                            ->(((num)auth)->bool)->((num)auth)->hprop`,
+                    `auth_prod ((+):num->num->num)`),
+            `auth_valid ((+):num->num->num) num_valid`),
+        res);
+}
+)]];
+
+[[tc::function(
+thm get_permit_step(void) {
+    gnode root = gnode_new_with_ccl(
+        `budget_left m ** permit |--
+         budget_left (m + 1) **
+         fact(int_of_num m + 1i <= 2147483647i &&
+              -- 2147483648i <= int_of_num m + 1i)`);
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(budget_left_def, permit_def)));
+
+    term prod = `auth_prod ((+):num->num->num)`;
+    term valid = `auth_valid ((+):num->num->num) num_valid`;
+    term src_auth = `auth_auth (0:num) (2 - (m:num))`;
+    term src_frag = `auth_frag (1:num)`;
+    term both = `auth_both (2 - (m:num)) (1:num)`;
+    term tgt_auth = `auth_auth (0:num) (2 - ((m:num) + 1))`;
+    term frame = `2 - ((m:num) + 1)`;
+    term bound = `int_of_num (m:num) + 1i <= 2147483647i &&
+                  -- 2147483648i <= int_of_num (m:num) + 1i`;
+    term valid_tm =
+        `auth_valid ((+):num->num->num) num_valid
+            (auth_both (2 - (m:num)) (1:num)) <=> T`;
+
+    thm combine = ispecl_rule(TERM_LIST(prod, valid, src_auth, src_frag),
+                              ghost_star);
+    thm prod_eq = mp_rule(
+        ispecl_rule(TERM_LIST(`(+):num->num->num`, `num_valid`, `0:num`,
+                              `2 - (m:num)`, `1:num`),
+                    auth_auth_frag_prod),
+        num_is_pcm);
+    thm ghost_eq = ap_term_rule(
+        `ghost (auth_prod ((+):num->num->num))
+               (auth_valid ((+):num->num->num) num_valid)`,
+        prod_eq);
+
+    thm expose = ispecl_rule(TERM_LIST(prod, valid, both), ghost_fact);
+
+    thm valid_holds = match_mp_rule(
+        taut_rule(
+            `(auth_valid ((+):num->num->num) num_valid
+                (auth_both (2 - (m:num)) (1:num)) <=> T)
+             ==> auth_valid ((+):num->num->num) num_valid
+                (auth_both (2 - (m:num)) (1:num))`),
+        assume_rule(valid_tm));
+    thm incl = conjunct2_rule(match_mp_rule(auth_both_valid_incl, valid_holds));
+    thm one_le = eq_mp_rule(
+        ispecl_rule(TERM_LIST(`1:num`, `2 - (m:num)`), num_incl), incl);
+    thm m_le_one = mp_rule(arith_rule(`1 <= 2 - (m:num) ==> m <= 1`), one_le);
+    thm m_le_one_i = eq_mp_rule(
+        sym_rule(ispecl_rule(TERM_LIST(`m:num`, `1:num`),
+                             get_theorem_by_name("INT_OF_NUM_LE"))),
+        m_le_one);
+    thm bound_thm = mp_rule(
+        int_arith_rule(
+            `(0i <= int_of_num (m:num) && int_of_num (m:num) <= 1i)
+             ==> (int_of_num (m:num) + 1i <= 2147483647i &&
+                  -- 2147483648i <= int_of_num (m:num) + 1i)`),
+        conj_rule(ispec_rule(`m:num`, get_theorem_by_name("INT_POS")),
+                  m_le_one_i));
+
+    thm upd = ispecl_rule(
+        TERM_LIST(`(+):num->num->num`, `num_valid`, `0:num`, `1:num`, `0:num`,
+                  frame),
+        auth_update);
+    upd = mp_rule(upd, num_is_pcm);
+    upd = mp_rule(upd, num_is_cancellative);
+    upd = mp_rule(upd, eq_mp_rule(
+        sym_rule(inst_rule(
+            TERM_PAIR_LIST((term_pair){`(0:num) + (2 - ((m:num) + 1))`,
+                                       `n:num`}),
+            num_valid_def)),
+        get_theorem_by_name("TRUTH")));
+    upd = conv_rule(
+        pure_rewrite_conv(THM_LIST(
+            mp_rule(arith_rule(
+                        `1 <= 2 - (m:num) ==> 1 + (2 - ((m:num) + 1)) == 2 - m`),
+                    one_le),
+            arith_rule(`0 + (2 - ((m:num) + 1)) == 2 - ((m:num) + 1)`))),
+        upd);
+    upd = conv_rule(
+        pure_rewrite_conv(THM_LIST(trans_rule(
+            apply_conversion(pure_rewrite_conv(THM_LIST(auth_both_def)),
+                             `auth_both (2 - ((m:num) + 1)) (0:num)`),
+            sym_rule(apply_conversion(pure_rewrite_conv(THM_LIST(auth_auth_def)),
+                                      tgt_auth))))),
+        upd);
+
+    thm fps = match_mp_rule(
+        ispecl_rule(TERM_LIST(prod, valid, both, tgt_auth),
+                    ghost_frame_preserve_singleton),
+        upd);
+
+    thm step = intro_fact_slrule(bound_thm, fps);
+    step = rehcon_slrule(step, mk_sl_sep(local_permit_ghost(tgt_auth),
+                                         mk_sl_fact(bound)));
+    step = elim_fact_slrule(valid_tm, step);
+    step = rehant_slrule(step, mk_sl_sep(local_permit_ghost(both),
+                                         mk_sl_fact(valid_tm)));
+
+    thm ent = eq2ent(combine);
+    ent = local_rewrite_hconseq_by_hprop_eq(ghost_eq, ent);
+    ent = trans_slrule(ent, expose);
+    ent = trans_slrule(ent, step);
+    ACCEPT_TAC(g, ent);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm permit_step = get_permit_step();
+)]];

@@ -1,0 +1,28 @@
+// verify_all: expect-vcs=0
+//
+// Positive counterpart of t72_recursive_nonterminating_neg.tc: recursion
+// descends on x with fuel bounding the depth (x <= b), so each tk_tick()
+// has fuel and the recursion terminates at x == 0.
+#include "temporal/tick.th"
+
+_Safe void rnt_rec(int x, int y)
+  [[tc::params(`b:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`tk_fuel b`,
+          `fact(0i <= x)`,
+          `fact(x <= b)`,
+          `fact(b <= 2147483647i)`,
+          `fact(--42i <= y)`,
+          `fact(y <= 24i)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`), TERM_LIST(`tk_fuel m`, `fact(0i <= m)`)))]]
+{
+  if (x == 0)
+  {
+    return;
+  }
+  else
+  {
+  }
+
+  tk_tick();
+  rnt_rec(x - 1, y);
+}

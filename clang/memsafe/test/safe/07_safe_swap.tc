@@ -1,0 +1,11 @@
+// safe_swap 在包装体内解引用两个借用参数（头文件不插桩）：
+// 调用点对两参注入 ms_load 做空指针/UAF/越界检查，正常交换应无误报。
+#include "trustc_safety.th"
+
+int main(void) {
+    int a = 1, b = 2;
+    safe_swap(&_Mut a, &_Mut b);
+    if (a != 2 || b != 1)
+        return 1;
+    return 0;
+}

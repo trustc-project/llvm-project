@@ -1,0 +1,261 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int mb_slot;
+int mb_full;
+int mbM;
+int mbCond;
+
+[[tc::global(
+thm mb_ready_def = cst_new_fun_definition(
+    "mb_ready",
+    `mb_ready (fl:int) (pv:int) : bool = (fl == 0i \/ pv == 42i)`,
+    `:int->int->bool`);
+)]];
+
+[[tc::function(
+thm mb_ready_at(const term wf, const term wv) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){wf, `fl:int`},
+                                    (term_pair){wv, `pv:int`}), mb_ready_def);
+}
+)]];
+
+[[tc::global(
+thm mb_inv_def = cst_new_fun_definition(
+    "mb_inv",
+    `mb_inv (f:addr) (s:addr) -|-
+        exists (fl:int) (v:int).
+            data_at f Tint fl ** data_at s Tint v ** fact(mb_ready fl v)`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm mb_inv_at(void) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`mb_full__addr:addr`, `f:addr`},
+        (term_pair){`mb_slot__addr:addr`, `s:addr`}), mb_inv_def);
+}
+)]];
+
+[[tc::function(
+thm mb_inv_fold(const term wf, const term wv) {
+    term body = `data_at mb_full__addr Tint ${wf:int} **
+                 data_at mb_slot__addr Tint ${wv:int} **
+                 fact(mb_ready ${wf:int} ${wv:int})`;
+    thm ent = refl_slrule(body);
+    ent = exists_slrule(
+        `exists (v:int).
+            data_at mb_full__addr Tint ${wf:int} **
+            data_at mb_slot__addr Tint v ** fact(mb_ready ${wf:int} v)`,
+        wv, ent);
+    ent = exists_slrule(
+        `exists (fl:int) (v:int).
+            data_at mb_full__addr Tint fl ** data_at mb_slot__addr Tint v **
+            fact(mb_ready fl v)`,
+        wf, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(mb_inv_at())));
+}
+)]];
+
+[[tc::function(
+thm mb_inv_fold_lit(const term wf, const term wv) {
+    term cells = `data_at mb_full__addr Tint ${wf:int} **
+                  data_at mb_slot__addr Tint ${wv:int}`;
+    term body = `data_at mb_full__addr Tint ${wf:int} **
+                 data_at mb_slot__addr Tint ${wv:int} **
+                 fact(mb_ready ${wf:int} ${wv:int})`;
+    thm ready = eq_mp_rule(sym_rule(mb_ready_at(wf, wv)),
+                           int_arith_rule(`${wf:int} == 0i \/ ${wv:int} == 42i`));
+    thm ent = rehcon_slrule(intro_fact_slrule(ready, refl_slrule(cells)), body);
+    return trans_slrule(ent, mb_inv_fold(wf, wv));
+}
+)]];
+
+[[tc::function(
+thm mb_payload(const term wf, const term wv) {
+    thm disj = eq_mp_rule(mb_ready_at(wf, wv),
+                          assume_rule(`mb_ready ${wf:int} ${wv:int}`));
+    thm step = int_arith_rule(
+        `(${wf:int} == 0i \/ ${wv:int} == 42i) ==> ~(${wf:int} == 0i)
+             ==> ${wv:int} == 42i`);
+    return mp_rule(mp_rule(step, disj), assume_rule(`~(${wf:int} == 0i)`));
+}
+)]];
+
+[[tc::global(
+thm mbppre_def = cst_new_fun_definition(
+    "mbppre",
+    `mbppre (l:addr) (f:addr) (s:addr) (y:addr) -|- is_lock l (mb_inv f s)`,
+    `:addr->addr->addr->addr->hprop`);
+
+thm mbppost_def = cst_new_fun_definition(
+    "mbppost",
+    `mbppost (l:addr) (f:addr) (s:addr) (y:addr) -|-
+        is_lock_frozen l (mb_inv f s)`,
+    `:addr->addr->addr->addr->hprop`);
+
+thm mbcpre_def = cst_new_fun_definition(
+    "mbcpre",
+    `mbcpre (l:addr) (f:addr) (s:addr) (y:addr) -|-
+        is_lock l (mb_inv f s) ** data_at y Tint 0i`,
+    `:addr->addr->addr->addr->hprop`);
+
+thm mbcpost_def = cst_new_fun_definition(
+    "mbcpost",
+    `mbcpost (l:addr) (f:addr) (s:addr) (y:addr) -|-
+        is_lock_frozen l (mb_inv f s) ** data_at y Tint 42i`,
+    `:addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm mbfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`mbM__addr:addr`, `l:addr`},
+        (term_pair){`mb_full__addr:addr`, `f:addr`},
+        (term_pair){`mb_slot__addr:addr`, `s:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int mb_produce(int *x)
+    [[tc::requires(`mbppre mbM__addr mb_full__addr mb_slot__addr x`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`mbppost mbM__addr mb_full__addr mb_slot__addr x`,
+           `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(mbfam_at(mbppre_def, `x__pre:addr`)));
+    )]];
+
+    spinlock_lock(&_Mut mbM);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(mb_inv_at()));
+    )]];
+
+    mb_slot = 42;
+    mb_full = 1;
+
+    [[tc::proof(
+        apply_hconv_st(mb_inv_fold_lit(`1i`, `42i`));
+    )]];
+
+    cond_signal(&_Mut mbCond);
+
+    [[tc::where(`RI:hprop`, `mb_inv mb_full__addr mb_slot__addr`)]]
+    spinlock_unlock(&_Mut mbM);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `mbM__addr:addr`, `mb_inv mb_full__addr mb_slot__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(mbfam_at(mbppost_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int mb_consume(int *out)
+    [[tc::requires(`mbcpre mbM__addr mb_full__addr mb_slot__addr out`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`mbcpost mbM__addr mb_full__addr mb_slot__addr out`,
+           `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(mbfam_at(mbcpre_def, `out__pre:addr`)));
+    )]];
+
+    spinlock_lock(&_Mut mbM);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(mb_inv_at()));
+    )]];
+
+    while (mb_full == 0)
+        [[tc::invariant(bool_calls_for_qcp(`exists (fl:int) (v:int).
+        data_at mb_full__addr Tint fl ** data_at mb_slot__addr Tint v **
+        fact(mb_ready fl v) **
+        data_at out__pre Tint 0i **
+        data_at out__addr Tptr out__pre **
+        locked mbM__addr **
+        is_lock mbM__addr (mb_inv mb_full__addr mb_slot__addr)`))]]
+    {
+        [[tc::proof(
+            apply_hconv_st(mb_inv_fold(`fl:int`, `v:int`));
+        )]];
+        [[tc::where(`RI:hprop`, `mb_inv mb_full__addr mb_slot__addr`)]]
+        cond_wait(&_Mut mbCond, &_Mut mbM);
+        [[tc::proof(
+            apply_hconv_st(eq2ent(mb_inv_at()));
+        )]];
+    }
+
+    [[tc::proof(
+        add_fact_st(mb_payload(`fl:int`, `v:int`));
+    )]];
+
+    int r = mb_slot;
+    *out = r;
+
+    [[tc::proof(
+        substitute_fact_st(`v == 42i`);
+    )]];
+
+    [[tc::proof(
+        apply_hconv_st(mb_inv_fold(`fl:int`, `42i`));
+    )]];
+    [[tc::where(`RI:hprop`, `mb_inv mb_full__addr mb_slot__addr`)]]
+    spinlock_unlock(&_Mut mbM);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `mbM__addr:addr`, `mb_inv mb_full__addr mb_slot__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(mbfam_at(mbcpost_def, `out__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int mb_main(int *t1, int *t2, int *out)
+    [[tc::requires(Hconj(TERM_LIST(`data_at mb_full__addr Tint 0i`,
+            `data_at mb_slot__addr Tint 0i`,
+            `data_at out Tint 0i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`mbppost mbM__addr mb_full__addr mb_slot__addr t1`,
+           `mbcpost mbM__addr mb_full__addr mb_slot__addr out`,
+           `fact(__return == 42i)`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(mb_inv_fold_lit(`0i`, `0i`));
+    )]];
+    [[tc::where(`RI:hprop`, `mb_inv mb_full__addr mb_slot__addr`)]]
+    spinlock_create(&_Mut mbM);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`mbM__addr:addr`, `mb_inv mb_full__addr mb_slot__addr`),
+            is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(mbfam_at(mbppre_def, `t1__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `mbppre mbM__addr mb_full__addr mb_slot__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `mbppost mbM__addr mb_full__addr mb_slot__addr`)]]
+    int c1 = thread_create(t1, mb_produce, t1);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `mbM__addr:addr`, `mb_inv mb_full__addr mb_slot__addr`)));
+        apply_hconv_st(eq2ent(sym_rule(mbfam_at(mbcpre_def, `out__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `mbcpre mbM__addr mb_full__addr mb_slot__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `mbcpost mbM__addr mb_full__addr mb_slot__addr`)]]
+    int c2 = thread_create(t2, mb_consume, out);
+
+    thread_join(t1);
+    thread_join(t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(mbfam_at(mbcpost_def, `out__pre:addr`)));
+    )]];
+
+    int r = *out;
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(mbfam_at(mbcpost_def, `out__pre:addr`))));
+    )]];
+    return r;
+}

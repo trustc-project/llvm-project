@@ -1,0 +1,128 @@
+#pragma once
+
+#include "../userlib_v3/veriftime.th"
+#include "frac.th"
+
+[[tc::global(
+int _is_rw_lock =
+    (new_const("is_rw_lock", `:addr->(real->hprop)->hprop`), 0);
+int _is_rw_lock_hdr =
+    cst_add_const_to_header(`is_rw_lock:addr->(real->hprop)->hprop`);
+int _reader_locked = (new_const("reader_locked", `:addr->real->hprop`), 0);
+int _reader_locked_hdr =
+    cst_add_const_to_header(`reader_locked:addr->real->hprop`);
+int _writer_locked = (new_const("writer_locked", `:addr->hprop`), 0);
+int _writer_locked_hdr =
+    cst_add_const_to_header(`writer_locked:addr->hprop`);
+
+thm is_rw_lock_frozen_def = cst_new_fun_definition(
+    "is_rw_lock_frozen",
+    `is_rw_lock_frozen (l:addr) (RI:real->hprop) -|- is_rw_lock l RI`,
+    `:addr->(real->hprop)->hprop`);
+)]];
+
+[[tc::function(
+thm is_rw_lock_frozen_at(const term l, const term ri) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){ri, `RI:real->hprop`}),
+                     is_rw_lock_frozen_def);
+}
+)]];
+
+[[tc::global(
+thm is_rw_lock_dup = new_axiom(`
+    !(l:addr) (RI:real->hprop).
+        is_rw_lock l RI |-- is_rw_lock l RI ** is_rw_lock_frozen l RI`);
+)]];
+
+[[tc::function(
+thm mk_two_frozen_thaw(void) {
+    return frame_right_slrule(eq2ent(is_rw_lock_frozen_def),
+                              `is_rw_lock_frozen (l:addr) (RI:real->hprop)`);
+}
+)]];
+
+[[tc::global(
+thm two_frozen_thaw = mk_two_frozen_thaw();
+)]];
+
+[[tc::function(
+thm two_frozen_thaw_at(const term l, const term ri) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){ri, `RI:real->hprop`}),
+                     two_frozen_thaw);
+}
+)]];
+
+[[tc::global(
+thm reader_locked_ok = new_axiom(`
+    !(l:addr) (p:real).
+        reader_locked l p |--
+        reader_locked l p ** fact(frac_zero < p) ** fact(p <= frac_one)`);
+
+thm reader_locked_two_valid = new_axiom(`
+    !(l:addr) (p:real) (q:real).
+        reader_locked l p ** reader_locked l q |--
+        reader_locked l p ** reader_locked l q ** fact(p + q <= frac_one)`);
+
+thm writer_locked_exclusive = new_axiom(`
+    !(l:addr). writer_locked l ** writer_locked l |-- false`);
+thm writer_locked_not_reader_locked = new_axiom(`
+    !(l:addr) (p:real). writer_locked l ** reader_locked l p |-- false`);
+)]];
+
+_Safe void rwlock_create(int *_Borrow l)
+    [[tc::params(`RI:real->hprop`)]]
+    [[tc::requires(`(RI:real->hprop) frac_one`)]]
+    [[tc::ensures(`is_rw_lock l (RI:real->hprop)`)]]
+;
+
+_Safe void rwlock_read_lock(int *_Borrow l)
+    [[tc::params(`RI:real->hprop`)]]
+    [[tc::requires(`is_rw_lock l (RI:real->hprop)`)]]
+    [[tc::ensures(bool_calls_for_qcp(`exists (p:real).
+                fact(frac_zero < p) ** fact(p <= frac_one) **
+                is_rw_lock l (RI:real->hprop) **
+                reader_locked l p **
+                (RI:real->hprop) p`))]]
+;
+
+_Safe void rwlock_read_unlock(int *_Borrow l)
+    [[tc::params(`RI:real->hprop`, `p:real`)]]
+    [[tc::requires(`is_rw_lock l (RI:real->hprop) **
+             reader_locked l (p:real) **
+             (RI:real->hprop) (p:real)`)]]
+    [[tc::ensures(`is_rw_lock l (RI:real->hprop)`)]]
+;
+
+_Safe void rwlock_write_lock(int *_Borrow l)
+    [[tc::params(`RI:real->hprop`)]]
+    [[tc::requires(`is_rw_lock l (RI:real->hprop)`)]]
+    [[tc::ensures(`is_rw_lock l (RI:real->hprop) **
+            writer_locked l **
+            (RI:real->hprop) frac_one`)]]
+;
+
+_Safe void rwlock_write_unlock(int *_Borrow l)
+    [[tc::params(`RI:real->hprop`)]]
+    [[tc::requires(`is_rw_lock l (RI:real->hprop) **
+             writer_locked l **
+             (RI:real->hprop) frac_one`)]]
+    [[tc::ensures(`is_rw_lock l (RI:real->hprop)`)]]
+;
+
+_Safe int rwlock_try_read_lock(int *_Borrow l)
+    [[tc::params(`RI:real->hprop`)]]
+    [[tc::requires(`is_rw_lock l (RI:real->hprop)`)]]
+    [[tc::ensures(bool_calls_for_qcp(Hdisj(
+        TERM_LIST(ExHconj(
+            TERM_LIST(`p:real`),
+            TERM_LIST(`fact(frac_zero < p)`,
+                      `fact(p <= frac_one)`,
+                      `is_rw_lock l (RI:real->hprop)`,
+                      `reader_locked l p`,
+                      `(RI:real->hprop) p`,
+                      `fact(__return == 1i)`))),
+        TERM_LIST(`is_rw_lock l (RI:real->hprop)`,
+                  `fact(__return == 0i)`))))]]
+;

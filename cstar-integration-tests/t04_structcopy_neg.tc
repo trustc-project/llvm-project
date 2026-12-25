@@ -1,0 +1,43 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t04_structcopy_pos.tc: in f, `unsigned int result = q_a + q_b;` is mutated to
+// `unsigned int result = q_a + q_b + 1;`, so adds 1 to the field sum, violating `__return == vst_structcopy_sum a b`.
+#include "userlib_v1/common.th"
+
+struct foo {
+  unsigned int a;
+  unsigned int b;
+};
+
+[[tc::global(
+static int _Tfoo = (new_const("Tfoo", `:struct_name`), 0);
+static int _Fa = (new_const("Fa", `:field`), 0);
+static int _Fb = (new_const("Fb", `:field`), 0);
+
+thm vst_structcopy_sum_def =
+    new_fun_definition(`vst_structcopy_sum (a:int) (b:int) : int = a + b`);
+int _vst_structcopy_sum_export =
+    cst_add_const_to_header(`vst_structcopy_sum`);
+)]];
+
+_Safe unsigned int f(struct foo *_Borrow p)
+    [[tc::params(`a:int`, `b:int`)]]
+    [[tc::requires(
+      `data_at (field_addr p Tfoo Fa) Tuint a **
+       data_at (field_addr p Tfoo Fb) Tuint b **
+       fact(0i <= a && a <= 4294967295i) **
+       fact(0i <= b && b <= 4294967295i) **
+       fact(a + b <= 4294967295i)`)]]
+    [[tc::ensures(
+      `data_at (field_addr p Tfoo Fa) Tuint a **
+       data_at (field_addr p Tfoo Fb) Tuint b **
+       fact(__return == vst_structcopy_sum a b)`)]]
+{
+  unsigned int q_a = p->a;
+  unsigned int q_b = p->b;
+  unsigned int result = q_a + q_b + 1;
+  [[tc::proof(
+    normalize_scalar_result_st(sym_rule(vst_structcopy_sum_def));
+  )]];
+  return result;
+}

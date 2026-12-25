@@ -1,0 +1,50 @@
+#ifndef TC_TSA_H
+#define TC_TSA_H
+
+// ============================================================================
+// TSA (Thread Safety Analysis) 注解
+// ============================================================================
+
+#if defined(__clang__)
+#define LOCKABLE                   __attribute__((lockable))
+#define GUARDED_BY(x)              __attribute__((guarded_by(x)))
+#define PT_GUARDED_BY(x)           __attribute__((pt_guarded_by(x)))
+#define REQUIRES(...)              __attribute__((requires_capability(__VA_ARGS__)))
+#define ACQUIRE(...)               __attribute__((acquire_capability(__VA_ARGS__)))
+#define RELEASE(...)               __attribute__((release_capability(__VA_ARGS__)))
+#define CAPABILITY(x)              __attribute__((capability(x)))
+#define EXCLUDES(...)              __attribute__((locks_excluded(__VA_ARGS__)))
+#define TRY_ACQUIRE(...)           __attribute__((try_acquire_capability(__VA_ARGS__)))
+#define NO_THREAD_SAFETY_ANALYSIS  __attribute__((no_thread_safety_analysis))
+#else
+#define LOCKABLE
+#define GUARDED_BY(x)
+#define PT_GUARDED_BY(x)
+#define REQUIRES(...)
+#define ACQUIRE(...)
+#define RELEASE(...)
+#define CAPABILITY(x)
+#define EXCLUDES(...)
+#define TRY_ACQUIRE(...)
+#define NO_THREAD_SAFETY_ANALYSIS
+#endif
+
+#if defined(__clang__)
+#define SCOPED_CAPABILITY(x)       __attribute__((scoped_lockable))
+#define ACQUIRE_SHARED(...)        __attribute__((acquire_shared_capability(__VA_ARGS__)))
+#define RELEASE_SHARED(...)        __attribute__((release_shared_capability(__VA_ARGS__)))
+#define REQUIRES_SHARED(...)       __attribute__((requires_shared_capability(__VA_ARGS__)))
+#define ACQUIRED_BEFORE(...)       __attribute__((acquired_before(__VA_ARGS__)))
+#define ACQUIRED_AFTER(...)        __attribute__((acquired_after(__VA_ARGS__)))
+#define TRY_ACQUIRE_SHARED(...)    __attribute__((try_acquire_shared_capability(__VA_ARGS__)))
+#else
+#define SCOPED_CAPABILITY(x)
+#define ACQUIRE_SHARED(...)
+#define RELEASE_SHARED(...)
+#define REQUIRES_SHARED(...)
+#define ACQUIRED_BEFORE(...)
+#define ACQUIRED_AFTER(...)
+#define TRY_ACQUIRE_SHARED(...)
+#endif
+
+#endif /* TC_TSA_H */

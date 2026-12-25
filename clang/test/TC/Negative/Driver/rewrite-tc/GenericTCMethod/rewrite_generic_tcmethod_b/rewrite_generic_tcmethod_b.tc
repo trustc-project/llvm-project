@@ -1,0 +1,8 @@
+// RUN: %clang -rewrite-tc %s -o %t-rw.c
+
+#include "../rewrite_generic_tcmethod.th"
+
+int f() {
+  int res = struct MyStruct<int>::foo();
+  return res - 2;
+}

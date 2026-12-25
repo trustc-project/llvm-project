@@ -1,0 +1,35 @@
+// RUN: %check_clang_tidy %s trustc-safevolatile %t
+
+// SZ-06: _Safe 上下文中不建议声明 volatile 变量
+
+// ===== 违规：_Safe 函数内声明 volatile =====
+
+_Safe void safe_volatile_var(void) {
+  volatile int status = 0;
+  // CHECK-MESSAGES: :[[@LINE-1]]:16: warning: 'volatile' variable in safe zone should be documented [trustc-safevolatile]
+  (void)status;
+}
+
+// ===== 违规：_Safe { } 内声明 volatile =====
+
+_Safe void safe_block_volatile(void) {
+  _Safe {
+    volatile int flag;
+    // CHECK-MESSAGES: :[[@LINE-1]]:18: warning: 'volatile' variable in safe zone should be documented [trustc-safevolatile]
+    (void)flag;
+  }
+}
+
+// ===== 正常：非 _Safe 上下文使用 volatile =====
+
+void normal_volatile(void) {
+  volatile int reg = 0;
+  (void)reg;
+}
+
+// ===== 正常：_Safe 内无 volatile =====
+
+_Safe void safe_normal(void) {
+  int value = 42;
+  (void)value;
+}

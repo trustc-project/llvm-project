@@ -1,0 +1,292 @@
+#pragma once
+
+#include "common.th"
+
+[[tc::global(
+static size_t WAND_FRAME_AXIOMS_BEFORE =
+    vector_size(get_all_axioms());
+)]];
+
+[[tc::function(
+static bool is_entailment_between_hprops(const thm rule) {
+  if (IS_NULL(rule) || !is_sl_ent(concl(rule))) return false;
+  dest_binop_results sides = dest_sl_ent(concl(rule));
+  return is_sl_prop(sides.tm1) && is_sl_prop(sides.tm2);
+}
+)]];
+
+[[tc::function(
+thm wand_frame_refl(const term p) {
+  ENSURE_COND(is_sl_prop(p),
+              "Term(`%s`) is not a separation-logic assertion",
+              string_of_term(p));
+
+  return intro_wand_slrule(p, refl_slrule(p));
+err:
+  ERR_FUN_PUTS("wand_frame_refl", cstr_term(p));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm wand_frame_apply(const term p, const term q) {
+  ENSURE_COND(is_sl_prop(p) && is_sl_prop(q),
+              "Arguments(`%s`, `%s`) are not separation-logic assertions",
+              string_of_term(p), string_of_term(q));
+
+  term wand = mk_sl_wand(p, q);
+  thm applied = elim_wand_slrule(refl_slrule(wand));
+  return rehant_slrule(applied, mk_sl_sep(p, wand));
+err:
+  ERR_FUN_PUTS("wand_frame_apply", cstr_term(p), cstr_term(q));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm wand_frame_intro(const term p, const term q) {
+  ENSURE_COND(is_sl_prop(p) && is_sl_prop(q),
+              "Arguments(`%s`, `%s`) are not separation-logic assertions",
+              string_of_term(p), string_of_term(q));
+
+  term joined = mk_sl_sep(p, q);
+  return intro_wand_slrule(p, refl_slrule(joined));
+err:
+  ERR_FUN_PUTS("wand_frame_intro", cstr_term(p), cstr_term(q));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm wand_frame_vertical(const term p, const term q, const term r) {
+  ENSURE_COND(is_sl_prop(p) && is_sl_prop(q) && is_sl_prop(r),
+              "One of (`%s`, `%s`, `%s`) is not a separation-logic assertion",
+              string_of_term(p), string_of_term(q), string_of_term(r));
+
+  term pq = mk_sl_wand(p, q);
+  term qr = mk_sl_wand(q, r);
+  term chain_hp = mk_sl_sep(pq, qr);
+  term initial_symhp = mk_sl_sep(chain_hp, p);
+
+  thm first = local_apply(initial_symhp, wand_frame_apply(p, q));
+  term after_first_symhp = dest_sl_ent(concl(first)).tm2;
+  thm second = local_apply(after_first_symhp, wand_frame_apply(q, r));
+  thm filled = trans_slrule(first, second);
+
+  return intro_wand_slrule(p, filled);
+err:
+  ERR_FUN_PUTS("wand_frame_vertical", cstr_term(p), cstr_term(q),
+               cstr_term(r));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm wand_frame_horizontal(const term p1, const term q1,
+                                const term p2, const term q2) {
+  ENSURE_COND(is_sl_prop(p1) && is_sl_prop(q1) &&
+                  is_sl_prop(p2) && is_sl_prop(q2),
+              "One horizontal-rule argument is not an SL assertion");
+
+  term w1 = mk_sl_wand(p1, q1);
+  term w2 = mk_sl_wand(p2, q2);
+  term pair_of_wands = mk_sl_sep(w1, w2);
+  term pair_of_inputs = mk_sl_sep(p1, p2);
+
+  thm parallel = frame_mono_slrule(
+      wand_frame_apply(p1, q1), wand_frame_apply(p2, q2));
+  term expanded = mk_sl_sep(pair_of_wands, pair_of_inputs);
+  parallel = rehant_slrule(parallel, expanded);
+
+  return intro_wand_slrule(pair_of_inputs, parallel);
+err:
+  ERR_FUN_PUTS("wand_frame_horizontal", cstr_term(p1), cstr_term(q1),
+               cstr_term(p2), cstr_term(q2));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm wand_frame_transport(const thm rebuild, const term global) {
+  ENSURE_COND(is_entailment_between_hprops(rebuild),
+              "Rebuild theorem(`%s`) is not an SL entailment",
+              string_of_thm(rebuild));
+  ENSURE_COND(is_sl_prop(global),
+              "Global target(`%s`) is not an SL assertion",
+              string_of_term(global));
+
+  dest_binop_results rebuild_sides = dest_sl_ent(concl(rebuild));
+  ENSURE_COND(is_sl_sep(rebuild_sides.tm1),
+              "Rebuild precondition(`%s`) is not layer ** new_hole",
+              string_of_term(rebuild_sides.tm1));
+  dest_binop_results local = dest_sl_sep(rebuild_sides.tm1);
+  term layer = local.tm1;
+  term new_hole = local.tm2;
+  term old_hole = rebuild_sides.tm2;
+
+  thm expose_parent = intro_wand_slrule(new_hole, rebuild);
+  thm under_global = frame_right_slrule(
+      expose_parent, mk_sl_wand(old_hole, global));
+  return trans_slrule(
+      under_global,
+      wand_frame_vertical(new_hole, old_hole, global));
+err:
+  ERR_FUN_PUTS("wand_frame_transport", cstr_thm(rebuild),
+               cstr_term(global));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm ramify_slrule(const thm rebuild, const thm global) {
+  ENSURE_COND(is_entailment_between_hprops(rebuild),
+              "Rebuild theorem(`%s`) is not an SL entailment",
+              string_of_thm(rebuild));
+  ENSURE_COND(is_entailment_between_hprops(global),
+              "Global theorem(`%s`) is not an SL entailment",
+              string_of_thm(global));
+
+  dest_binop_results local = dest_sl_ent(concl(rebuild));
+  dest_binop_results global_sides = dest_sl_ent(concl(global));
+  term ramification = global_sides.tm2;
+  ENSURE_COND(is_sl_sep(ramification),
+              "Global consequent(`%s`) is not L ** (L' -* G')",
+              string_of_term(ramification));
+
+  dest_binop_results pieces = dest_sl_sep(ramification);
+  ENSURE_COND(alpha_compare(pieces.tm1, local.tm1) == 0,
+              "Ramification footprint(`%s`) does not match rebuild pre(`%s`)",
+              string_of_term(pieces.tm1), string_of_term(local.tm1));
+  ENSURE_COND(is_sl_wand(pieces.tm2),
+              "Ramification remainder(`%s`) is not a magic wand",
+              string_of_term(pieces.tm2));
+
+  dest_binop_results wand = dest_sl_wand(pieces.tm2);
+  ENSURE_COND(alpha_compare(wand.tm1, local.tm2) == 0,
+              "Rebuild result(`%s`) does not match wand argument(`%s`)",
+              string_of_term(local.tm2), string_of_term(wand.tm1));
+
+  thm local_framed = frame_right_slrule(rebuild, pieces.tm2);
+  thm reconstruct = wand_frame_apply(local.tm2, wand.tm2);
+  thm local_to_global = trans_slrule(local_framed, reconstruct);
+  return trans_slrule(global, local_to_global);
+err:
+  ERR_FUN_PUTS("ramify_slrule", cstr_thm(rebuild), cstr_thm(global));
+  return empty_theorem;
+}
+)]];
+
+[[tc::global(
+typedef struct {
+  thm rebuild;
+} ramify_sltac_env;
+)]];
+
+[[tc::function(
+static thm ramify_sltac_valid(thm *children, gnode gn) {
+  ramify_sltac_env *env = (ramify_sltac_env *)gn->env;
+  return ramify_slrule(env->rebuild, children[0]);
+}
+)]];
+
+[[tc::function(
+gnode RAMIFY_SLTAC(const gnode gn, const thm rebuild) {
+  ENSURE_COND(gn->g.type == SL_GOAL, "Goal is not an SL goal");
+  ENSURE_COND(is_entailment_between_hprops(rebuild),
+              "Rebuild theorem(`%s`) is not an SL entailment",
+              string_of_thm(rebuild));
+
+  dest_binop_results local = dest_sl_ent(concl(rebuild));
+  term target = goal_hcon(gn->g);
+  term ramification = mk_sl_sep(
+      local.tm1, mk_sl_wand(local.tm2, target));
+
+  goal child = sl_goal_new(
+      goal_lasmps(gn->g), goal_lhants(gn->g), ramification);
+  ramify_sltac_env *env = GC_MALLOC(sizeof(ramify_sltac_env));
+  env->rebuild = rebuild;
+  gnode_expand(gn, LIST_GOAL(child), ramify_sltac_valid, env);
+  return gnode_leaves(gn)[0];
+err:
+  ERR_FUN_PUTS("RAMIFY_SLTAC", cstr_gnode(gn), cstr_thm(rebuild));
+  return empty_gnode;
+}
+)]];
+
+[[tc::function(
+static bool has_expected_closed_conclusion(const thm rule,
+                                                 const term expected) {
+  return !IS_NULL(rule) && vector_size(hyp(rule)) == 0 &&
+         alpha_compare(concl(rule), expected) == 0;
+}
+)]];
+
+[[tc::function(
+static int audit_wand_frame_rules(void) {
+  term p = mk_sl_prop("P");
+  term q = mk_sl_prop("Q");
+  term r = mk_sl_prop("R");
+  term p2 = mk_sl_prop("P2");
+  term q2 = mk_sl_prop("Q2");
+
+  term wpq = mk_sl_wand(p, q);
+  term wqr = mk_sl_wand(q, r);
+  term wp2q2 = mk_sl_wand(p2, q2);
+
+  thm refl = wand_frame_refl(p);
+  ENSURE_COND(has_expected_closed_conclusion(
+                  refl, mk_sl_ent(sl_emp(), mk_sl_wand(p, p))),
+              "WAND-FRAME-REFL audit failed");
+
+  thm apply = wand_frame_apply(p, q);
+  ENSURE_COND(has_expected_closed_conclusion(
+                  apply, mk_sl_ent(mk_sl_sep(p, wpq), q)),
+              "WAND-FRAME-APPLY audit failed");
+
+  thm intro = wand_frame_intro(p, q);
+  ENSURE_COND(has_expected_closed_conclusion(
+                  intro, mk_sl_ent(q, mk_sl_wand(p, mk_sl_sep(p, q)))),
+              "WAND-FRAME-INTRO audit failed");
+
+  thm vertical = wand_frame_vertical(p, q, r);
+  ENSURE_COND(has_expected_closed_conclusion(
+                  vertical,
+                  mk_sl_ent(mk_sl_sep(wpq, wqr), mk_sl_wand(p, r))),
+              "WAND-FRAME-VERTICAL audit failed");
+
+  thm horizontal = wand_frame_horizontal(p, q, p2, q2);
+  ENSURE_COND(has_expected_closed_conclusion(
+                  horizontal,
+                  mk_sl_ent(
+                      mk_sl_sep(wpq, wp2q2),
+                      mk_sl_wand(mk_sl_sep(p, p2), mk_sl_sep(q, q2)))),
+              "WAND-FRAME-HORIZONTAL audit failed");
+
+  term global_pre = mk_sl_sep(p, mk_sl_wand(p, q));
+  thm global = refl_slrule(global_pre);
+  thm ramified = ramify_slrule(refl_slrule(p), global);
+  ENSURE_COND(has_expected_closed_conclusion(
+                  ramified, mk_sl_ent(global_pre, q)),
+              "RAMIF rule audit failed");
+
+  gnode root = gnode_new_with_ccl(mk_sl_ent(global_pre, q));
+  gnode sl = SL_MODE(root, "HG")[0];
+  gnode side = RAMIFY_SLTAC(sl, refl_slrule(p));
+  ACCEPT_TAC(side, global);
+  thm tactic_result = gnode_prove(root);
+  ENSURE_COND(has_expected_closed_conclusion(
+                  tactic_result, mk_sl_ent(global_pre, q)),
+              "RAMIFY_SLTAC audit failed");
+
+  ENSURE_COND(vector_size(get_all_axioms()) == WAND_FRAME_AXIOMS_BEFORE,
+              "wand-frame library introduced an axiom");
+  return 0;
+err:
+  ERR_FUN_PUTS("audit_wand_frame_rules");
+  return -1;
+}
+)]];
+
+[[tc::global(
+int PSI_WAND_FRAME_AUDIT = audit_wand_frame_rules();
+)]];

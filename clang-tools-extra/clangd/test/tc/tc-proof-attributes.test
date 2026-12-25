@@ -1,0 +1,23 @@
+// RUN: cp %s %t.tc
+// RUN: clangd --check=%t.tc --enable-config=0 2>&1 | FileCheck %s
+
+// CHECK-NOT: expected expression
+// CHECK-NOT: unknown attribute
+// CHECK: All checks completed, 0 errors
+
+[[tc::function(
+thm helper(void) {
+  return get_theorem("helper");
+}
+)]];
+
+int doubled(int n)
+  [[tc::requires(`fact(n >= 0i && n <= 100i) ** emp`)]]
+  [[tc::ensures(`fact(__return == n + n) ** emp`)]]
+{
+  [[tc::proof(
+    term st = get_symbolic_state();
+    set_symbolic_state(st);
+  )]];
+  return n + n;
+}

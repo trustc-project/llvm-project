@@ -1,0 +1,19 @@
+// RUN: %check_clang_tidy %s tc-access-specific-type %t -- \
+// RUN:   -config='{CheckOptions: [{key: tc-access-specific-type.TargetTypes, value: S}]}' --
+
+typedef struct {
+  int v;
+} S;
+
+struct Holder {
+  S s;
+};
+
+int read_field(struct Holder *h) {
+  return h->s.v;
+  // CHECK-MESSAGES: :[[@LINE-1]]:{{[0-9]+}}: warning: Found access to a field with target type : S [tc-access-specific-type]
+}
+
+int read_unrelated(struct Holder *h, int i) {
+  return i;
+}

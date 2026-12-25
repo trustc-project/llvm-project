@@ -1,0 +1,37 @@
+// verify_all: expect-vcs=1
+#include "temporal/tick.th"
+
+_Safe void cwe835_while_bad(void)
+  [[tc::requires(`tk_fuel 256i`)]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`), TERM_LIST(`tk_fuel m`)))]]
+{
+  int i = 0;
+
+  while (i >= 0)
+      [[tc::invariant(`exists k i_v.
+        tk_fuel k **
+        data_at i__addr Tint i_v **
+        fact(0i <= i_v) **
+        fact(i_v <= 255i)`)]]
+  {
+    tk_tick();
+
+    [[tc::proof(
+        thm division = mp_rule(
+            ispecl_rule(TERM_LIST(`i_v + 1i`, `256i`),
+                        get_theorem_by_name("INT_DIVISION")),
+            int_arith_rule(`~(256i == 0i)`));
+        thm ranged = mp_rule(
+            int_arith_rule(`
+              ((i_v + 1i) == (i_v + 1i) / 256i * 256i + (i_v + 1i) % 256i &&
+               0i <= (i_v + 1i) % 256i &&
+               (i_v + 1i) % 256i < abs (256i))
+              ==> (0i <= (i_v + 1i) % 256i && (i_v + 1i) % 256i <= 255i)
+            `),
+            division);
+        add_conjuncts_st(ranged);
+    )]];
+
+    i = (i + 1) % 256;
+  }
+}

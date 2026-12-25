@@ -1,0 +1,32 @@
+// RUN: %check_clang_tidy %s trustc-genericunusedparam %t
+
+// ===== 违规：泛型函数的类型参数未出现在签名中 =====
+
+int take<T>(int x) { return x; }
+// CHECK-MESSAGES: :[[@LINE-1]]:10: warning: generic type parameter 'T' is not used in the function signature [trustc-genericunusedparam]
+
+// ===== 违规：泛型 struct 的类型参数未出现在字段中 =====
+
+struct Box<T> { int v; };
+// CHECK-MESSAGES: :[[@LINE-1]]:12: warning: generic type parameter 'T' is not used in the record definition [trustc-genericunusedparam]
+
+// ===== 正常：类型参数出现在返回类型与参数中 =====
+
+T identity<T>(T value) { return value; }
+
+// ===== 正常：类型参数出现在字段类型中 =====
+
+struct Holder<T> { T value; };
+
+// Byte-storage containers use their parameter in layout expressions.
+struct SizedStorage<T> { char bytes[sizeof(T)]; };
+struct AlignedStorage<T> { _Alignas(T) char bytes[1]; };
+struct ConditionalStorage<T> { char bytes[sizeof(T) > 1 ? sizeof(T) : 1]; };
+struct CombinedStorage<T, E> {
+  _Alignas(T) char ok[sizeof(T)];
+  _Alignas(E) char err[sizeof(E)];
+};
+
+// A parameter truly absent from layout must still be diagnosed.
+struct PartlyUsed<T, E> { char bytes[sizeof(T)]; };
+// CHECK-MESSAGES: :[[@LINE-1]]:22: warning: generic type parameter 'E' is not used in the record definition [trustc-genericunusedparam]

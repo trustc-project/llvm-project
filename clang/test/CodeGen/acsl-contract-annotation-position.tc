@@ -1,0 +1,43 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -O0 -o - -x tc %s | FileCheck %s
+
+// An annotation is a statement of its own, but it must still apply to the
+// statement that follows it when that statement is not a compound statement:
+// the body of an if, of a loop, a case label, or a plain label.
+
+int f(int c, int x) {
+  if (c)
+    //@ admit x == 7;
+    x = 1;
+  return x;
+}
+
+int g(int c) {
+  switch (c) {
+  case 0:
+    //@ admit c == 0;
+    return 1;
+  }
+  return 0;
+}
+
+int h(int c) {
+  int x = 0;
+lab:
+  //@ admit x == 0;
+  x = 1;
+  return c ? x : 0;
+}
+
+// Every assumption is emitted as a branch to an unreachable block: once for
+// the if body, once for the case, once for the label.
+// CHECK: br i1 {{.*}} label %acsl.assume.end, label %acsl.assume.fail
+// CHECK: acsl.assume.fail:
+// CHECK: unreachable
+// CHECK: br i1 {{.*}} label %acsl.assume.end, label %acsl.assume.fail
+// CHECK: acsl.assume.fail:
+// CHECK: unreachable
+// CHECK: br i1 {{.*}} label %acsl.assume.end, label %acsl.assume.fail
+// CHECK: acsl.assume.fail:
+// CHECK: unreachable
+
+int main(void) { return f(1, 0) + g(0) + h(0); }

@@ -1,0 +1,10 @@
+// RUN: %clang -rewrite-tc %s -o %t-rw.c
+// RUN: %clang -rewrite-tc %S/../rewrite_generic_tcmethod_b/*.tc -o %t-rw1.c
+// RUN: %clang %t-rw.c %t-rw1.c -o %t-rw.output
+// RUN: %t-rw.output
+
+#include "../rewrite_generic_tcmethod.th"
+int main() {
+  int res = struct MyStruct<int>::foo();
+  return res -1;
+}

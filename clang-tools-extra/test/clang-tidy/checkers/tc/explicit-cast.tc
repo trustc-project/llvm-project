@@ -1,0 +1,20 @@
+// RUN: %check_clang_tidy %s tc-explicit-cast %t -- \
+// RUN:   -config='{CheckOptions: [{key: tc-explicit-cast.TargetStructs, value: S}]}' --
+
+// The configuration compares type names as they are spelled, so a typedef is
+// enough to exercise both directions without relying on invalid struct casts.
+typedef int S;
+
+int cast_from(S s) {
+  return (int)s;
+  // CHECK-MESSAGES: :[[@LINE-1]]:{{[0-9]+}}: warning: Find explicit cast from target type: S [tc-explicit-cast]
+}
+
+S cast_to(int i) {
+  return (S)i;
+  // CHECK-MESSAGES: :[[@LINE-1]]:{{[0-9]+}}: warning: Find explicit cast to target type: S [tc-explicit-cast]
+}
+
+int no_cast(S s) {
+  return s;
+}

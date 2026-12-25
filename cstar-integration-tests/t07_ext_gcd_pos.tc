@@ -1,0 +1,223 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+
+[[tc::function(
+thm mk_ext_gcd_step(void) {
+  thm div_id = spec_rule(`b:int`, spec_rule(`a:int`, get_theorem_by_name("INT_DIVISION_SIMP")));
+  thm z_rearr = int_arith_rule(`a / b * b + a % b == a ==> a - a / b * b - a % b == 0i`);
+  thm z_eq = mp_rule(z_rearr, div_id);
+  term factored = `(a - a / b * b - a % b) * yv`;
+  thm step1 = apply_conversion(rewrite_conv(THM_LIST(z_eq)), factored);
+  thm step2 = trans_rule(step1, spec_rule(`yv:int`, get_theorem_by_name("INT_MUL_LZERO")));
+  thm expand_eq = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("INT_SUB_RDISTRIB"))), factored);
+  thm final_diff = trans_rule(sym_rule(expand_eq), step2);
+  thm bezout = int_arith_rule(
+    `a * yv - (a / b * b) * yv - a % b * yv == 0i ==>
+     b * xv + a % b * yv == retval ==>
+     a * yv + b * (xv - a / b * yv) == retval`);
+  thm bezout_ready = mp_rule(bezout, final_diff);
+
+  thm xv_bound = int_arith_rule(
+    `0i <= a % b ==> 1i <= b ==>
+     (a % b == 0i ==> xv == 1i && yv == 0i) ==>
+     (1i <= a % b ==> --(a % b) <= xv && xv <= a % b) ==>
+     (1i <= a % b ==> --b <= yv && yv <= b || yv == 1i) ==>
+     --b <= yv && yv <= b`);
+
+  thm q_nonneg_gen = spec_rule(`b:int`, spec_rule(`a:int`, get_theorem_by_name("INT_LE_DIV")));
+  thm lmul_up = spec_rule(`b:int`, spec_rule(`yv:int`, spec_rule(`a / b : int`, get_theorem_by_name("INT_LE_LMUL"))));
+  thm lmul_lo = spec_rule(`yv:int`, spec_rule(`--b:int`, spec_rule(`a / b : int`, get_theorem_by_name("INT_LE_LMUL"))));
+  thm rneg = spec_rule(`b:int`, spec_rule(`a / b : int`, get_theorem_by_name("INT_MUL_RNEG")));
+  thm lmul_lo2 = rewrite_rule(THM_LIST(rneg), lmul_lo);
+
+  thm yv_zero = assume_rule(`yv == 0i`);
+  thm xv_one = assume_rule(`xv == 1i`);
+  thm qyv_zero_eq = apply_conversion(rewrite_conv(THM_LIST(yv_zero)), `a / b * yv`);
+  thm qyv_zero = trans_rule(qyv_zero_eq, spec_rule(`a / b : int`, get_theorem_by_name("INT_MUL_RZERO")));
+  thm caseA_lhs = apply_conversion(rewrite_conv(THM_LIST(xv_one, qyv_zero)), `xv - a / b * yv`);
+  thm caseA = trans_rule(caseA_lhs, int_arith_rule(`1i - 0i == 1i`));
+  thm caseA_disch = disch_rule(`yv == 0i`, disch_rule(`xv == 1i`, caseA));
+  thm h1 = assume_rule(`a % b == 0i ==> xv == 1i && yv == 0i`);
+  thm h1_applied = undisch_rule(h1);
+  thm caseA_final = mp_rule(mp_rule(caseA_disch, conjunct2_rule(h1_applied)), conjunct1_rule(h1_applied));
+  thm caseA_cond = disch_rule(`a % b == 0i`, caseA_final);
+
+  thm caseB_cond = int_arith_rule(
+    `a / b * b + a % b == a ==>
+     0i <= a / b ==>
+     --b <= yv ==> yv <= b ==>
+     (0i <= a / b && yv <= b ==> a / b * yv <= a / b * b) ==>
+     (0i <= a / b && --b <= yv ==> --(a / b * b) <= a / b * yv) ==>
+     (1i <= a % b ==> --(a % b) <= xv && xv <= a % b) ==>
+     1i <= a % b ==>
+     --a <= xv - a / b * yv && xv - a / b * yv <= a`);
+  thm a_nonneg = assume_rule(`0i <= a`);
+  thm b_nonneg = assume_rule(`0i <= b`);
+  thm q_nonneg = mp_rule(q_nonneg_gen, conj_rule(a_nonneg, b_nonneg));
+  thm h4 = assume_rule(`0i <= a % b`);
+  thm h5 = assume_rule(`1i <= b`);
+  thm h2 = assume_rule(`1i <= a % b ==> --(a % b) <= xv && xv <= a % b`);
+  thm h3 = assume_rule(`1i <= a % b ==> --b <= yv && yv <= b || yv == 1i`);
+  thm xv_bound_ready = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      xv_bound, h4), h5), h1), h2), h3);
+  thm yv_lo = conjunct1_rule(xv_bound_ready);
+  thm yv_hi = conjunct2_rule(xv_bound_ready);
+  thm caseB_ready = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      caseB_cond, div_id), q_nonneg), yv_lo), yv_hi), lmul_up), lmul_lo2), h2);
+
+  thm dichotomy = int_arith_rule(`0i <= a % b ==> a % b == 0i || 1i <= a % b`);
+  thm final_yv = int_arith_rule(
+    `(a % b == 0i ==> xv - a / b * yv == 1i) ==>
+     (1i <= a % b ==> --a <= xv - a / b * yv && xv - a / b * yv <= a) ==>
+     (a % b == 0i || 1i <= a % b) ==>
+     (--a <= xv - a / b * yv && xv - a / b * yv <= a) || xv - a / b * yv == 1i`);
+  thm yv_bound_final = mp_rule(mp_rule(mp_rule(final_yv, caseA_cond), caseB_ready), mp_rule(dichotomy, h4));
+
+  thm hb0 = assume_rule(`~(b == 0i)`);
+  thm bezout_hyp = assume_rule(`b * xv + a % b * yv == retval`);
+  thm bezout_final = mp_rule(bezout_ready, bezout_hyp);
+  thm xv_bound_ready2 = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      xv_bound, h4), mp_rule(mp_rule(int_arith_rule(`0i <= b ==> ~(b == 0i) ==> 1i <= b`), b_nonneg), hb0)), h1), h2), h3);
+  thm vacuous1 = mp_rule(int_arith_rule(`~(b == 0i) ==> b == 0i ==> yv == 1i && xv - a / b * yv == 0i`), hb0);
+  thm xv_bound_wrapped = disch_rule(`1i <= b`, xv_bound_ready2);
+  thm yv_bound_wrapped = disch_rule(`1i <= b`, yv_bound_final);
+  thm conj_all = conj_rule(conj_rule(bezout_final, vacuous1), conj_rule(xv_bound_wrapped, yv_bound_wrapped));
+
+  thm closed1 = disch_rule(`0i <= a % b`, conj_all);
+  thm closed2 = disch_rule(`0i <= b`, closed1);
+  thm closed3 = disch_rule(`0i <= a`, closed2);
+  thm closed4 = disch_rule(`~(b == 0i)`, closed3);
+  thm closed5 = disch_rule(`b * xv + a % b * yv == retval`, closed4);
+  thm closed6 = disch_rule(`a % b == 0i ==> xv == 1i && yv == 0i`, closed5);
+  thm closed7 = disch_rule(`1i <= a % b ==> --(a % b) <= xv && xv <= a % b`, closed6);
+  thm closed8 = disch_rule(`1i <= a % b ==> --b <= yv && yv <= b || yv == 1i`, closed7);
+  return gen_rule(`a:int`, gen_rule(`b:int`, closed8));
+}
+)]];
+
+[[tc::function(
+thm mk_ext_gcd_overflow(void) {
+  thm div_id = spec_rule(`b:int`, spec_rule(`a:int`, get_theorem_by_name("INT_DIVISION_SIMP")));
+  thm q_nonneg_gen = spec_rule(`b:int`, spec_rule(`a:int`, get_theorem_by_name("INT_LE_DIV")));
+  thm lmul_up = spec_rule(`b:int`, spec_rule(`yv:int`, spec_rule(`a / b : int`, get_theorem_by_name("INT_LE_LMUL"))));
+  thm lmul_lo = spec_rule(`yv:int`, spec_rule(`--b:int`, spec_rule(`a / b : int`, get_theorem_by_name("INT_LE_LMUL"))));
+  thm rneg = spec_rule(`b:int`, spec_rule(`a / b : int`, get_theorem_by_name("INT_MUL_RNEG")));
+  thm lmul_lo2 = rewrite_rule(THM_LIST(rneg), lmul_lo);
+  thm a_nonneg = assume_rule(`0i <= a`);
+  thm b_nonneg = assume_rule(`0i <= b`);
+  thm q_nonneg = mp_rule(q_nonneg_gen, conj_rule(a_nonneg, b_nonneg));
+  thm h4 = assume_rule(`0i <= a % b`);
+  thm h1 = assume_rule(`a % b == 0i ==> xv == 1i && yv == 0i`);
+  thm h2 = assume_rule(`1i <= a % b ==> --(a % b) <= xv && xv <= a % b`);
+  thm h3 = assume_rule(`1i <= a % b ==> --b <= yv && yv <= b || yv == 1i`);
+  thm hb0 = assume_rule(`~(b == 0i)`);
+  thm h5 = mp_rule(mp_rule(int_arith_rule(`0i <= b ==> ~(b == 0i) ==> 1i <= b`), b_nonneg), hb0);
+  thm xv_bound = int_arith_rule(
+    `0i <= a % b ==> 1i <= b ==>
+     (a % b == 0i ==> xv == 1i && yv == 0i) ==>
+     (1i <= a % b ==> --(a % b) <= xv && xv <= a % b) ==>
+     (1i <= a % b ==> --b <= yv && yv <= b || yv == 1i) ==>
+     --b <= yv && yv <= b`);
+  thm xv_bound_ready = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      xv_bound, h4), h5), h1), h2), h3);
+  thm yv_lo = conjunct1_rule(xv_bound_ready);
+  thm yv_hi = conjunct2_rule(xv_bound_ready);
+
+  thm yv_zero = assume_rule(`yv == 0i`);
+  thm xv_one = assume_rule(`xv == 1i`);
+  thm qyv_zero_eq = apply_conversion(rewrite_conv(THM_LIST(yv_zero)), `a / b * yv`);
+  thm qyv_zero = trans_rule(qyv_zero_eq, spec_rule(`a / b : int`, get_theorem_by_name("INT_MUL_RZERO")));
+  thm caseA_lhs = apply_conversion(rewrite_conv(THM_LIST(xv_one, qyv_zero)), `xv - a / b * yv`);
+  thm caseA = trans_rule(caseA_lhs, int_arith_rule(`1i - 0i == 1i`));
+  thm caseA_disch = disch_rule(`yv == 0i`, disch_rule(`xv == 1i`, caseA));
+  thm h1_applied = undisch_rule(h1);
+  thm caseA_final = mp_rule(mp_rule(caseA_disch, conjunct2_rule(h1_applied)), conjunct1_rule(h1_applied));
+  thm caseA_cond = disch_rule(`a % b == 0i`, caseA_final);
+  thm caseB_cond = int_arith_rule(
+    `a / b * b + a % b == a ==>
+     0i <= a / b ==>
+     --b <= yv ==> yv <= b ==>
+     (0i <= a / b && yv <= b ==> a / b * yv <= a / b * b) ==>
+     (0i <= a / b && --b <= yv ==> --(a / b * b) <= a / b * yv) ==>
+     (1i <= a % b ==> --(a % b) <= xv && xv <= a % b) ==>
+     1i <= a % b ==>
+     --a <= xv - a / b * yv && xv - a / b * yv <= a`);
+  thm caseB_ready = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      caseB_cond, div_id), q_nonneg), yv_lo), yv_hi), lmul_up), lmul_lo2), h2);
+  thm dichotomy = int_arith_rule(`0i <= a % b ==> a % b == 0i || 1i <= a % b`);
+  thm final_yv = int_arith_rule(
+    `(a % b == 0i ==> xv - a / b * yv == 1i) ==>
+     (1i <= a % b ==> --a <= xv - a / b * yv && xv - a / b * yv <= a) ==>
+     (a % b == 0i || 1i <= a % b) ==>
+     (--a <= xv - a / b * yv && xv - a / b * yv <= a) || xv - a / b * yv == 1i`);
+  thm yv_bound_final = mp_rule(mp_rule(mp_rule(final_yv, caseA_cond), caseB_ready), mp_rule(dichotomy, h4));
+
+  thm a_lo = assume_rule(`--2147483648i <= a`);
+  thm a_hi = assume_rule(`a <= 2147483647i`);
+  thm diff_bound = int_arith_rule(
+    `(--a <= xv - a / b * yv && xv - a / b * yv <= a) || xv - a / b * yv == 1i ==>
+     --2147483648i <= a ==> a <= 2147483647i ==>
+     --2147483648i <= xv - a / b * yv && xv - a / b * yv <= 2147483647i`);
+  thm diff_bound_ready = mp_rule(mp_rule(mp_rule(diff_bound, yv_bound_final), a_lo), a_hi);
+
+  thm qb_le_a = int_arith_rule(`a / b * b + a % b == a ==> 0i <= a % b ==> a / b * b <= a`);
+  thm qb_le_a_ready = mp_rule(mp_rule(qb_le_a, div_id), h4);
+  thm prod_up = mp_rule(lmul_up, conj_rule(q_nonneg, yv_hi));
+  thm prod_lo = mp_rule(lmul_lo2, conj_rule(q_nonneg, yv_lo));
+  thm prod_bound = int_arith_rule(
+    `a / b * b <= a ==> --2147483648i <= a ==> a <= 2147483647i ==>
+     0i <= a ==>
+     a / b * yv <= a / b * b ==> --(a / b * b) <= a / b * yv ==>
+     --2147483648i <= a / b * yv && a / b * yv <= 2147483647i`);
+  thm prod_bound_ready = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      prod_bound, qb_le_a_ready), a_lo), a_hi), a_nonneg), prod_up), prod_lo);
+
+  thm overflow_conj = conj_rule(diff_bound_ready, prod_bound_ready);
+  thm oclosed1 = disch_rule(`0i <= a % b`, overflow_conj);
+  thm oclosed2 = disch_rule(`0i <= b`, oclosed1);
+  thm oclosed3 = disch_rule(`0i <= a`, oclosed2);
+  thm oclosed4 = disch_rule(`--2147483648i <= a`, oclosed3);
+  thm oclosed5 = disch_rule(`a <= 2147483647i`, oclosed4);
+  thm oclosed6 = disch_rule(`~(b == 0i)`, oclosed5);
+  thm oclosed7 = disch_rule(`a % b == 0i ==> xv == 1i && yv == 0i`, oclosed6);
+  thm oclosed8 = disch_rule(`1i <= a % b ==> --(a % b) <= xv && xv <= a % b`, oclosed7);
+  thm oclosed9 = disch_rule(`1i <= a % b ==> --b <= yv && yv <= b || yv == 1i`, oclosed8);
+  return gen_rule(`a:int`, gen_rule(`b:int`, oclosed9));
+}
+)]];
+
+_Safe int ext_gcd(int a, int b, int *_Borrow x, int *_Borrow y)
+    [[tc::requires(`fact(0i <= a) ** fact(0i <= b) **
+                    undef_data_at x Tint ** undef_data_at y Tint`)]]
+    [[tc::ensures(`exists xv yv.
+                    data_at x Tint xv ** data_at y Tint yv **
+                    fact(a * xv + b * yv == __return) **
+                    fact(b == 0i ==> xv == 1i && yv == 0i) **
+                    fact(1i <= b ==> --b <= xv && xv <= b) **
+                    fact(1i <= b ==> (--a <= yv && yv <= a) || yv == 1i)`)]]
+{
+  if (b == 0) {
+    *x = 1;
+    *y = 0;
+    return a;
+  };
+  int x1, y1;
+  [[tc::proof(
+    thm b_ne_0 = assume_rule(`~(b__pre == 0i)`);
+    thm rem_nonneg = mp_rule(spec_rule(`b__pre:int`, spec_rule(`a__pre:int`, get_theorem_by_name("INT_REM_POS"))), b_ne_0);
+    add_fact_st(rem_nonneg);
+  )]];
+  int g = ext_gcd(b, a % b, &_Mut x1, &_Mut y1);
+  [[tc::proof(
+    add_data_at_range_st(`a__addr:int`, `Tint`, `a__pre:int`);
+    thm ostep = spec_rule(`b__pre:int`, spec_rule(`a__pre:int`, mk_ext_gcd_overflow()));
+    add_fact_st(undisch_all_rule(ostep));
+  )]];
+  *x = y1;
+  *y = x1 - (a / b) * y1;
+  [[tc::proof(
+    thm step = spec_rule(`b__pre:int`, spec_rule(`a__pre:int`, mk_ext_gcd_step()));
+    add_fact_st(undisch_all_rule(step));
+  )]];
+  return g;
+}

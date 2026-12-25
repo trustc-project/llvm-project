@@ -1,0 +1,16 @@
+// RUN: %clang -Eno-use-uninit-owned -rewrite-tc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// expected-no-diagnostics
+
+int * _Owned test() {
+	#pragma GCC diagnostic push
+	#pragma GCC diagnostic ignored "-Euse-uninit-owned "
+	int * _Owned a;
+	return a;        // use of uninitialized value: `a`
+	#pragma GCC diagnostic pop
+}
+
+// CHECK:      int * test(void) {
+// CHECK-NEXT:     int * a;
+// CHECK-NEXT:     return a;
+// CHECK-NEXT: }

@@ -1,0 +1,25 @@
+#ifndef TC_IO_PRINT_H
+#define TC_IO_PRINT_H
+
+// safe_printf:安全区可直接调用的 printf 包装(对应 libc printf)。
+// fmt 为 const char *_Borrow(安全区字符串字面量自动转借用)。
+// 内部一次性 _Unsafe 转发到 libc vprintf,调用方无需写 _Unsafe。
+// 命名沿用 libtc 约定的 safe_ 前缀(同 safe_malloc / safe_free),
+// 与 <stdio.h> 的 printf 不冲突,可共存。
+
+#include <stdarg.h>
+
+extern int vprintf(const char *, va_list);
+
+__attribute__((format(printf, 1, 2), unused))
+static _Safe int safe_printf(const char *_Borrow fmt, ...) {
+    _Unsafe {
+        va_list ap;
+        va_start(ap, fmt);
+        int n = vprintf((const char *)fmt, ap);
+        va_end(ap);
+        return n;
+    }
+}
+
+#endif /* TC_IO_PRINT_H */

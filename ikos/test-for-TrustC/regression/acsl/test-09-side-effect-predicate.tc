@@ -1,0 +1,10 @@
+/*
+ * Run:    clang -fverify=interval test-09-side-effect-predicate.tc -o /dev/null
+ * Reject:
+ *   test-09-side-effect-predicate.tc:8:14: error: an ACSL annotation must not have side effects
+ */
+int main(void) {
+  int x = 0;
+  //@ assert x++ == 0;
+  return x;
+}

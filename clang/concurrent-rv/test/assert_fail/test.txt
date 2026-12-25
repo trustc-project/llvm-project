@@ -1,0 +1,4 @@
+# REQUIRES: crv
+# RUN: %clang -frv=FailCheck.mop test.c -o %t
+# RUN: not --crash %t 2>&1 | FileCheck %s
+# CHECK: Assertion

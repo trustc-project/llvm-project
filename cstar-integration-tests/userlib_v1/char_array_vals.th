@@ -1,0 +1,9 @@
+#pragma once
+
+#include "common.th"
+
+[[tc::global(
+thm char_array_vals_def = new_fun_definition(
+    `char_array_vals (p:addr) (n:int) (l:(int)list) : hprop = array_at p Tchar n l`);
+int _char_array_vals_export = cst_add_const_to_header(`char_array_vals`);
+)]];

@@ -1,0 +1,16 @@
+#pragma once
+
+#include "../userlib_v3/veriftime.th"
+
+[[tc::global(
+int _greg = (new_const("greg", `:addr->int->hprop`), 0);
+int _greg_hdr = cst_add_const_to_header(`greg:addr->int->hprop`);
+int _greg_tok = (new_const("greg_tok", `:addr->int->hprop`), 0);
+int _greg_tok_hdr = cst_add_const_to_header(`greg_tok:addr->int->hprop`);
+
+thm greg_agree = new_axiom(`!(g:addr) (b:int) (c:int).
+        greg g b ** greg_tok g c |-- fact(b == c) ** greg g b ** greg_tok g c`);
+
+thm greg_set = new_axiom(`!(g:addr) (b:int) (c:int) (d:int).
+        greg g b ** greg_tok g c |-- greg g d ** greg_tok g d`);
+)]];

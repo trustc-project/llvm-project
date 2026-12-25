@@ -1,0 +1,440 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+
+[[tc::function(
+type_pair_list mk_ty32_pairs(void) {
+  type ty_32word = type_of(`word 0 : (32)word`);
+  dest_app_type_results dt = dest_app_type(ty_32word);
+  type ty32 = dt.tys[0];
+  type tyN = mk_var_type("N");
+  type_pair_list tps = (type_pair_list)vector_create();
+  vector_add(&tps, ((type_pair){ty32, tyN}));
+  return tps;
+}
+)]];
+
+[[tc::global(
+type_pair_list ty32_pairs = mk_ty32_pairs();
+
+thm dim32 = get_theorem_by_name("DIMINDEX_32");
+)]];
+
+[[tc::function(
+thm mk_dim32m1(void) {
+  conv nred = get_conversion_by_name("NUM_REDUCE_CONV");
+  thm a = apply_conversion(rewrite_conv(THM_LIST(dim32)), `dimindex(:32)-1`);
+  thm b = apply_conversion(nred, `32-1`);
+  return trans_rule(a, b);
+}
+)]];
+
+[[tc::global(
+thm dim32m1 = mk_dim32m1();
+)]];
+
+[[tc::function(
+thm mk_h31(void) {
+  return apply_conversion(
+      rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))),
+      `num_of_int 31i`);
+}
+)]];
+
+[[tc::global(
+thm h31 = mk_h31();
+)]];
+
+[[tc::function(
+thm mk_ushr_msb_32(void) {
+  return rewrite_rule(THM_LIST(dim32m1),
+                       inst_type_rule(ty32_pairs, get_theorem_by_name("WORD_USHR_MSB")));
+}
+)]];
+
+[[tc::global(
+thm ushr_msb_32 = mk_ushr_msb_32();
+)]];
+
+[[tc::function(
+thm mk_ishr_msb_32(void) {
+  return rewrite_rule(THM_LIST(dim32m1),
+                       inst_type_rule(ty32_pairs, get_theorem_by_name("WORD_ISHR_MSB")));
+}
+)]];
+
+[[tc::global(
+thm ishr_msb_32 = mk_ishr_msb_32();
+)]];
+
+[[tc::function(
+thm mk_msb_ival_32(void) {
+  return rewrite_rule(THM_LIST(dim32m1),
+                       inst_type_rule(ty32_pairs, get_theorem_by_name("MSB_IVAL")));
+}
+)]];
+
+[[tc::global(
+thm msb_ival_32 = mk_msb_ival_32();
+)]];
+
+[[tc::function(
+thm mk_exp2_32(void) {
+  conv nred = get_conversion_by_name("NUM_REDUCE_CONV");
+  thm exp2_def_32 = spec_rule(`32i`, get_theorem_by_name("INT_EXP_2_DEF"));
+  thm num_of_int_32 = apply_conversion(
+      rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))), `num_of_int 32i`);
+  thm exp2_step2 = rewrite_rule(THM_LIST(num_of_int_32), exp2_def_32);
+  thm exp2_rhs_reduced = apply_conversion(nred, `&(2 EXP 32):int`);
+  return trans_rule(exp2_step2, exp2_rhs_reduced);
+}
+)]];
+
+[[tc::global(
+thm exp2_32 = mk_exp2_32();
+)]];
+
+[[tc::function(
+thm mk_exp2_31(void) {
+  conv nred = get_conversion_by_name("NUM_REDUCE_CONV");
+  thm exp2_def_31 = spec_rule(`31i`, get_theorem_by_name("INT_EXP_2_DEF"));
+  thm num_of_int_31 = apply_conversion(
+      rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))), `num_of_int 31i`);
+  thm exp2_step2 = rewrite_rule(THM_LIST(num_of_int_31), exp2_def_31);
+  thm exp2_rhs_reduced = apply_conversion(nred, `&(2 EXP 31):int`);
+  return trans_rule(exp2_step2, exp2_rhs_reduced);
+}
+)]];
+
+[[tc::global(
+thm exp2_31 = mk_exp2_31();
+)]];
+
+[[tc::function(
+thm mk_exp2_eq_pow32(void) {
+  conv ired = get_conversion_by_name("INT_REDUCE_CONV");
+  thm pow_dim_step = apply_conversion(rewrite_conv(THM_LIST(dim32)), `2i pow dimindex(:32)`);
+  thm pow_dim_reduced = apply_conversion(ired, `2i pow 32`);
+  thm pow_dim_32 = trans_rule(pow_dim_step, pow_dim_reduced);
+  return trans_rule(exp2_32, sym_rule(pow_dim_32));
+}
+)]];
+
+[[tc::global(
+thm exp2_eq_pow32 = mk_exp2_eq_pow32();
+)]];
+
+[[tc::function(
+thm mk_ival_iword_32(void) {
+  conv ired = get_conversion_by_name("INT_REDUCE_CONV");
+  thm ival_iword_w32 = inst_type_rule(ty32_pairs, get_theorem_by_name("IVAL_IWORD"));
+  thm ival_iword_32a = rewrite_rule(THM_LIST(dim32m1), ival_iword_w32);
+  thm pow31_reduced = apply_conversion(ired, `2i pow 31`);
+  return rewrite_rule(THM_LIST(pow31_reduced), ival_iword_32a);
+}
+)]];
+
+[[tc::global(
+thm ival_iword_32 = mk_ival_iword_32();
+)]];
+
+[[tc::function(
+thm mk_bitval_bit31_bound(void) {
+  thm bpos = spec_rule(`bitval (bit 31 ((iword (x:int)):(32)word))`, get_theorem_by_name("INT_POS"));
+  thm blt2n = spec_rule(`bit 31 ((iword (x:int)):(32)word)`, get_theorem_by_name("BITVAL_BOUND_ALT"));
+  thm iff_inst = spec_rule(`2`, spec_rule(`bitval (bit 31 ((iword (x:int)):(32)word))`, get_theorem_by_name("INT_OF_NUM_LT")));
+  thm blt2i = eq_mp_rule(sym_rule(iff_inst), blt2n);
+  return gen_rule(`x:int`, conj_rule(bpos, blt2i));
+}
+)]];
+
+[[tc::global(
+thm bitval_bit31_bound = mk_bitval_bit31_bound();
+)]];
+
+[[tc::function(
+thm mk_i32_shr_31_bitform(void) {
+  thm ishr_x_raw = apply_conversion(
+      rewrite_conv(THM_LIST(
+          get_theorem_by_name("i32_shr_def"), h31, ishr_msb_32,
+          get_theorem_by_name("IVAL_WORD_MASK"))),
+      `i32_shr (x:int) 31i`);
+  return gen_rule(`x:int`, ishr_x_raw);
+}
+)]];
+
+[[tc::global(
+thm i32_shr_31_bitform = mk_i32_shr_31_bitform();
+)]];
+
+[[tc::function(
+thm mk_i32_shr_cast_bridge(void) {
+  thm bridge_raw = apply_conversion(
+      rewrite_conv(THM_LIST(
+          get_theorem_by_name("unsigned_last_nbits_def"),
+          get_theorem_by_name("cast_unsigned_def"),
+          exp2_eq_pow32,
+          get_theorem_by_name("u32_shr_def"),
+          h31,
+          get_theorem_by_name("IWORD_REM_SIZE"),
+          ushr_msb_32,
+          get_theorem_by_name("VAL_WORD_BITVAL"))),
+      `-- signed_last_nbits (u32_shr (unsigned_last_nbits (x:int) 32i) 31i) 32i`);
+
+  thm bound_x = spec_rule(`x:int`, bitval_bit31_bound);
+  thm bpos = conjunct1_rule(bound_x);
+  thm blt2i = conjunct2_rule(bound_x);
+
+  thm blt_exp32_num = mp_rule(
+      int_arith_rule(`(&(bitval (bit 31 ((iword (x:int)):(32)word))):int) < 2i ==>
+                       &(bitval (bit 31 ((iword (x:int)):(32)word))) < 4294967296i`),
+      blt2i);
+  thm blt_exp32 = rewrite_rule(THM_LIST(sym_rule(exp2_32)), blt_exp32_num);
+
+  thm blt_exp31_num = mp_rule(
+      int_arith_rule(`(&(bitval (bit 31 ((iword (x:int)):(32)word))):int) < 2i ==>
+                       &(bitval (bit 31 ((iword (x:int)):(32)word))) < 2147483648i`),
+      blt2i);
+  thm blt_exp31 = rewrite_rule(THM_LIST(sym_rule(exp2_31)), blt_exp31_num);
+
+  thm unbid_inst = mp_rule(
+      spec_rule(`32i`, spec_rule(`&(bitval (bit 31 ((iword (x:int)):(32)word)))`,
+                                  get_theorem_by_name("unsigned_last_nbits_id"))),
+      conj_rule(bpos, blt_exp32));
+  thm cast_u_eq = rewrite_rule(THM_LIST(get_theorem_by_name("unsigned_last_nbits_def")), unbid_inst);
+
+  thm im1 = apply_conversion(get_conversion_by_name("INT_REDUCE_CONV"), `32i - 1i`);
+  thm signed_reduced = apply_conversion(
+      rewrite_conv(THM_LIST(
+          get_theorem_by_name("signed_last_nbits_def"),
+          get_theorem_by_name("cast_signed_def"),
+          im1, cast_u_eq, blt_exp31)),
+      `signed_last_nbits (&(bitval (bit 31 ((iword (x:int)):(32)word)))) 32i`);
+
+  thm neg_signed_reduced = ap_term_rule(`(--):int->int`, signed_reduced);
+  thm bridge_mid = trans_rule(bridge_raw, neg_signed_reduced);
+  thm bridge_final = trans_rule(bridge_mid, sym_rule(spec_rule(`x:int`, i32_shr_31_bitform)));
+  return gen_rule(`x:int`, bridge_final);
+}
+)]];
+
+[[tc::global(
+thm i32_shr_cast_bridge = mk_i32_shr_cast_bridge();
+)]];
+
+[[tc::function(
+thm mk_i32_shr_31_range(void) {
+  thm bitform_x = spec_rule(`x:int`, i32_shr_31_bitform);
+  thm bound_x = spec_rule(`x:int`, bitval_bit31_bound);
+  thm range_x = mp_rule(
+      int_arith_rule(
+          `((i32_shr (x:int) 31i) == --(&(bitval (bit 31 ((iword (x:int)):(32)word))))) ==>
+           (0i <= &(bitval (bit 31 ((iword (x:int)):(32)word))) &&
+            &(bitval (bit 31 ((iword (x:int)):(32)word))) < 2i) ==>
+           (--1i <= i32_shr x 31i && i32_shr x 31i <= 0i)`),
+      bitform_x);
+  return gen_rule(`x:int`, mp_rule(range_x, bound_x));
+}
+)]];
+
+[[tc::global(
+thm i32_shr_31_range = mk_i32_shr_31_range();
+)]];
+
+[[tc::function(
+thm mk_i32_shr_sign_smear(void) {
+  thm hxlo = assume_rule(`-- 2147483648i <= (x:int)`);
+  thm hxhi = assume_rule(`(x:int) <= 2147483647i`);
+  thm hxhi_lt = mp_rule(int_arith_rule(`(x:int)<=2147483647i ==> x<2147483648i`), hxhi);
+  thm ival_iword_x = mp_rule(spec_rule(`x:int`, ival_iword_32), conj_rule(hxlo, hxhi_lt));
+
+  thm bitform_x = spec_rule(`x:int`, i32_shr_31_bitform);
+  thm msb_x = spec_rule(`(iword (x:int)):(32)word`, msb_ival_32);
+  thm msb_x_r = rewrite_rule(THM_LIST(ival_iword_x), msb_x);
+
+  thm hxpos = assume_rule(`0i <= (x:int)`);
+  thm not_neg = mp_rule(int_arith_rule(`0i<=(x:int) ==> ~(x<0i)`), hxpos);
+  thm xlt0_false = eqf_intro_rule(not_neg);
+  thm caseA_val = apply_conversion(
+      rewrite_conv(THM_LIST(bitform_x, msb_x_r, xlt0_false, get_theorem_by_name("BITVAL_CLAUSES"))),
+      `i32_shr (x:int) 31i`);
+  thm neg0 = int_arith_rule(`--0i == 0i`);
+  thm caseA_disch = disch_rule(`0i <= (x:int)`, trans_rule(caseA_val, neg0));
+
+  thm hxneg = assume_rule(`(x:int) < 0i`);
+  thm xlt0_true = eqt_intro_rule(hxneg);
+  thm caseB_val = apply_conversion(
+      rewrite_conv(THM_LIST(bitform_x, msb_x_r, xlt0_true, get_theorem_by_name("BITVAL_CLAUSES"))),
+      `i32_shr (x:int) 31i`);
+  thm caseB_disch = disch_rule(`(x:int) < 0i`, caseB_val);
+
+  thm smear_conj = conj_rule(caseA_disch, caseB_disch);
+  thm smear_d2 = disch_rule(`(x:int) <= 2147483647i`, smear_conj);
+  thm smear_d1 = disch_rule(`-- 2147483648i <= (x:int)`, smear_d2);
+  return gen_rule(`x:int`, smear_d1);
+}
+)]];
+
+[[tc::global(
+thm i32_shr_sign_smear = mk_i32_shr_sign_smear();
+)]];
+
+[[tc::function(
+thm mk_i32_not_eq(void) {
+  thm hxlo = assume_rule(`-- 2147483648i <= (x:int)`);
+  thm hxhi = assume_rule(`(x:int) <= 2147483647i`);
+  thm hxhi_lt = mp_rule(int_arith_rule(`(x:int)<=2147483647i ==> x<2147483648i`), hxhi);
+  thm ival_iword_x = mp_rule(spec_rule(`x:int`, ival_iword_32), conj_rule(hxlo, hxhi_lt));
+
+  thm not_raw = apply_conversion(
+      rewrite_conv(THM_LIST(
+          get_theorem_by_name("i32_not_def"),
+          get_theorem_by_name("IVAL_WORD_NOT"),
+          ival_iword_x)),
+      `i32_not (x:int)`);
+  thm negx1_eq = int_arith_rule(`--((x:int)+1i) == --x - 1i`);
+  thm not_final = trans_rule(not_raw, negx1_eq);
+  thm not_eq_d2 = disch_rule(`(x:int)<=2147483647i`, not_final);
+  return gen_rule(`x:int`, disch_rule(`-- 2147483648i<=(x:int)`, not_eq_d2));
+}
+)]];
+
+[[tc::global(
+thm i32_not_eq = mk_i32_not_eq();
+)]];
+
+[[tc::function(
+thm mk_i32_xor_neg1_eq_not(void) {
+  thm not0_raw = apply_conversion(
+      rewrite_conv(THM_LIST(get_theorem_by_name("IVAL_WORD_NOT"), get_theorem_by_name("IVAL_WORD_0"))),
+      `ival (word_not (word 0 :(32)word))`);
+  thm ival_wn0 = trans_rule(not0_raw, int_arith_rule(`--(0i+1i) == --1i`));
+  thm iword_ival_wn0 = ispecl_rule(TERM_LIST(`word_not (word 0) :(32)word`), get_theorem_by_name("IWORD_IVAL"));
+  thm iword_neg1 = rewrite_rule(THM_LIST(ival_wn0), iword_ival_wn0);
+
+  thm xor_neg1_raw = apply_conversion(
+      rewrite_conv(THM_LIST(
+          get_theorem_by_name("i32_xor_def"),
+          iword_neg1,
+          get_theorem_by_name("WORD_XOR_NOT0"),
+          sym_rule(get_theorem_by_name("i32_not_def")))),
+      `i32_xor (x:int) (-- 1i)`);
+  return gen_rule(`x:int`, xor_neg1_raw);
+}
+)]];
+
+[[tc::global(
+thm i32_xor_neg1_eq_not = mk_i32_xor_neg1_eq_not();
+)]];
+
+[[tc::function(
+thm mk_i32_xor_zero(void) {
+  thm hxlo = assume_rule(`-- 2147483648i <= (x:int)`);
+  thm hxhi = assume_rule(`(x:int) <= 2147483647i`);
+  thm hxhi_lt = mp_rule(int_arith_rule(`(x:int)<=2147483647i ==> x<2147483648i`), hxhi);
+  thm ival_iword_x = mp_rule(spec_rule(`x:int`, ival_iword_32), conj_rule(hxlo, hxhi_lt));
+
+  thm iword_ival_w0 = ispecl_rule(TERM_LIST(`word 0 :(32)word`), get_theorem_by_name("IWORD_IVAL"));
+  thm iword_zero = rewrite_rule(THM_LIST(get_theorem_by_name("IVAL_WORD_0")), iword_ival_w0);
+
+  thm xor_zero_raw = apply_conversion(
+      rewrite_conv(THM_LIST(
+          get_theorem_by_name("i32_xor_def"), iword_zero,
+          get_theorem_by_name("WORD_XOR_0"), ival_iword_x)),
+      `i32_xor (x:int) 0i`);
+  thm xor_zero_d2 = disch_rule(`(x:int)<=2147483647i`, xor_zero_raw);
+  return gen_rule(`x:int`, disch_rule(`-- 2147483648i<=(x:int)`, xor_zero_d2));
+}
+)]];
+
+[[tc::global(
+thm i32_xor_zero = mk_i32_xor_zero();
+)]];
+
+_Safe int iabs(int x)
+    [[tc::requires(`fact(x > -- 2147483648i)`)]]
+    [[tc::ensures(`fact(((0i <= x) && (__return == x)) || ((x < 0i) && (__return == -- x)))`)]]
+{
+  [[tc::proof(
+    thm rx = rewrite_rule(
+        THM_LIST(get_min_of_def(), get_max_of_def()),
+        spec_rule(`x__pre:int`, spec_rule(`Tint`, spec_rule(`x__addr:int`, get_data_at_range()))));
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), rx));
+
+    thm bridge_x = spec_rule(`x__pre:int`, i32_shr_cast_bridge);
+    thm range_x = spec_rule(`x__pre:int`, i32_shr_31_range);
+    thm cast_ne = mp_rule(
+        mp_rule(
+            int_arith_rule(
+                `(--(signed_last_nbits (u32_shr (unsigned_last_nbits (x__pre:int) 32i) 31i) 32i) ==
+                  i32_shr x__pre 31i) ==>
+                 (--1i <= i32_shr x__pre 31i && i32_shr x__pre 31i <= 0i) ==>
+                 ~(signed_last_nbits (u32_shr (unsigned_last_nbits x__pre 32i) 31i) 32i ==
+                   -- 2147483648i)`),
+            bridge_x),
+        range_x);
+    cst_set_symbolic_state(local_apply(
+        cst_get_symbolic_state(), intro_fact_slrule(cast_ne, refl_slrule(`emp`))));
+  )]];
+
+  int m = -(int)((unsigned int)x >> 31);
+
+  [[tc::proof(
+    thm bridge_x2 = spec_rule(`x__pre:int`, i32_shr_cast_bridge);
+    thm cell_eq = ap_term_rule(`data_at m__addr Tint`, bridge_x2);
+    cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), eq2ent(cell_eq)));
+  )]];
+
+  [[tc::proof(
+    thm hxlo = assume_rule(`-- 2147483648i <= (x__pre:int)`);
+    thm hxhi = assume_rule(`(x__pre:int) <= 2147483647i`);
+
+    thm smear_x = mp_rule(mp_rule(spec_rule(`x__pre:int`, i32_shr_sign_smear), hxlo), hxhi);
+    thm smearA = conjunct1_rule(smear_x);
+    thm smearB = conjunct2_rule(smear_x);
+
+    thm xorzero_x = mp_rule(mp_rule(spec_rule(`x__pre:int`, i32_xor_zero), hxlo), hxhi);
+    thm xorneg1_full = trans_rule(
+        spec_rule(`x__pre:int`, i32_xor_neg1_eq_not),
+        mp_rule(mp_rule(spec_rule(`x__pre:int`, i32_not_eq), hxlo), hxhi));
+
+    thm hxpos = assume_rule(`0i <= (x__pre:int)`);
+    thm mA = mp_rule(smearA, hxpos);
+    thm xorA = rewrite_rule(THM_LIST(sym_rule(mA)), xorzero_x);
+    thm bigdisjA = mp_rule(
+        mp_rule(
+            mp_rule(
+                int_arith_rule(
+                    `(0i <= (x__pre:int)) ==>
+                     ((i32_xor x__pre (i32_shr x__pre 31i)) == x__pre) ==>
+                     ((i32_shr (x__pre:int) 31i) == 0i) ==>
+                     ((x__pre < 0i && (i32_xor x__pre (i32_shr x__pre 31i)) - (i32_shr x__pre 31i) == --x__pre) ||
+                      (0i <= x__pre && (i32_xor x__pre (i32_shr x__pre 31i)) - (i32_shr x__pre 31i) == x__pre))`),
+                hxpos),
+            xorA),
+        mA);
+
+    thm hxneg = assume_rule(`(x__pre:int) < 0i`);
+    thm mB = mp_rule(smearB, hxneg);
+    thm xorB = rewrite_rule(THM_LIST(sym_rule(mB)), xorneg1_full);
+    thm bigdisjB = mp_rule(
+        mp_rule(
+            mp_rule(
+                int_arith_rule(
+                    `((x__pre:int) < 0i) ==>
+                     ((i32_xor x__pre (i32_shr x__pre 31i)) == --x__pre - 1i) ==>
+                     ((i32_shr (x__pre:int) 31i) == -- 1i) ==>
+                     ((x__pre < 0i && (i32_xor x__pre (i32_shr x__pre 31i)) - (i32_shr x__pre 31i) == --x__pre) ||
+                      (0i <= x__pre && (i32_xor x__pre (i32_shr x__pre 31i)) - (i32_shr x__pre 31i) == x__pre))`),
+                hxneg),
+            xorB),
+        mB);
+
+    thm em = int_arith_rule(`(x__pre:int) < 0i || 0i <= x__pre`);
+    thm bigdisj_final = disj_cases_rule(em, bigdisjB, bigdisjA);
+
+    cst_set_symbolic_state(local_apply(
+        cst_get_symbolic_state(), intro_fact_slrule(bigdisj_final, refl_slrule(`emp`))));
+  )]];
+
+  return (x ^ m) - m;
+}

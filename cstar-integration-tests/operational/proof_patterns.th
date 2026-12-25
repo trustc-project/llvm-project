@@ -1,0 +1,237 @@
+#pragma once
+
+#include "operational.th"
+
+[[tc::function(
+thm prove_operation_by_entailment(
+  const term goal_tm, const thm local_ent) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  ACCEPT_TAC(g, local_ent);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+thm not_intro_rule(const term q, const thm hf) {
+  thm raw = disch_rule(q, hf);
+  thm nd = apply_conversion(once_rewrite_conv(THM_LIST(get_theorem_by_name("NOT_DEF"))), `~${q:bool}`);
+  thm beta = apply_conversion(get_conversion_by_name("BETA_CONV"), `(\p. p ==> false) ${q:bool}`);
+  thm nd_r = trans_rule(nd, beta);
+  return eq_mp_rule(sym_rule(nd_r), raw);
+}
+)]];
+
+[[tc::function(
+static thm open_closed_rule(const thm closed_rule) {
+  ENSURE_COND(!IS_NULL(closed_rule), "Closed rule is empty");
+  ENSURE_COND(vector_size(hyp(closed_rule)) == 0,
+              "Rule(`%s`) has hypotheses",
+              string_of_thm(closed_rule));
+  return undisch_all_rule(spec_all_rule(closed_rule));
+err:
+  ERR_FUN_PUTS("open_closed_rule", cstr_thm(closed_rule));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm prove_operation_by_closed_rule(
+    const term goal_tm, const thm closed_rule) {
+  return prove_operation_by_entailment(
+      goal_tm, open_closed_rule(closed_rule));
+}
+)]];
+
+
+[[tc::function(
+thm prove_open_view_operation(
+    const term goal_tm, const thm closed_view_law) {
+  thm view = open_closed_rule(closed_view_law);
+  return prove_operation_by_entailment(
+      goal_tm, eq2ent(view));
+}
+)]];
+
+[[tc::function(
+thm prove_close_view_operation(
+    const term goal_tm, const thm closed_view_law) {
+  thm view = open_closed_rule(closed_view_law);
+  return prove_operation_by_entailment(
+      goal_tm, eq2ent(sym_rule(view)));
+}
+)]];
+
+
+[[tc::function(
+thm list_conj_rule(const thm_list conjuncts) {
+  size_t count = vector_size(conjuncts);
+  ENSURE_COND(count > 0, "Conjunct theorem list is empty");
+  thm result = conjuncts[count - 1];
+  for (int i = (int)count - 2; i >= 0; --i) {
+    result = conj_rule(conjuncts[i], result);
+  }
+  return result;
+err:
+  ERR_FUN_PUTS("list_conj_rule", cstr_thm_list(conjuncts));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+static void collect_matching_conjuncts(
+    const thm node, const term expected,
+    thm *found, size_t *match_count) {
+  if (is_conj(concl(node))) {
+    collect_matching_conjuncts(
+        conjunct1_rule(node), expected, found, match_count);
+    collect_matching_conjuncts(
+        conjunct2_rule(node), expected, found, match_count);
+    return;
+  }
+  if (alpha_compare(concl(node), expected) == 0) {
+    *found = node;
+    *match_count = *match_count + 1;
+  }
+}
+)]];
+
+[[tc::function(
+thm find_conjunct_rule(
+    const thm conjunction, const term expected_conclusion) {
+  ENSURE_COND(!IS_NULL(conjunction), "Conjunction theorem is empty");
+  thm found = empty_theorem;
+  size_t match_count = 0;
+  collect_matching_conjuncts(
+      conjunction, expected_conclusion, &found, &match_count);
+  ENSURE_COND(match_count == 1,
+              "Expected exactly one `%s` conjunct, found %zu in `%s`",
+              string_of_term(expected_conclusion), match_count,
+              string_of_thm(conjunction));
+  return found;
+err:
+  ERR_FUN_PUTS("find_conjunct_rule", cstr_thm(conjunction),
+               cstr_term(expected_conclusion));
+  return empty_theorem;
+}
+)]];
+
+
+[[tc::function(
+thm fact_transition_slrule(const thm closed_rule) {
+  thm opened = open_closed_rule(closed_rule);
+  term result_fact = concl(opened);
+  ENSURE_COND(is_bool_type(type_of(result_fact)),
+              "Rule(`%s`) does not conclude a boolean proposition",
+              string_of_thm(closed_rule));
+
+  term_list premises = (term_list)vector_copy(hyp(opened));
+  term_list spatial_premises = (term_list)vector_create();
+  thm transition = intro_fact_slrule(
+      opened, refl_slrule(sl_emp()));
+  for (size_t i = 0; i < vector_size(premises); ++i) {
+    ENSURE_COND(is_bool_type(type_of(premises[i])),
+                "Rule premise(`%s`) is not boolean",
+                string_of_term(premises[i]));
+    vector_add(&spatial_premises, mk_sl_fact(premises[i]));
+    transition = elim_fact_slrule(premises[i], transition);
+  }
+
+  transition = rehant_slrule(
+      transition, list_mk_sl_sep(spatial_premises));
+  transition = rehcon_slrule(
+      transition, mk_sl_fact(result_fact));
+  return transition;
+err:
+  ERR_FUN_PUTS("fact_transition_slrule", cstr_thm(closed_rule));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm prove_fact_transition_operation(
+    const term goal_tm, const thm closed_rule) {
+  return prove_operation_by_entailment(
+      goal_tm, fact_transition_slrule(closed_rule));
+}
+)]];
+
+[[tc::function(
+thm prove_definitional_law(
+    const term goal_tm, const thm definition) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  CONV_TAC(root, rewrite_conv(THM_LIST(definition)));
+  return gnode_prove(root);
+}
+)]];
+
+
+[[tc::function(
+void open_spatial_view(const thm instantiated_law) {
+  apply_hconv_st(eq2ent(instantiated_law));
+}
+)]];
+
+[[tc::function(
+void close_spatial_view(const thm instantiated_law) {
+  apply_hconv_st(eq2ent(sym_rule(instantiated_law)));
+}
+)]];
+
+[[tc::function(
+int audit_closed_proof_unit(
+    const char *unit_name, const size_t axioms_before,
+    const thm_list published) {
+  for (size_t i = 0; i < vector_size(published); ++i) {
+    ENSURE_COND(!IS_NULL(published[i]),
+                "%s theorem %zu is empty", unit_name, i);
+    ENSURE_COND(vector_size(hyp(published[i])) == 0,
+                "%s theorem %zu has hypotheses", unit_name, i);
+  }
+  ENSURE_COND(vector_size(get_all_axioms()) == axioms_before,
+              "%s introduced an axiom", unit_name);
+  return 0;
+err:
+  ERR_FUN_PUTS("audit_closed_proof_unit", cstr_string(unit_name));
+  return -1;
+}
+)]];
+
+[[tc::function(
+static int audit_proof_patterns(void) {
+  size_t axioms_before = vector_size(get_all_axioms());
+
+  thm conjunction = list_conj_rule(THM_LIST(
+      refl_rule(`0i:int`), refl_rule(`1i:int`), refl_rule(`2i:int`)));
+  thm selected = find_conjunct_rule(
+      conjunction, concl(refl_rule(`1i:int`)));
+  ENSURE_COND(equals_term(concl(selected), concl(refl_rule(`1i:int`))),
+              "Conjunction lookup selected the wrong theorem");
+
+  thm transition = fact_transition_slrule(int_arith_rule(`
+    forall n:int. 0i <= n ==> 0i < n + 1i
+  `));
+  ENSURE_COND(!IS_NULL(transition) &&
+                  vector_size(hyp(transition)) == 0 &&
+                  is_sl_ent(concl(transition)),
+              "Fact transition is not a closed SL entailment");
+
+  thm hp = assume_rule(`(0i:int) == 1i`);
+  thm hnp = int_arith_rule(`~((0i:int) == 1i)`);
+  thm hfalse = not_elim_rule(hnp, hp);
+  thm hnq = not_intro_rule(`(0i:int) == 1i`, hfalse);
+  ENSURE_COND(!IS_NULL(hnq) && vector_size(hyp(hnq)) == 0 &&
+                  equals_term(concl(hnq), concl(hnp)),
+              "not_intro_rule did not close ~(0i == 1i)");
+  ENSURE_COND(vector_size(get_all_axioms()) == axioms_before,
+              "Proof-pattern audit introduced an axiom");
+  return 0;
+err:
+  ERR_FUN_PUTS("audit_proof_patterns");
+  return -1;
+}
+)]];
+
+[[tc::global(
+int _PROOF_PATTERNS_AUDIT = audit_proof_patterns();
+)]];

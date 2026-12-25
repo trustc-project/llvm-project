@@ -1,0 +1,24 @@
+// RUN: %check_clang_tidy %s trustc-noptrextmethod %t
+
+// MF-04: 禁止为指针类型扩展成员函数
+
+struct Vec { int x; };
+
+// ===== 违规：通过 typedef 为指针类型扩展成员函数 =====
+
+typedef struct Vec *VecPtr;
+
+void VecPtr::ptr_method(This this) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:14: warning: member function cannot be defined for pointer type [trustc-noptrextmethod]
+  this->x = 0;
+}
+
+// ===== 正常：为值类型扩展成员函数 =====
+
+void struct Vec::value_method(struct Vec* this) {
+  this->x = 1;
+}
+
+void int::int_method(int* this) {
+  *this = 42;
+}

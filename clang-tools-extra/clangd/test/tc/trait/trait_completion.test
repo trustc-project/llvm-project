@@ -1,0 +1,50 @@
+# RUN: clangd -lit-test < %s | FileCheck -strict-whitespace -v %s
+# RUN: clangd -lit-test -pch-storage=memory < %s | FileCheck -strict-whitespace %s
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"clangd","capabilities":{},"trace":"off"}}
+---
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"test:///main.tc","languageId":"tc","version":1,"text":"_Tra"}}}
+---
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":3}}}
+#      CHECK: "id": 2,
+# CHECK-NEXT: "jsonrpc": "2.0",
+# CHECK-NEXT: "result": {
+# CHECK-NEXT:   "isIncomplete": {{.*}},
+# CHECK-NEXT:   "items": [
+# CHECK-NEXT:     {
+# CHECK-NEXT:       "filterText": "_Trait",
+# CHECK-NEXT:       "insertText": "_Trait",
+# CHECK-NEXT:       "insertTextFormat": 1,
+# CHECK-NEXT:       "kind": 14,
+# CHECK-NEXT:       "label": " _Trait",
+# CHECK-NEXT:       "score": {{.*}},
+# CHECK-NEXT:       "sortText": "{{.*}}",
+# CHECK-NEXT:       "textEdit": {
+# CHECK-NEXT:         "newText": "_Trait",
+# CHECK-NEXT:         "range": {
+# CHECK-NEXT:           "end": {
+# CHECK-NEXT:             "character": 3,
+# CHECK-NEXT:             "line": 0
+# CHECK-NEXT:           },
+# CHECK-NEXT:           "start": {
+# CHECK-NEXT:             "character": 0,
+# CHECK-NEXT:             "line": 0
+---
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","languageId":"c","version":2,"text":"trait Drawable {\n  void draw(T)\n};"}}}
+---
+# 位置在第 1 行（第二行），字符 'T' 之后（character: 13）
+# 注意：第一行末尾有 \n，所以 '  void draw(T' 的 T 在 index 13
+{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":1,"character":13}}}
+# CHECK: "id": 4,
+# CHECK: "jsonrpc": "2.0",
+# CHECK: "result": {
+# CHECK:   "isIncomplete": {{.*}},
+# CHECK:   "items": [
+# CHECK:     {
+# CHECK:       "label": "{{.*}}"
+# CHECK:     }
+# CHECK:   ]
+# CHECK: }
+---
+{"jsonrpc":"2.0","id":5,"method":"shutdown"}
+---
+{"jsonrpc":"2.0","method":"exit"}

@@ -1,0 +1,548 @@
+#pragma once
+
+#include "bot.th"
+#include "ex.th"
+#include "pair.th"
+#include "num.th"
+
+[[tc::global(
+indtype auth_type = new_datatype_definition("auth = AUTH ((A)ex)bot#A");
+int _ra_auth_type = cst_add_type_to_header("auth", 1);
+int _ra_AUTH_reg = cst_add_const_to_header(`AUTH:((A)ex)bot#A->(A)auth`);
+
+thm auth_prod_def = cst_new_fun_definition(
+    "auth_prod",
+    `auth_prod (prod: A->A->A) (AUTH a) (AUTH b) =
+        AUTH ((pair_prod (bot_prod ex_prod) prod) a b)`,
+    `: (A->A->A)->(A)auth->(A)auth->(A)auth`
+);
+
+thm auth_incl_valid_def = cst_new_fun_definition(
+    "auth_incl_valid",
+    `(auth_incl_valid (prod: A->A->A) valid (RA_BOT, f) = T) &&
+     (auth_incl_valid prod valid (RA_E EX_E, f) = F) &&
+     (auth_incl_valid prod valid (RA_E (EXC a), f) =
+        (valid a /\ pcs_incl prod f a))`,
+    `: (A->A->A)->(A->bool)->(((A)ex)bot#A)->bool`
+);
+
+thm auth_valid_def = cst_new_fun_definition(
+    "auth_valid",
+    `auth_valid (prod: A->A->A) valid (AUTH a) =
+        (((pair_valid (bot_valid ex_valid) valid) a) /\
+        (auth_incl_valid prod valid a))`,
+    `: (A->A->A)->(A->bool)->(A)auth->bool`
+);
+
+thm auth_unit_def = cst_new_fun_definition(
+    "auth_unit",
+    `auth_unit (unit: A) = AUTH (RA_BOT, unit)`,
+    `: A->(A)auth`
+);
+
+
+thm auth_frag_def = cst_new_fun_definition(
+    "auth_frag",
+    `auth_frag (f: A) = AUTH (RA_BOT, f)`,
+    `: A->(A)auth`
+);
+
+thm auth_auth_def = cst_new_fun_definition(
+    "auth_auth",
+    `auth_auth (unit: A) (a: A) = AUTH (RA_E (EXC a), unit)`,
+    `: A->A->(A)auth`
+);
+
+thm auth_both_def = cst_new_fun_definition(
+    "auth_both",
+    `auth_both (a: A) (f: A) = AUTH (RA_E (EXC a), f)`,
+    `: A->A->(A)auth`
+);
+
+
+static thm auth_payload_def = cst_new_fun_definition(
+    "auth_payload",
+    `auth_payload (AUTH (a: ((A)ex)bot#A)) = a`,
+    `: (A)auth->((A)ex)bot#A`
+);
+
+thm auth_AUTH_inj = meson_solver(
+    THM_LIST(auth_payload_def),
+    `!(x: ((A)ex)bot#A) y. AUTH x = AUTH y ==> x = y`
+);
+)]];
+
+[[tc::function(
+thm get_auth_frag_valid(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) valid f.
+        auth_valid prod valid (auth_frag f) <=> valid f`
+    );
+    gnode g = REWRITE_MESON_TAC(
+        root,
+            THM_LIST(
+            auth_frag_def,
+            auth_valid_def,
+            auth_incl_valid_def,
+            pair_valid_def,
+            bot_valid_def,
+            get_theorem_by_name("FST"),
+            get_theorem_by_name("SND")
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm auth_frag_valid = get_auth_frag_valid();
+)]];
+
+[[tc::function(
+thm get_auth_auth_valid(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) valid unit a.
+            is_pcm prod valid unit
+            ==> (auth_valid prod valid (auth_auth unit a) <=> valid a)`
+    );
+    thm_list rules = THM_LIST(
+        auth_auth_def,
+        auth_valid_def,
+        auth_incl_valid_def,
+        pair_valid_def,
+        bot_valid_def,
+        ex_valid_def,
+        is_pcm_def,
+        pcs_incl_def,
+        get_theorem_by_name("FST"),
+        get_theorem_by_name("SND")
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list dirs = EQ_TAC(g);
+    REWRITE_MESON_ALL_TAC(dirs, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm auth_auth_valid = get_auth_auth_valid();
+)]];
+
+[[tc::function(
+thm get_auth_both_valid(void)
+{
+    thm auth_incl_fragment_valid = meson_solver(
+        THM_LIST(pcs_incl_def, pcs_valid_left),
+        `!(prod: A->A->A) valid a f.
+            is_pcs prod valid
+            ==> valid a
+            ==> pcs_incl prod f a
+            ==> valid f`
+    );
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) valid a f.
+        is_pcs prod valid
+        ==>
+        (auth_valid prod valid (auth_both a f) <=>
+         valid a && pcs_incl prod f a)`
+    );
+    thm_list rules = THM_LIST(
+        auth_both_def,
+        auth_valid_def,
+        auth_incl_valid_def,
+        pair_valid_def,
+        bot_valid_def,
+        ex_valid_def,
+        get_theorem_by_name("FST"),
+        get_theorem_by_name("SND")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rules));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list dirs = EQ_TAC(g);
+
+    RULE_TAC(dirs[0], taut_rule);
+
+    MESON_TAC(dirs[1], THM_LIST(auth_incl_fragment_valid));
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm auth_both_valid = get_auth_both_valid();
+
+thm auth_both_valid_incl = meson_solver(
+    THM_LIST(
+        auth_both_def,
+        auth_valid_def,
+        auth_incl_valid_def,
+        pair_valid_def,
+        bot_valid_def,
+        ex_valid_def,
+        get_theorem_by_name("FST"),
+        get_theorem_by_name("SND")
+    ),
+    `!(prod: A->A->A) valid a f.
+        auth_valid prod valid (auth_both a f)
+        ==> valid a && pcs_incl prod f a`
+);
+)]];
+
+[[tc::function(
+thm get_auth_auth_frag_prod(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) valid unit a f.
+            is_pcm prod valid unit
+            ==> auth_prod prod (auth_auth unit a) (auth_frag f)
+                = auth_both a f`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    g = CONV_TAC(
+        g,
+        rewrite_conv(THM_LIST(
+            auth_prod_def,
+            auth_auth_def,
+            auth_frag_def,
+            auth_both_def,
+            pair_prod_def,
+            bot_prod_def,
+            ex_prod_def,
+            get_theorem_by_name("PAIR")
+        ))
+    );
+    REWRITE_MESON_TAC(g, THM_LIST(is_pcm_def));
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm auth_auth_frag_prod = get_auth_auth_frag_prod();
+)]];
+
+[[tc::function(
+thm get_auth_frag_frag_prod(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) f g.
+            auth_prod prod (auth_frag f) (auth_frag g) = auth_frag (prod f g)`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    REWRITE_MESON_TAC(
+        g,
+        THM_LIST(
+            auth_prod_def,
+            auth_frag_def,
+            pair_prod_def,
+            bot_prod_def,
+            get_theorem_by_name("PAIR")
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm auth_frag_frag_prod = get_auth_frag_frag_prod();
+)]];
+
+[[tc::function(
+thm get_auth_both_frag_prod(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) a f g.
+            auth_prod prod (auth_both a f) (auth_frag g) =
+            auth_both a (prod f g)`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    REWRITE_MESON_TAC(
+        g,
+        THM_LIST(
+            auth_prod_def,
+            auth_both_def,
+            auth_frag_def,
+            pair_prod_def,
+            bot_prod_def,
+            ex_prod_def,
+            get_theorem_by_name("PAIR")
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm auth_both_frag_prod = get_auth_both_frag_prod();
+
+
+thm _ex_bot_cases = empty_theorem;
+)]];
+
+[[tc::function(
+gnode_list EX_BOT_CASES_TAC(gnode g, term x, const char *lb)
+{
+    if(IS_NULL(_ex_bot_cases))
+    {
+        gnode c_root = gnode_new_with_ccl(
+            `!(a: ((A)ex)bot). a = RA_BOT \/ a = RA_E EX_E \/ ?x. a = RA_E (EXC x)`
+        );
+        gnode c_g = AUTO_INTROS_TAC(c_root);
+        gnode_list c_gs = CASES_TAC(c_g, `a: ((A)ex)bot`, "Ca");
+        MESON_TAC(c_gs[1], THM_LIST());
+        c_gs = CASES_TAC(c_gs[0], `a: (A)ex`, "Caa");
+        REWRITE_MESON_ALL_TAC(c_gs, THM_LIST());
+        _ex_bot_cases = gnode_prove(c_root);
+    }
+    gnode_list ret = DISJ_CASES_TAC(g, ispec_rule(x, _ex_bot_cases), lb);
+    gnode_list expanded = (gnode_list)vector_copy(ret);
+    expanded[2] = ASMP_EXISTS_TAC(ret[2], lb, NULL);
+    return expanded;
+}
+)]];
+
+[[tc::function(
+gnode_list EX_BOT_CASES_LIST_TAC(const gnode_list gns, const term x,
+                                const char* lb)
+{
+    gnode_list res = (gnode*)vector_create();
+    for(size_t i = 0; i < vector_size(gns); ++i)
+    {
+        gnode_list cases = EX_BOT_CASES_TAC(gns[i], x, lb);
+        for(size_t j = 0; j < vector_size(cases); ++j)
+        {
+            vector_add(&res, cases[j]);
+        }
+    }
+    return res;
+}
+)]];
+
+[[tc::function(
+thm get_auth_update(void)
+{
+    thm_list rules = THM_LIST(
+        auth_both_def, auth_prod_def, pair_prod_def, ex_prod_def, bot_prod_def,
+        auth_valid_def, pair_valid_def, ex_valid_def, bot_valid_def,
+        is_pcm_def,
+        is_pcs_def,
+        is_cancellative_def,
+        auth_both_valid
+    );
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) valid unit a b frame.
+        is_pcm prod valid unit
+        ==> is_cancellative prod valid
+        ==> valid (prod b frame)
+        ==> frame_preserve_singleton
+            (auth_prod prod)
+            (auth_valid prod valid)
+            (auth_both (prod a frame) a)
+            (auth_both (prod b frame) b)`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    g = CONV_TAC(
+        g,
+        rewrite_conv(THM_LIST(
+            frame_preserve_singleton_singleton_eq
+        ))
+    );
+    g = GEN_TAC(g, "f");
+    g = CASES_TAC(g, `f: (A)auth`, "Cf")[0];
+    g = CASES_TAC(g, `a: ((A)ex)bot#A`, "Ca")[0];
+    gnode_list gs = EX_BOT_CASES_TAC(g, `x: ((A)ex)bot`, "Cx");
+    for(int i = 1;i < 3;++i)
+    {
+        gnode gsi = CONV_WITH_ASMP_TAC(gs[i], rewrite_conv, THM_LIST());
+        gsi = REWRITE_MESON_TAC(gsi, rules);
+    }
+    thm auth_both_valid_eq = undisch_all_rule(
+        meson_solver(
+            rules,
+            `is_pcm prod valid (unit: A)
+            ==>
+            (auth_valid prod valid (auth_both a f) <=>
+            valid a && pcs_incl prod f a)`
+        )
+    );
+    gnode core = CONV_WITH_ASMP_TAC(
+        gs[0],
+        rewrite_conv,
+        THM_LIST(
+            sym_rule(auth_frag_def),
+            auth_both_frag_prod,
+            auth_both_valid_eq,
+            pcs_incl_def
+        )
+    );
+    core = AUTO_INTROS_TAC(core);
+    core = ASMP_CONJ_TAC(core, "H_2", "H_3", "H_4");
+    core = ASMP_EXISTS_TAC(core, "H_4", "f1");
+    core = EXISTS_TAC(core, `f1: A`);
+    core = MESON_TAC(core, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm auth_update = get_auth_update();
+
+thm _auth_pcs_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm auth_pcs_lift(thm is_pcs)
+{
+    if(IS_NULL(_auth_pcs_lift))
+    {
+
+        thm_list rules = THM_LIST(
+            auth_prod_def, auth_valid_def,
+            auth_incl_valid_def,
+            disch_rule(
+                `is_pcs (prod: A->A->A) valid`,
+                conv_rule(
+                    rewrite_conv(THM_LIST(is_pcs_def)),
+                    pair_pcs_lift(
+                        pcm_to_pcs(bot_pcm_lift(ex_is_pcs)),
+                        assume_rule(`is_pcs (prod: A->A->A) valid`)
+                    )
+                )
+            ),
+            bot_prod_def,
+            ex_prod_def,
+            pcs_incl_trans
+        );
+
+        gnode incl_valid_down_root = gnode_new_with_ccl(
+            `!(prod: A->A->A) valid a b.
+            is_pcs prod valid
+            ==> auth_incl_valid prod valid (pair_prod (bot_prod ex_prod) prod a b)
+            ==> auth_incl_valid prod valid a`
+        );
+        gnode incl_g = AUTO_INTROS_TAC(incl_valid_down_root);
+        incl_g = UNDISCH_TAC(incl_g, "H_0");
+        incl_g = CASES_TAC(incl_g, `a: ((A)ex)bot#A`, "Ca")[0];
+        incl_g = CASES_TAC(incl_g, `b: ((A)ex)bot#A`, "Cb")[0];
+        incl_g = CONV_WITH_ASMP_TAC(incl_g, rewrite_conv, THM_LIST(pair_prod_def));
+        incl_g = FORGET_TAC(incl_g, "Ca");
+        incl_g = FORGET_TAC(incl_g, "Cb");
+        gnode_list cases = EX_BOT_CASES_TAC(incl_g, `x: ((A)ex)bot`, "Cx");
+        cases = EX_BOT_CASES_LIST_TAC(cases, `x_: ((A)ex)bot`, "Cx_");
+        gnode hard = cases[6];
+        hard = CONV_WITH_ASMP_TAC(hard, rewrite_conv, rules);
+
+        hard = DISCH_TAC(hard, "Hvalid_incl");
+        hard = ASSUME_TAC(
+            hard,
+            undisch_all_rule(meson_solver(
+                THM_LIST(is_pcs_def, pcs_incl_def, pcs_incl_trans),
+                `is_pcs (prod: A->A->A) valid
+                 ==> valid x && pcs_incl prod (prod y y_) x
+                 ==> pcs_incl prod y x`
+            )),
+            NULL
+        );
+        hard = MESON_TAC(hard, rules);
+        for(int i = 0;i < vector_size(cases);++i)
+        {
+            if(i != 6)
+            {
+                REWRITE_MESON_TAC(cases[i], rules);
+            }
+        }
+        thm incl_valid_down = gnode_prove(incl_valid_down_root);
+
+        gnode root = gnode_new_with_ccl(
+            `!(prod: A->A->A) valid.
+            is_pcs prod valid
+            ==> is_pcs
+                (auth_prod prod)
+                (auth_valid prod valid)`
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        g = CONV_TAC(g, rewrite_conv(THM_LIST(is_pcs_def)));
+        gnode_list pcs_parts1 = CONJ_TAC(g);
+        gnode assoc = AUTO_INTROS_TAC(pcs_parts1[0]);
+        gnode_list pcs_parts2 = CONJ_TAC(pcs_parts1[1]);
+        gnode comm = pcs_parts2[0];
+        gnode valid_down = pcs_parts2[1];
+
+        assoc = AUTO_INTROS_TAC(assoc);
+        assoc = CASES_TAC(assoc, `a: (A)auth`, "Ca")[0];
+        assoc = CASES_TAC(assoc, `b: (A)auth`, "Cb")[0];
+        assoc = CASES_TAC(assoc, `c: (A)auth`, "Cc")[0];
+        REWRITE_MESON_TAC(assoc, rules);
+
+        comm = AUTO_INTROS_TAC(comm);
+        comm = CASES_TAC(comm, `a: (A)auth`, "Ca")[0];
+        comm = CASES_TAC(comm, `b: (A)auth`, "Cb")[0];
+        REWRITE_MESON_TAC(comm, rules);
+
+        valid_down = CONV_TAC(valid_down, rewrite_conv(rules));
+        valid_down = GEN_TAC(valid_down, "a");
+        valid_down = GEN_TAC(valid_down, "b");
+        valid_down = CASES_TAC(valid_down, `a: (A)auth`, "Ca")[0];
+        valid_down = CASES_TAC(valid_down, `b: (A)auth`, "Cb")[0];
+        valid_down = CONV_WITH_ASMP_TAC(valid_down, rewrite_conv, rules);
+
+        valid_down = ASSUME_TAC(valid_down, incl_valid_down, NULL);
+        valid_down = AUTO_INTROS_TAC(valid_down);
+        valid_down = REWRITE_MESON_TAC(valid_down, rules);
+
+        _auth_pcs_lift = gnode_prove(root);
+    }
+    return match_mp_rule(_auth_pcs_lift, is_pcs);
+}
+)]];
+
+[[tc::global(
+thm _auth_pcm_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm auth_pcm_lift(thm is_pcm)
+{
+    if(IS_NULL(_auth_pcm_lift))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(prod: A->A->A) valid unit.
+                is_pcm prod valid unit
+                ==> is_pcm
+                    (auth_prod prod)
+                    (auth_valid prod valid)
+                    (auth_unit unit)`
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        g = CONV_TAC(g, rewrite_conv(THM_LIST(is_pcm_def)));
+        gnode_list pcm_parts1 = CONJ_TAC(g);
+        gnode pcs_part = pcm_parts1[0];
+        gnode_list unit_parts = CONJ_TAC(pcm_parts1[1]);
+        gnode unit_law = unit_parts[0];
+        gnode unit_valid = unit_parts[1];
+
+        thm base_pcm = assume_rule(`is_pcm (prod: A->A->A) valid unit`);
+        thm auth_pcs = auth_pcs_lift(pcm_to_pcs(base_pcm));
+        ACCEPT_TAC(pcs_part, auth_pcs);
+
+        thm_list rules = THM_LIST(
+            is_pcm_def,
+            auth_prod_def, auth_valid_def, auth_unit_def,
+            auth_incl_valid_def,
+            pair_prod_def, pair_valid_def,
+            bot_prod_def, bot_valid_def,
+            get_theorem_by_name("PAIR"),
+            get_theorem_by_name("PAIR_EQ")
+        );
+
+        unit_law = AUTO_INTROS_TAC(unit_law);
+        unit_law = CASES_TAC(unit_law, `a: (A)auth`, "Ca")[0];
+        REWRITE_MESON_TAC(unit_law, rules);
+
+        REWRITE_MESON_TAC(unit_valid, rules);
+
+        _auth_pcm_lift = gnode_prove(root);
+    }
+    return match_mp_rule(_auth_pcm_lift, is_pcm);
+}
+)]];

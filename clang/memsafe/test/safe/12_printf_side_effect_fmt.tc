@@ -1,0 +1,14 @@
+// 含副作用的实参（i++）必须仅求值一次：注入的检查不得复制求值该表达式
+//（曾致 i++ 求值两次、输出从 AB 变 B）。修复后跳过该检查点。
+#include "trustc_safety.th"
+
+int main(void) {
+    char buf[8] = "AB";
+    int i = 0;
+    int n1 = safe_printf((const char *_Borrow)(buf + i++));
+    int n2 = safe_printf((const char *_Borrow)(buf + i));
+    safe_printf(" n1=%d n2=%d\n", n1, n2);
+    if (n1 != 2 || n2 != 1)
+        return 1;   /* 双重求值时 n1==1（只打印 B） */
+    return 0;
+}

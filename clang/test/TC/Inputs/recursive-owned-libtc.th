@@ -1,0 +1,13 @@
+#include "../../../../libtc/src/trustc_safety/trustc_safety.th"
+struct LibNode { struct LibNode *_Owned _Nullable next; };
+void dispose_libnode(struct LibNode *_Owned _Nullable p) {
+  if (p) {
+    dispose_libnode(p->next);
+    safe_free((void *_Owned)p);
+  }
+}
+void use_safe_malloc(void) {
+  struct LibNode leaf = {.next = nullptr};
+  struct LibNode *_Owned p = safe_malloc<struct LibNode>(leaf);
+  dispose_libnode(p);
+}

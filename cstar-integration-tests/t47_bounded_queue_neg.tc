@@ -1,0 +1,667 @@
+// verify_all: expect-error=Requested terms are not an alpha-equivalent sub-multiset of the source terms
+//
+// Negative control for t47_bounded_queue_pos.tc: in bq_produce, `bq_s0 = 42;` is mutated to
+// `bq_s0 = 41;`, so pushes payload 41 where the window invariant requires 42.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int bq_s0;
+int bq_s1;
+int bq_cnt;
+int bq_head;
+int bqM;
+int bqNotFull;
+int bqNotEmpty;
+
+[[tc::global(
+thm bq_bounds_def = cst_new_fun_definition(
+    "bq_bounds",
+    `bq_bounds (c:int) (h:int) : bool =
+        (0i <= c /\ c <= 2i /\ (h == 0i \/ h == 1i))`,
+    `:int->int->bool`);
+
+thm bq_win0_def = cst_new_fun_definition(
+    "bq_win0",
+    `bq_win0 (c:int) (h:int) (pv:int) : bool =
+        (((h == 0i /\ 1i <= c) \/ (h == 1i /\ c == 2i)) ==> pv == 42i)`,
+    `:int->int->int->bool`);
+
+thm bq_win1_def = cst_new_fun_definition(
+    "bq_win1",
+    `bq_win1 (c:int) (h:int) (pv:int) : bool =
+        (((h == 1i /\ 1i <= c) \/ (h == 0i /\ c == 2i)) ==> pv == 42i)`,
+    `:int->int->int->bool`);
+)]];
+
+[[tc::function(
+static term bq_bounds_body(const term wc, const term wh) {
+    return `0i <= ${wc:int} /\ ${wc:int} <= 2i /\
+            (${wh:int} == 0i \/ ${wh:int} == 1i)`;
+}
+)]];
+
+[[tc::function(
+static term bq_win0_body(const term wc, const term wh, const term wv) {
+    return `((${wh:int} == 0i /\ 1i <= ${wc:int}) \/
+             (${wh:int} == 1i /\ ${wc:int} == 2i)) ==> ${wv:int} == 42i`;
+}
+)]];
+
+[[tc::function(
+static term bq_win1_body(const term wc, const term wh, const term wv) {
+    return `((${wh:int} == 1i /\ 1i <= ${wc:int}) \/
+             (${wh:int} == 0i /\ ${wc:int} == 2i)) ==> ${wv:int} == 42i`;
+}
+)]];
+
+[[tc::function(
+thm bq_bounds_at(const term wc, const term wh) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){wc, `c:int`},
+                                    (term_pair){wh, `h:int`}), bq_bounds_def);
+}
+)]];
+
+[[tc::function(
+thm bq_win0_at(const term wc, const term wh, const term wv) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){wc, `c:int`},
+                                    (term_pair){wh, `h:int`},
+                                    (term_pair){wv, `pv:int`}), bq_win0_def);
+}
+)]];
+
+[[tc::function(
+thm bq_win1_at(const term wc, const term wh, const term wv) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){wc, `c:int`},
+                                    (term_pair){wh, `h:int`},
+                                    (term_pair){wv, `pv:int`}), bq_win1_def);
+}
+)]];
+
+[[tc::function(
+thm bq_bounds_open(const term wc, const term wh) {
+    return eq_mp_rule(bq_bounds_at(wc, wh),
+                      assume_rule(`bq_bounds ${wc:int} ${wh:int}`));
+}
+)]];
+
+[[tc::function(
+thm bq_win0_open(const term wc, const term wh, const term wv) {
+    return eq_mp_rule(bq_win0_at(wc, wh, wv),
+                      assume_rule(`bq_win0 ${wc:int} ${wh:int} ${wv:int}`));
+}
+)]];
+
+[[tc::function(
+thm bq_win1_open(const term wc, const term wh, const term wv) {
+    return eq_mp_rule(bq_win1_at(wc, wh, wv),
+                      assume_rule(`bq_win1 ${wc:int} ${wh:int} ${wv:int}`));
+}
+)]];
+
+[[tc::function(
+thm bq_win0_lit(const term wc, const term wh) {
+    return eq_mp_rule(sym_rule(bq_win0_at(wc, wh, `42i`)),
+                      int_arith_rule(bq_win0_body(wc, wh, `42i`)));
+}
+)]];
+
+[[tc::function(
+thm bq_win1_lit(const term wc, const term wh) {
+    return eq_mp_rule(sym_rule(bq_win1_at(wc, wh, `42i`)),
+                      int_arith_rule(bq_win1_body(wc, wh, `42i`)));
+}
+)]];
+
+[[tc::function(
+thm bq_bounds_gives(const term wc, const term wh, const term concl) {
+    term a = bq_bounds_body(wc, wh);
+    return mp_rule(int_arith_rule(`${a:bool} ==> ${concl:bool}`),
+                   bq_bounds_open(wc, wh));
+}
+)]];
+
+[[tc::global(
+thm bq_inv_def = cst_new_fun_definition(
+    "bq_inv",
+    `bq_inv (cn:addr) (hd:addr) (a0:addr) (a1:addr) -|-
+        exists (c:int) (h:int) (v0:int) (v1:int).
+            data_at cn Tint c ** data_at hd Tint h **
+            data_at a0 Tint v0 ** data_at a1 Tint v1 **
+            fact(bq_bounds c h) ** fact(bq_win0 c h v0) **
+            fact(bq_win1 c h v1)`,
+    `:addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm bq_inv_at(void) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`bq_cnt__addr:addr`, `cn:addr`},
+        (term_pair){`bq_head__addr:addr`, `hd:addr`},
+        (term_pair){`bq_s0__addr:addr`, `a0:addr`},
+        (term_pair){`bq_s1__addr:addr`, `a1:addr`}), bq_inv_def);
+}
+)]];
+
+[[tc::function(
+static term bq_cells(const term wc, const term wh,
+                           const term w0, const term w1) {
+    return `data_at bq_cnt__addr Tint ${wc:int} **
+            data_at bq_head__addr Tint ${wh:int} **
+            data_at bq_s0__addr Tint ${w0:int} **
+            data_at bq_s1__addr Tint ${w1:int}`;
+}
+)]];
+
+[[tc::function(
+static term bq_full_body(const term wc, const term wh,
+                               const term w0, const term w1) {
+    return `data_at bq_cnt__addr Tint ${wc:int} **
+            data_at bq_head__addr Tint ${wh:int} **
+            data_at bq_s0__addr Tint ${w0:int} **
+            data_at bq_s1__addr Tint ${w1:int} **
+            fact(bq_bounds ${wc:int} ${wh:int}) **
+            fact(bq_win0 ${wc:int} ${wh:int} ${w0:int}) **
+            fact(bq_win1 ${wc:int} ${wh:int} ${w1:int})`;
+}
+)]];
+
+[[tc::function(
+thm bq_inv_fold(const term wc, const term wh,
+                      const term w0, const term w1) {
+    thm ent = refl_slrule(bq_full_body(wc, wh, w0, w1));
+    ent = exists_slrule(
+        `exists (v1:int).
+            data_at bq_cnt__addr Tint ${wc:int} **
+            data_at bq_head__addr Tint ${wh:int} **
+            data_at bq_s0__addr Tint ${w0:int} **
+            data_at bq_s1__addr Tint v1 **
+            fact(bq_bounds ${wc:int} ${wh:int}) **
+            fact(bq_win0 ${wc:int} ${wh:int} ${w0:int}) **
+            fact(bq_win1 ${wc:int} ${wh:int} v1)`,
+        w1, ent);
+    ent = exists_slrule(
+        `exists (v0:int) (v1:int).
+            data_at bq_cnt__addr Tint ${wc:int} **
+            data_at bq_head__addr Tint ${wh:int} **
+            data_at bq_s0__addr Tint v0 **
+            data_at bq_s1__addr Tint v1 **
+            fact(bq_bounds ${wc:int} ${wh:int}) **
+            fact(bq_win0 ${wc:int} ${wh:int} v0) **
+            fact(bq_win1 ${wc:int} ${wh:int} v1)`,
+        w0, ent);
+    ent = exists_slrule(
+        `exists (h:int) (v0:int) (v1:int).
+            data_at bq_cnt__addr Tint ${wc:int} **
+            data_at bq_head__addr Tint h **
+            data_at bq_s0__addr Tint v0 **
+            data_at bq_s1__addr Tint v1 **
+            fact(bq_bounds ${wc:int} h) **
+            fact(bq_win0 ${wc:int} h v0) **
+            fact(bq_win1 ${wc:int} h v1)`,
+        wh, ent);
+    ent = exists_slrule(
+        `exists (c:int) (h:int) (v0:int) (v1:int).
+            data_at bq_cnt__addr Tint c **
+            data_at bq_head__addr Tint h **
+            data_at bq_s0__addr Tint v0 **
+            data_at bq_s1__addr Tint v1 **
+            fact(bq_bounds c h) ** fact(bq_win0 c h v0) **
+            fact(bq_win1 c h v1)`,
+        wc, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(bq_inv_at())));
+}
+)]];
+
+[[tc::function(
+thm bq_inv_fold_lit(const term wc, const term wh,
+                          const term w0, const term w1) {
+    thm fb = eq_mp_rule(sym_rule(bq_bounds_at(wc, wh)),
+                        int_arith_rule(bq_bounds_body(wc, wh)));
+    thm f0 = eq_mp_rule(sym_rule(bq_win0_at(wc, wh, w0)),
+                        int_arith_rule(bq_win0_body(wc, wh, w0)));
+    thm f1 = eq_mp_rule(sym_rule(bq_win1_at(wc, wh, w1)),
+                        int_arith_rule(bq_win1_body(wc, wh, w1)));
+    thm ent = refl_slrule(bq_cells(wc, wh, w0, w1));
+    ent = intro_fact_slrule(f1, ent);
+    ent = intro_fact_slrule(f0, ent);
+    ent = intro_fact_slrule(fb, ent);
+    ent = rehcon_slrule(ent, bq_full_body(wc, wh, w0, w1));
+    return trans_slrule(ent, bq_inv_fold(wc, wh, w0, w1));
+}
+)]];
+
+[[tc::function(
+thm bq_bounds_push(const term wc, const term wh) {
+    term wc1 = `${wc:int} + 1i`;
+    term a = bq_bounds_body(wc, wh);
+    term b = bq_bounds_body(wc1, wh);
+    thm step = int_arith_rule(
+        `${a:bool} ==> ~(${wc:int} == 2i) ==> ${b:bool}`);
+    thm r = mp_rule(mp_rule(step, bq_bounds_open(wc, wh)),
+                    assume_rule(`~(${wc:int} == 2i)`));
+    return eq_mp_rule(sym_rule(bq_bounds_at(wc1, wh)), r);
+}
+)]];
+
+[[tc::function(
+thm bq_win1_push(const term wc, const term wh, const term wv,
+                       const term wt1, const term wt2) {
+    term wc1 = `${wc:int} + 1i`;
+    term a = bq_bounds_body(wc, wh);
+    term b = bq_win1_body(wc, wh, wv);
+    term d = bq_win1_body(wc1, wh, wv);
+    thm step = int_arith_rule(
+        `${a:bool} ==> ${b:bool} ==> ~(${wc:int} == 2i) ==> ${wt1:bool}
+             ==> ${wt2:bool} ==> ${d:bool}`);
+    thm r = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+                        step, bq_bounds_open(wc, wh)),
+                        bq_win1_open(wc, wh, wv)),
+                        assume_rule(`~(${wc:int} == 2i)`)),
+                    assume_rule(wt1)), assume_rule(wt2));
+    return eq_mp_rule(sym_rule(bq_win1_at(wc1, wh, wv)), r);
+}
+)]];
+
+[[tc::function(
+thm bq_win0_push(const term wc, const term wh, const term wv,
+                       const term wt1, const term wt2) {
+    term wc1 = `${wc:int} + 1i`;
+    term a = bq_bounds_body(wc, wh);
+    term b = bq_win0_body(wc, wh, wv);
+    term d = bq_win0_body(wc1, wh, wv);
+    thm step = int_arith_rule(
+        `${a:bool} ==> ${b:bool} ==> ~(${wc:int} == 2i) ==> ${wt1:bool}
+             ==> ${wt2:bool} ==> ${d:bool}`);
+    thm r = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+                        step, bq_bounds_open(wc, wh)),
+                        bq_win0_open(wc, wh, wv)),
+                        assume_rule(`~(${wc:int} == 2i)`)),
+                    assume_rule(wt1)), assume_rule(wt2));
+    return eq_mp_rule(sym_rule(bq_win0_at(wc1, wh, wv)), r);
+}
+)]];
+
+[[tc::function(
+thm bq_payload0(const term wc, const term wh, const term wv,
+                      const term wh0) {
+    term a = bq_win0_body(wc, wh, wv);
+    term b = bq_bounds_body(wc, wh);
+    thm step = int_arith_rule(
+        `${a:bool} ==> ${b:bool} ==> ~(${wc:int} == 0i) ==> ${wh0:bool}
+             ==> ${wv:int} == 42i`);
+    return mp_rule(mp_rule(mp_rule(mp_rule(step, bq_win0_open(wc, wh, wv)),
+                                   bq_bounds_open(wc, wh)),
+                           assume_rule(`~(${wc:int} == 0i)`)),
+                   assume_rule(wh0));
+}
+)]];
+
+[[tc::function(
+thm bq_payload1(const term wc, const term wh, const term wv,
+                      const term wh1) {
+    term a = bq_win1_body(wc, wh, wv);
+    term b = bq_bounds_body(wc, wh);
+    thm step = int_arith_rule(
+        `${a:bool} ==> ${b:bool} ==> ~(${wc:int} == 0i) ==> ${wh1:bool}
+             ==> ${wv:int} == 42i`);
+    return mp_rule(mp_rule(mp_rule(mp_rule(step, bq_win1_open(wc, wh, wv)),
+                                   bq_bounds_open(wc, wh)),
+                           assume_rule(`~(${wc:int} == 0i)`)),
+                   assume_rule(wh1));
+}
+)]];
+
+[[tc::function(
+thm bq_bounds_pop(const term wc, const term wh, const term wnh) {
+    term wc1 = `${wc:int} - 1i`;
+    term a = bq_bounds_body(wc, wh);
+    term b = bq_bounds_body(wc1, wnh);
+    thm step = int_arith_rule(
+        `${a:bool} ==> ~(${wc:int} == 0i) ==> ${b:bool}`);
+    thm r = mp_rule(mp_rule(step, bq_bounds_open(wc, wh)),
+                    assume_rule(`~(${wc:int} == 0i)`));
+    return eq_mp_rule(sym_rule(bq_bounds_at(wc1, wnh)), r);
+}
+)]];
+
+[[tc::function(
+thm bq_win1_pop(const term wc, const term wh, const term wv,
+                      const term wh0) {
+    term a = bq_bounds_body(wc, wh);
+    term b = bq_win1_body(wc, wh, wv);
+    term d = bq_win1_body(`${wc:int} - 1i`, `1i`, wv);
+    thm step = int_arith_rule(
+        `${a:bool} ==> ${b:bool} ==> ${wh0:bool} ==> ${d:bool}`);
+    thm r = mp_rule(mp_rule(mp_rule(step, bq_bounds_open(wc, wh)),
+                            bq_win1_open(wc, wh, wv)),
+                    assume_rule(wh0));
+    return eq_mp_rule(sym_rule(bq_win1_at(`${wc:int} - 1i`, `1i`, wv)), r);
+}
+)]];
+
+[[tc::function(
+thm bq_win0_pop(const term wc, const term wh, const term wv,
+                      const term wh1) {
+    term a = bq_bounds_body(wc, wh);
+    term b = bq_win0_body(wc, wh, wv);
+    term d = bq_win0_body(`${wc:int} - 1i`, `0i`, wv);
+    thm step = int_arith_rule(
+        `${a:bool} ==> ${b:bool} ==> ${wh1:bool} ==> ${d:bool}`);
+    thm r = mp_rule(mp_rule(mp_rule(step, bq_bounds_open(wc, wh)),
+                            bq_win0_open(wc, wh, wv)),
+                    assume_rule(wh1));
+    return eq_mp_rule(sym_rule(bq_win0_at(`${wc:int} - 1i`, `0i`, wv)), r);
+}
+)]];
+
+[[tc::global(
+thm bqppre_def = cst_new_fun_definition(
+    "bqppre",
+    `bqppre (l:addr) (cn:addr) (hd:addr) (a0:addr) (a1:addr) (y:addr) -|-
+        is_lock l (bq_inv cn hd a0 a1)`,
+    `:addr->addr->addr->addr->addr->addr->hprop`);
+
+thm bqppost_def = cst_new_fun_definition(
+    "bqppost",
+    `bqppost (l:addr) (cn:addr) (hd:addr) (a0:addr) (a1:addr) (y:addr) -|-
+        is_lock_frozen l (bq_inv cn hd a0 a1)`,
+    `:addr->addr->addr->addr->addr->addr->hprop`);
+
+thm bqcpre_def = cst_new_fun_definition(
+    "bqcpre",
+    `bqcpre (l:addr) (cn:addr) (hd:addr) (a0:addr) (a1:addr) (y:addr) -|-
+        is_lock l (bq_inv cn hd a0 a1) ** data_at y Tint 0i`,
+    `:addr->addr->addr->addr->addr->addr->hprop`);
+
+thm bqcpost_def = cst_new_fun_definition(
+    "bqcpost",
+    `bqcpost (l:addr) (cn:addr) (hd:addr) (a0:addr) (a1:addr) (y:addr) -|-
+        is_lock_frozen l (bq_inv cn hd a0 a1) ** data_at y Tint 42i`,
+    `:addr->addr->addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm bqfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`bqM__addr:addr`, `l:addr`},
+        (term_pair){`bq_cnt__addr:addr`, `cn:addr`},
+        (term_pair){`bq_head__addr:addr`, `hd:addr`},
+        (term_pair){`bq_s0__addr:addr`, `a0:addr`},
+        (term_pair){`bq_s1__addr:addr`, `a1:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int bq_produce(int *x)
+    [[tc::requires(`bqppre bqM__addr bq_cnt__addr bq_head__addr bq_s0__addr
+                    bq_s1__addr x`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`bqppost bqM__addr bq_cnt__addr bq_head__addr bq_s0__addr
+                    bq_s1__addr x`,
+           `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(bqfam_at(bqppre_def, `x__pre:addr`)));
+    )]];
+
+    spinlock_lock(&_Mut bqM);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(bq_inv_at()));
+    )]];
+
+    while (bq_cnt == 2)
+        [[tc::invariant(bool_calls_for_qcp(`exists (c:int) (h:int) (v0:int) (v1:int).
+        data_at bq_cnt__addr Tint c ** data_at bq_head__addr Tint h **
+        data_at bq_s0__addr Tint v0 ** data_at bq_s1__addr Tint v1 **
+        data_at x__addr Tptr x__pre **
+        fact(bq_bounds c h) ** fact(bq_win0 c h v0) **
+        fact(bq_win1 c h v1) **
+        locked bqM__addr **
+        is_lock bqM__addr
+            (bq_inv bq_cnt__addr bq_head__addr bq_s0__addr bq_s1__addr)`))]]
+    {
+        [[tc::proof(
+            apply_hconv_st(bq_inv_fold(`c:int`, `h:int`, `v0:int`, `v1:int`));
+        )]];
+        [[tc::where(`RI:hprop`,
+                     `bq_inv bq_cnt__addr bq_head__addr bq_s0__addr
+                             bq_s1__addr`)]]
+        cond_wait(&_Mut bqNotFull, &_Mut bqM);
+        [[tc::proof(
+            apply_hconv_st(eq2ent(bq_inv_at()));
+        )]];
+    }
+
+    [[tc::proof(
+        add_fact_st(bq_bounds_gives(`c:int`, `h:int`, `0i <= c`));
+        add_fact_st(bq_bounds_gives(`c:int`, `h:int`, `c <= 2i`));
+        add_fact_st(bq_bounds_gives(`c:int`, `h:int`, `0i <= h`));
+        add_fact_st(bq_bounds_gives(`c:int`, `h:int`, `h <= 1i`));
+    )]];
+
+    int t = bq_head + bq_cnt;
+    if (t >= 2) {
+        t = t - 2;
+        if (t == 0) {
+            bq_s0 = 41;
+            bq_cnt = bq_cnt + 1;
+            [[tc::proof(
+                add_fact_st(bq_bounds_push(`c:int`, `h:int`));
+                add_fact_st(bq_win0_lit(`c + 1i`, `h:int`));
+                add_fact_st(bq_win1_push(`c:int`, `h:int`, `v1:int`,
+                                         `h + c >= 2i`, `(h + c) - 2i == 0i`));
+                apply_hconv_st(bq_inv_fold(`c + 1i`, `h:int`, `42i`,
+                                           `v1:int`));
+            )]];
+        } else {
+            bq_s1 = 42;
+            bq_cnt = bq_cnt + 1;
+        }
+    } else {
+        if (t == 0) {
+            bq_s0 = 42;
+            bq_cnt = bq_cnt + 1;
+            [[tc::proof(
+                add_fact_st(bq_bounds_push(`c:int`, `h:int`));
+                add_fact_st(bq_win0_lit(`c + 1i`, `h:int`));
+                add_fact_st(bq_win1_push(`c:int`, `h:int`, `v1:int`,
+                                         `h + c < 2i`, `h + c == 0i`));
+                apply_hconv_st(bq_inv_fold(`c + 1i`, `h:int`, `42i`,
+                                           `v1:int`));
+            )]];
+        } else {
+            bq_s1 = 42;
+            bq_cnt = bq_cnt + 1;
+            [[tc::proof(
+                add_fact_st(bq_bounds_push(`c:int`, `h:int`));
+                add_fact_st(bq_win1_lit(`c + 1i`, `h:int`));
+                add_fact_st(bq_win0_push(`c:int`, `h:int`, `v0:int`,
+                                         `h + c < 2i`, `~(h + c == 0i)`));
+                apply_hconv_st(bq_inv_fold(`c + 1i`, `h:int`, `v0:int`,
+                                           `42i`));
+            )]];
+        }
+    }
+
+    cond_signal(&_Mut bqNotEmpty);
+
+    [[tc::where(`RI:hprop`,
+                 `bq_inv bq_cnt__addr bq_head__addr bq_s0__addr bq_s1__addr`)]]
+    spinlock_unlock(&_Mut bqM);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `bqM__addr:addr`,
+            `bq_inv bq_cnt__addr bq_head__addr bq_s0__addr bq_s1__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(bqfam_at(bqppost_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int bq_consume(int *out)
+    [[tc::requires(`bqcpre bqM__addr bq_cnt__addr bq_head__addr bq_s0__addr
+                    bq_s1__addr out`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`bqcpost bqM__addr bq_cnt__addr bq_head__addr bq_s0__addr
+                    bq_s1__addr out`,
+           `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(bqfam_at(bqcpre_def, `out__pre:addr`)));
+    )]];
+
+    spinlock_lock(&_Mut bqM);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(bq_inv_at()));
+    )]];
+
+    while (bq_cnt == 0)
+        [[tc::invariant(bool_calls_for_qcp(`exists (c:int) (h:int) (v0:int) (v1:int).
+        data_at bq_cnt__addr Tint c ** data_at bq_head__addr Tint h **
+        data_at bq_s0__addr Tint v0 ** data_at bq_s1__addr Tint v1 **
+        data_at out__addr Tptr out__pre **
+        fact(bq_bounds c h) ** fact(bq_win0 c h v0) **
+        fact(bq_win1 c h v1) **
+        data_at out__pre Tint 0i **
+        locked bqM__addr **
+        is_lock bqM__addr
+            (bq_inv bq_cnt__addr bq_head__addr bq_s0__addr bq_s1__addr)`))]]
+    {
+        [[tc::proof(
+            apply_hconv_st(bq_inv_fold(`c:int`, `h:int`, `v0:int`, `v1:int`));
+        )]];
+        [[tc::where(`RI:hprop`,
+                     `bq_inv bq_cnt__addr bq_head__addr bq_s0__addr
+                             bq_s1__addr`)]]
+        cond_wait(&_Mut bqNotEmpty, &_Mut bqM);
+        [[tc::proof(
+            apply_hconv_st(eq2ent(bq_inv_at()));
+        )]];
+    }
+
+    [[tc::proof(
+        add_fact_st(bq_bounds_gives(`c:int`, `h:int`, `0i <= c`));
+        add_fact_st(bq_bounds_gives(`c:int`, `h:int`, `c <= 2i`));
+    )]];
+
+    int r = 0;
+
+    if (bq_head == 0) {
+        [[tc::proof(
+            add_fact_st(bq_payload0(`c:int`, `h:int`, `v0:int`, `h == 0i`));
+        )]];
+        r = bq_s0;
+        [[tc::proof(
+            substitute_fact_st(`v0 == 42i`);
+        )]];
+        bq_head = 1;
+        bq_cnt = bq_cnt - 1;
+        [[tc::proof(
+            add_fact_st(bq_bounds_pop(`c:int`, `h:int`, `1i`));
+            add_fact_st(bq_win0_lit(`c - 1i`, `1i`));
+            add_fact_st(bq_win1_pop(`c:int`, `h:int`, `v1:int`, `h == 0i`));
+            apply_hconv_st(bq_inv_fold(`c - 1i`, `1i`, `42i`, `v1:int`));
+        )]];
+    } else {
+        [[tc::proof(
+            add_fact_st(bq_payload1(`c:int`, `h:int`, `v1:int`, `~(h == 0i)`));
+        )]];
+        r = bq_s1;
+        [[tc::proof(
+            substitute_fact_st(`v1 == 42i`);
+        )]];
+        bq_head = 0;
+        bq_cnt = bq_cnt - 1;
+        [[tc::proof(
+            add_fact_st(bq_bounds_pop(`c:int`, `h:int`, `0i`));
+            add_fact_st(bq_win1_lit(`c - 1i`, `0i`));
+            add_fact_st(bq_win0_pop(`c:int`, `h:int`, `v0:int`, `~(h == 0i)`));
+            apply_hconv_st(bq_inv_fold(`c - 1i`, `0i`, `v0:int`, `42i`));
+        )]];
+    }
+
+    cond_signal(&_Mut bqNotFull);
+
+    [[tc::where(`RI:hprop`,
+                 `bq_inv bq_cnt__addr bq_head__addr bq_s0__addr bq_s1__addr`)]]
+    spinlock_unlock(&_Mut bqM);
+
+    *out = r;
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `bqM__addr:addr`,
+            `bq_inv bq_cnt__addr bq_head__addr bq_s0__addr bq_s1__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(bqfam_at(bqcpost_def, `out__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int bq_main(int *t1, int *t2, int *out)
+    [[tc::params(`ca:int`, `ha:int`, `sa:int`, `sb:int`)]]
+    [[tc::requires(Hconj(TERM_LIST(`data_at bq_cnt__addr Tint ca`,
+            `data_at bq_head__addr Tint ha`,
+            `data_at bq_s0__addr Tint sa`,
+            `data_at bq_s1__addr Tint sb`,
+            `data_at out Tint 0i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`bqppost bqM__addr bq_cnt__addr bq_head__addr bq_s0__addr
+                    bq_s1__addr t1`,
+           `bqcpost bqM__addr bq_cnt__addr bq_head__addr bq_s0__addr
+                    bq_s1__addr out`,
+           `fact(__return == 42i)`)))]]
+{
+    bq_cnt = 0;
+    bq_head = 0;
+
+    [[tc::proof(
+        apply_hconv_st(bq_inv_fold_lit(`0i`, `0i`, `sa:int`, `sb:int`));
+    )]];
+
+    [[tc::where(`RI:hprop`,
+                 `bq_inv bq_cnt__addr bq_head__addr bq_s0__addr bq_s1__addr`)]]
+    spinlock_create(&_Mut bqM);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`bqM__addr:addr`,
+                      `bq_inv bq_cnt__addr bq_head__addr bq_s0__addr
+                              bq_s1__addr`),
+            is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(bqfam_at(bqppre_def, `t1__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`,
+                 `bqppre bqM__addr bq_cnt__addr bq_head__addr bq_s0__addr
+                         bq_s1__addr`)]]
+    [[tc::where(`Q:addr->hprop`,
+                 `bqppost bqM__addr bq_cnt__addr bq_head__addr bq_s0__addr
+                          bq_s1__addr`)]]
+    int c1 = thread_create(t1, bq_produce, t1);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `bqM__addr:addr`,
+            `bq_inv bq_cnt__addr bq_head__addr bq_s0__addr bq_s1__addr`)));
+        apply_hconv_st(eq2ent(sym_rule(bqfam_at(bqcpre_def, `out__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`,
+                 `bqcpre bqM__addr bq_cnt__addr bq_head__addr bq_s0__addr
+                         bq_s1__addr`)]]
+    [[tc::where(`Q:addr->hprop`,
+                 `bqcpost bqM__addr bq_cnt__addr bq_head__addr bq_s0__addr
+                          bq_s1__addr`)]]
+    int c2 = thread_create(t2, bq_consume, out);
+
+    thread_join(t1);
+    thread_join(t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(bqfam_at(bqcpost_def, `out__pre:addr`)));
+    )]];
+
+    int r = *out;
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(bqfam_at(bqcpost_def, `out__pre:addr`))));
+    )]];
+    return r;
+}

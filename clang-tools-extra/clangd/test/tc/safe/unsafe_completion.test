@@ -1,0 +1,50 @@
+# RUN: clangd -lit-test < %s | FileCheck -strict-whitespace %s
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"clangd","capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}},"trace":"off"}}
+---
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"test:///main.tc","languageId":"tc","version":1,"text":"_Un"}}}
+---
+# 场景1：全局作用域输入 "_Un"
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":3}}}
+# CHECK:       "id": 1,
+# CHECK-DAG:   "label": " _Unsafe {statements}"
+# CHECK-DAG:   "label": " _Unsafe"
+
+---
+# 场景2：在函数声明前输入 "_Un"
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":2},"contentChanges":[{"text":"_Un void foo() {\n}\n"}]}}
+---
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":3}}}
+# CHECK:       "id": 2,
+# CHECK-DAG:   "label": " _Unsafe {statements}"
+# CHECK-DAG:   "label": " _Unsafe"
+
+---
+# 场景3：在语句前输入 "_Un"
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":3},"contentChanges":[{"text":"int main() {\n  _Un\n}\n"}]}}
+---
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":1,"character":5}}}
+# CHECK:       "id": 3,
+# CHECK-DAG:   "label": " _Unsafe {statements}"
+# CHECK-DAG:   "label": " _Unsafe"
+---
+# 场景4：在括号表达式前输入 "_Un"
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":4},"contentChanges":[{"text":"int x = _Un"}]}}
+---
+{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":11}}}
+# CHECK:       "id": 4,
+# CHECK-DAG:   "label": " _Unsafe {statements}",
+# CHECK-DAG:   "label": " _Unsafe",
+
+---
+# 场景5：在安全区内输入 "_Un" 补全 "_Unsafe"
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":5},"contentChanges":[{"text":"safe {\n  _Un\n}\n"}]}}
+---
+{"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":1,"character":5}}}
+# CHECK:       "id": 6,
+# CHECK-DAG:   "label": " _Unsafe"
+# CHECK-DAG:   "label": " _Unsafe {statements}"
+---
+{"jsonrpc":"2.0","id":8,"method":"shutdown"}
+---
+{"jsonrpc":"2.0","method":"exit"}

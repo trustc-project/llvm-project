@@ -1,0 +1,11 @@
+// verify_all: expect-vcs=1
+#include "temporal/tick.th"
+
+_Safe void helper_bad(void)
+  [[tc::params(`b:int`)]]
+  [[tc::requires(`tk_fuel b`)]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`), TERM_LIST(`tk_fuel m`)))]]
+{
+  tk_tick();
+  helper_bad();
+}

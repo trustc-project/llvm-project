@@ -1,0 +1,9 @@
+#include "trustc_safety/trustc_safety.th"
+
+_Safe int main(void) {
+    int *_Owned value = safe_malloc(42);
+    int result = *value - 42;
+    safe_free((void *_Owned)value);
+    safe_printf("%s", "Hello, TrustC!\n");
+    return result;
+}

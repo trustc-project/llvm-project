@@ -1,0 +1,261 @@
+#ifndef TC_ARC_H
+#define TC_ARC_H
+
+// ============================================================================
+// Arc<T> / ArcWeak<T> — 原子引用计数智能指针
+// ============================================================================
+
+#include "option.th"
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <limits.h>
+#include "sync/send_sync.th"
+
+struct ArcData<T> {
+    T data;
+    atomic_uint strong_count;
+    atomic_uint weak_count;
+};
+
+/* ------------------------- */
+/* Internal atomic utilities */
+/* ------------------------- */
+
+static unsigned __arc_atomic_load(atomic_uint *ptr) {
+    return atomic_load_explicit(ptr, memory_order_acquire);
+}
+
+static unsigned __arc_atomic_fetch_add(atomic_uint *ptr, unsigned delta) {
+    return atomic_fetch_add_explicit(ptr, delta, memory_order_relaxed);
+}
+
+static unsigned __arc_atomic_fetch_sub_release(atomic_uint *ptr, unsigned delta) {
+    return atomic_fetch_sub_explicit(ptr, delta, memory_order_release);
+}
+
+/*
+ * Atomically increment strong_count iff it is non-zero.
+ * Needed by ArcWeak::upgrade in multithreaded contexts.
+ */
+static bool __arc_try_inc_strong(atomic_uint *ptr) {
+    unsigned cur = atomic_load_explicit(ptr, memory_order_acquire);
+    while (cur != 0) {
+        if (cur == UINT_MAX) {
+            /* Saturation guard; treat as failure */
+            return false;
+        }
+        unsigned desired = cur + 1;
+        if (atomic_compare_exchange_weak_explicit(
+                ptr, &cur, desired,
+                memory_order_acquire,
+                memory_order_relaxed)) {
+            return true;
+        }
+        /* CAS failure updates cur */
+    }
+    return false;
+}
+
+/* ======================================================================== */
+/* Arc<T>                                                                   */
+/* ======================================================================== */
+
+_Owned struct Arc<T> {
+_Public:
+    struct ArcData<T> * ptr;
+
+    ~Arc(Arc<T> this) {
+        if (this.ptr) {
+            /*
+             * Drop one strong reference.
+             * If this was the last strong ref, destroy data exactly once.
+             * The control block is freed only when weak_count is also zero.
+             */
+            atomic_uint *sc_p = &this.ptr->strong_count;
+            if (__arc_atomic_fetch_sub_release(sc_p, 1) == 1) {
+                atomic_thread_fence(memory_order_acquire);
+
+                /*
+                 * Trigger destructor of T by moving/copying it into a temporary.
+                 * - copy types: copy
+                 * - _Owned struct types: move out, temp destructor runs at scope end
+                 */
+                _TC_UNUSED T temp = this.ptr->data;
+
+                /* Release the implicit weak ref held by all strongs.
+                 * Mirrors Rust: only the thread that brings weak_count to 0 frees.
+                 */
+                /* acq_rel: acquire synchronizes with all prior release ops on weak_count,
+                 * ensuring no thread still holds a reference before we free. */
+                atomic_uint *wc_p = &this.ptr->weak_count;
+                if (atomic_fetch_sub_explicit(wc_p, 1, memory_order_acq_rel) == 1) {
+                    free((void *)this.ptr);
+                }
+            }
+        }
+    }
+}
+_UNSAFE_SEND_IF(__is_send(T) && __is_sync(T))
+_UNSAFE_SYNC_IF(__is_send(T) && __is_sync(T));
+
+_Safe Arc<T> Arc<T>::new(T data) {
+    _Unsafe _Static_assert(
+        is_move_semantic<T>() == false || is_owned_struct<T>() == true,
+        "Can only instantiate Arc with _Owned struct or copyable type, "
+        "because TC doesn't know how to free memory for other types. "
+        "Fix: You can wrap T with an _Owned struct."
+    );
+
+    _Unsafe {
+        struct ArcData<T> * p =
+            (struct ArcData<T> *)malloc(sizeof(struct ArcData<T>));
+        p->data = data;
+        atomic_uint *sc_p = &p->strong_count;
+        atomic_uint *wc_p = &p->weak_count;
+        atomic_init(sc_p, 1u);
+        atomic_init(wc_p, 1u); /* implicit weak held by all strongs */
+
+        Arc<T> arc = { .ptr = p };
+        return arc;
+    }
+}
+
+_Safe Arc<T> Arc<T>::clone(const This * _Borrow this) {
+    _Unsafe {
+        Arc<T> arc = { .ptr = this->ptr };
+        if (arc.ptr) {
+            atomic_uint *sc_p = &arc.ptr->strong_count;
+            __arc_atomic_fetch_add(sc_p, 1);
+        }
+        return arc;
+    }
+}
+
+_Safe unsigned Arc<T>::strong_ref_count(const This * _Borrow this) {
+    _Unsafe {
+        if (this->ptr == NULL) return 0;
+        atomic_uint *sc_p = &this->ptr->strong_count;
+        return __arc_atomic_load(sc_p);
+    }
+}
+
+_Safe unsigned Arc<T>::weak_ref_count(const This * _Borrow this) {
+    _Unsafe {
+        if (this->ptr == NULL) return 0;
+        atomic_uint *wc_p = &this->ptr->weak_count;
+        unsigned wc = __arc_atomic_load(wc_p);
+        return wc > 0u ? wc - 1u : 0u; /* hide implicit weak */
+    }
+}
+
+_Safe const T * _Borrow Arc<T>::deref(const This * _Borrow this) {
+    _Unsafe {
+        return &_Const this->ptr->data;
+    }
+}
+
+/* ======================================================================== */
+/* ArcWeak<T>                                                               */
+/* ======================================================================== */
+
+_Owned struct ArcWeak<T> {
+_Public:
+    struct ArcData<T> * ptr;
+
+    ~ArcWeak(ArcWeak<T> this) {
+        if (this.ptr) {
+            /*
+             * Drop one weak reference.
+             * Free control block only if there are no strong refs left.
+             */
+            atomic_uint *wc_p = &this.ptr->weak_count;
+            if (atomic_fetch_sub_explicit(wc_p, 1, memory_order_acq_rel) == 1) {
+                /* weak_count==0: all strong and weak refs gone. Free the block. */
+                free((void *)this.ptr);
+            }
+        }
+    }
+}
+_UNSAFE_SEND_IF(__is_send(T) && __is_sync(T))
+_UNSAFE_SYNC_IF(__is_send(T) && __is_sync(T));
+
+/* Create a weak pointer from an Arc */
+_Safe ArcWeak<T> ArcWeak<T>::new(const Arc<T> * _Borrow arc) {
+    _Unsafe {
+        ArcWeak<T> weak = { .ptr = arc->ptr };
+        if (weak.ptr) {
+            atomic_uint *wc_p = &weak.ptr->weak_count;
+            __arc_atomic_fetch_add(wc_p, 1);
+        }
+        return weak;
+    }
+}
+
+/* Clone a weak pointer */
+_Safe ArcWeak<T> ArcWeak<T>::clone(const This * _Borrow this) {
+    _Unsafe {
+        ArcWeak<T> weak = { .ptr = this->ptr };
+        if (weak.ptr) {
+            atomic_uint *wc_p = &weak.ptr->weak_count;
+            __arc_atomic_fetch_add(wc_p, 1);
+        }
+        return weak;
+    }
+}
+
+_Safe unsigned ArcWeak<T>::strong_ref_count(const This * _Borrow this) {
+    _Unsafe {
+        if (this->ptr == NULL) return 0;
+        atomic_uint *sc_p = &this->ptr->strong_count;
+        return __arc_atomic_load(sc_p);
+    }
+}
+
+/*
+ * Keep behavior close to Rc Weak:
+ * if strong_count == 0, report weak_ref_count() as 0.
+ */
+_Safe unsigned ArcWeak<T>::weak_ref_count(const This * _Borrow this) {
+    _Unsafe {
+        if (this->ptr == NULL) return 0;
+        atomic_uint *sc_p = &this->ptr->strong_count;
+        if (__arc_atomic_load(sc_p) == 0)
+            return 0;
+        atomic_uint *wc_p = &this->ptr->weak_count;
+        unsigned wc = __arc_atomic_load(wc_p);
+        return wc > 0u ? wc - 1u : 0u; /* hide implicit weak */
+    }
+}
+
+/*
+ * Atomically upgrade weak -> strong.
+ * If strong_count is already zero, upgrade fails and returns None.
+ */
+_Safe Option<Arc<T>> ArcWeak<T>::upgrade(const This * _Borrow this) {
+    _Unsafe {
+        if (this->ptr == NULL) {
+            Option<Arc<T>> none = Option<Arc<T>>::None();
+            return none;
+        }
+    }
+    _Unsafe {
+        if (!__arc_try_inc_strong(&this->ptr->strong_count)) {
+            Option<Arc<T>> none = Option<Arc<T>>::None();
+            return none;
+        } else {
+            Arc<T> arc = { .ptr = this->ptr };
+            Option<Arc<T>> some = Option<Arc<T>>::Some(arc);
+            return some;
+        }
+    }
+}
+
+/* Optional convenience null constructor */
+_Safe ArcWeak<T> ArcWeak<T>::null(void) {
+    _Unsafe {
+        ArcWeak<T> weak = { .ptr = NULL };
+        return weak;
+    }
+}
+
+#endif /* TC_ARC_H */

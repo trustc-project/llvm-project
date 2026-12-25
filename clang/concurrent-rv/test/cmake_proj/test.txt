@@ -1,0 +1,10 @@
+# REQUIRES: crv
+# RUN: rm -rf %t.build && mkdir %t.build
+# RUN: RESDIR=$($CLANG --print-resource-dir) && \
+# RUN: cmake -DCMAKE_C_COMPILER=$CLANG -DRV_MOP=%S/prop.mop \
+# RUN:    -C $RESDIR/cmake/ConcurrentRV.cmake \
+# RUN:    -B %t.build -S %S 2>&1 | FileCheck %s --check-prefix=CONF
+# RUN: cmake --build %t.build 2>&1 | FileCheck %s --check-prefix=BUILD
+# RUN: %t.build/proj
+# CONF: ConcurrentRV: aspect
+# BUILD-NOT: Processing

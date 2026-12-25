@@ -1,0 +1,124 @@
+#include "sync/tsa.th"
+
+struct DemoMutex {
+    int state;
+} CAPABILITY("demo_mutex");
+
+struct LOCKABLE LegacyMutex {
+    int state;
+};
+
+struct SCOPED_CAPABILITY("demo_mutex") DemoGuard {
+    int state;
+};
+
+void demo_lock(struct DemoMutex *mu)
+    ACQUIRE(mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+}
+
+void demo_unlock(struct DemoMutex *mu)
+    RELEASE(mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+}
+
+_Bool demo_try_lock(struct DemoMutex *mu)
+    TRY_ACQUIRE(1, mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+    return 1;
+}
+
+void demo_read_lock(struct DemoMutex *mu)
+    ACQUIRE_SHARED(mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+}
+
+void demo_read_unlock(struct DemoMutex *mu)
+    RELEASE_SHARED(mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+}
+
+_Bool demo_try_read_lock(struct DemoMutex *mu)
+    TRY_ACQUIRE_SHARED(1, mu) NO_THREAD_SAFETY_ANALYSIS {
+    (void)mu;
+    return 1;
+}
+
+void requires_write(struct DemoMutex *mu) REQUIRES(mu) {
+    (void)mu;
+}
+
+void requires_read(struct DemoMutex *mu) REQUIRES_SHARED(mu) {
+    (void)mu;
+}
+
+void starts_unlocked(struct DemoMutex *mu) EXCLUDES(mu) {
+    demo_lock(mu);
+    requires_write(mu);
+    demo_unlock(mu);
+}
+
+struct Protected {
+    struct DemoMutex mu;
+    int value GUARDED_BY(mu);
+    int *ptr PT_GUARDED_BY(mu);
+};
+
+struct DemoMutex ORDER_ZERO;
+struct DemoMutex ORDER_FIRST ACQUIRED_AFTER(ORDER_ZERO);
+struct DemoMutex ORDER_SECOND ACQUIRED_AFTER(ORDER_FIRST);
+struct DemoMutex ORDER_THIRD ACQUIRED_BEFORE(ORDER_SECOND);
+
+void test_exclusive(struct Protected *p) {
+    demo_lock(&p->mu);
+    p->value = 1;
+    requires_write(&p->mu);
+    demo_unlock(&p->mu);
+}
+
+void test_shared(struct Protected *p) {
+    demo_read_lock(&p->mu);
+    (void)p->value;
+    requires_read(&p->mu);
+    demo_read_unlock(&p->mu);
+}
+
+void test_try(struct Protected *p) {
+    if (demo_try_lock(&p->mu)) {
+        p->value = 2;
+        demo_unlock(&p->mu);
+    }
+    if (demo_try_read_lock(&p->mu)) {
+        (void)p->value;
+        demo_read_unlock(&p->mu);
+    }
+}
+
+void test_order(void)
+    EXCLUDES(ORDER_ZERO, ORDER_FIRST, ORDER_SECOND, ORDER_THIRD) {
+    demo_lock(&ORDER_ZERO);
+    demo_lock(&ORDER_FIRST);
+    demo_lock(&ORDER_THIRD);
+    demo_lock(&ORDER_SECOND);
+    demo_unlock(&ORDER_SECOND);
+    demo_unlock(&ORDER_THIRD);
+    demo_unlock(&ORDER_FIRST);
+    demo_unlock(&ORDER_ZERO);
+}
+
+void intentionally_unchecked(struct DemoMutex *mu)
+    NO_THREAD_SAFETY_ANALYSIS {
+    demo_unlock(mu);
+}
+
+int main(void)
+    EXCLUDES(ORDER_ZERO, ORDER_FIRST, ORDER_SECOND, ORDER_THIRD) {
+    struct Protected p = {0};
+    starts_unlocked(&p.mu);
+    test_exclusive(&p);
+    test_shared(&p);
+    test_try(&p);
+    test_order();
+    intentionally_unchecked(&p.mu);
+    return 0;
+}

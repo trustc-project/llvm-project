@@ -1,0 +1,17 @@
+#include <stdio.h>
+#include <stdlib.h>
+
+Stackp(void* key) {
+   event push(void* key)  {}
+   event pop(void* key) {}
+
+   cfg :
+        S -> push S pop | S S | epsilon
+
+    @fail
+    {
+        printf("Stack hava errs at %p!\n",key);
+        __RESET;
+    }
+
+}

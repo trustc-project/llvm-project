@@ -1,0 +1,42 @@
+// RUN: %check_clang_tidy %s trustc-basictypeextmethod %t
+
+// MF-03: 不建议为基础类型扩展过多公共成员函数
+// 基础类型（int、float、char等）的成员函数建议通过 _Trait 组织
+
+// ===== 违规：为基础类型扩展多个函数（分散在全局作用域）=====
+
+void int::add_one(int* this) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:11: warning: consider organizing basic type member functions into a _Trait [trustc-basictypeextmethod]
+  *this = *this + 1;
+}
+
+void int::sub_one(int* this) {
+  *this = *this - 1;
+  // CHECK-MESSAGES: :[[@LINE-2]]:11: warning: consider organizing basic type member functions into a _Trait [trustc-basictypeextmethod]
+}
+
+void int::mul_two(int* this) {
+  *this = *this * 2;
+  // CHECK-MESSAGES: :[[@LINE-2]]:11: warning: consider organizing basic type member functions into a _Trait [trustc-basictypeextmethod]
+}
+
+// ===== 正常：方法数低于阈值（3）=====
+
+_Trait Numeric {
+  int value(This* this);
+};
+
+int float::value(float* this) {
+  // 只有 1 个方法，低于阈值（3），不告警
+  return (int)(*this);
+}
+
+_Impl _Trait Numeric for float;
+
+// ===== 正常：对自定义 struct 扩展成员函数 =====
+
+struct Counter { int count; };
+
+void struct Counter::inc(struct Counter* this) {
+  this->count = this->count + 1;
+}

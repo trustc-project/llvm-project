@@ -1,0 +1,76 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+// ============================================================================
+// Send / Sync 类型判定全矩阵(编译期 _Static_assert)
+//   覆盖:基础类型 / 裸指针 / 借用 / _Owned / Arc / Rc / 锁原语 / 字段递推 /
+//        trusted(_UNSAFE_SEND) / 否定(_NOT_SEND) / 条件(_UNSAFE_SEND_IF)。
+//   断言全部为编译期求值;运行体仅打印通过标记。
+//   注:int *_Owned(≈Box)Send ⟺ T Send、Sync ⟺ T Sync,与 Rust 一致。
+// ============================================================================
+#include "arc.th"
+#include "rc.th"
+#include "sync/mutex.th"
+#include "sync/spinlock.th"
+#include "sync/rwlock.th"
+#include "sync/atomic.th"
+#include "sync/send_sync.th"
+#include "trustc_safety.th"
+#include <stdio.h>
+
+enum Color { RED, GREEN };
+typedef int (*FnPtr)(int);
+struct PlainScalar { int a; double b; };
+struct WithRawPtr  { int *p; };
+struct WithBorrow  { const int *_Borrow p; };
+struct WithArcInt  { Arc<int> a; };
+struct WithRcInt   { Rc<int> r; };
+struct TrustedSend { int *p; } _UNSAFE_SEND;
+struct TrustedBoth { int *p; } _UNSAFE_SEND _UNSAFE_SYNC;
+struct ForcedNotSend { int a; } _NOT_SEND;
+_Owned struct MyBox<T> { T v; } _UNSAFE_SEND_IF(__is_send(T)) _UNSAFE_SYNC_IF(__is_sync(T));
+
+_Safe int main(void) {
+  // 基础类型:Send + Sync
+  _Static_assert(__is_send(int)          && __is_sync(int),          "int");
+  _Static_assert(__is_send(double)       && __is_sync(double),       "double");
+  _Static_assert(__is_send(enum Color)   && __is_sync(enum Color),   "enum");
+  _Static_assert(__is_send(_Atomic(int)) && __is_sync(_Atomic(int)), "_Atomic");
+  _Static_assert(__is_send(FnPtr)        && __is_sync(FnPtr),        "fn ptr");
+  // 裸指针:都不是
+  _Static_assert(!__is_send(int *) && !__is_sync(int *), "raw ptr");
+  // 借用:!Send;const 借用 Sync(随 pointee);可写借用都不是
+  _Static_assert(!__is_send(const int *_Borrow), "const borrow !Send");
+  _Static_assert( __is_sync(const int *_Borrow), "const borrow Sync");
+  _Static_assert(!__is_send(int *_Borrow) && !__is_sync(int *_Borrow), "mut borrow");
+  // _Owned(≈Box):Send ⟺ T Send;Sync ⟺ T Sync(同 Rust Box<T>)
+  _Static_assert(__is_send(int *_Owned) && __is_sync(int *_Owned), "owned Send+Sync");
+  _Static_assert(__is_send(Arc<int *_Owned>) && __is_sync(Arc<int *_Owned>), "Arc<Box<int>>");
+  // Arc / Rc:条件 + 否定担保
+  _Static_assert( __is_send(Arc<int>)     && __is_sync(Arc<int>),     "Arc<int>");
+  _Static_assert(!__is_send(Rc<int>)      && !__is_sync(Rc<int>),     "Rc<int>");
+  _Static_assert(!__is_send(Arc<Rc<int>>) && !__is_sync(Arc<Rc<int>>),"Arc<Rc> blocked");
+  // 锁原语 / 原子封装:应 Send + Sync(全靠字段递推,无标注 —— 锁死防回归)
+  _Static_assert(__is_send(Mutex)     && __is_sync(Mutex),     "Mutex");
+  _Static_assert(__is_send(SpinLock)  && __is_sync(SpinLock),  "SpinLock");
+  _Static_assert(__is_send(RwLock)    && __is_sync(RwLock),    "RwLock");
+  _Static_assert(__is_send(AtomicI32) && __is_sync(AtomicI32), "AtomicI32");
+  // 字段递推
+  _Static_assert( __is_send(struct PlainScalar) && __is_sync(struct PlainScalar), "plain");
+  _Static_assert(!__is_send(struct WithRawPtr)  && !__is_sync(struct WithRawPtr),  "raw field");
+  _Static_assert(!__is_send(struct WithBorrow), "borrow field !Send");
+  _Static_assert( __is_sync(struct WithBorrow), "borrow field Sync");
+  _Static_assert( __is_send(struct WithArcInt) && __is_sync(struct WithArcInt), "Arc field");
+  _Static_assert(!__is_send(struct WithRcInt)  && !__is_sync(struct WithRcInt),  "Rc field");
+  // 标注覆盖
+  _Static_assert( __is_send(struct TrustedSend), "UNSAFE_SEND");
+  _Static_assert(!__is_sync(struct TrustedSend), "send-only -> !Sync");
+  _Static_assert( __is_send(struct TrustedBoth) && __is_sync(struct TrustedBoth), "both");
+  _Static_assert(!__is_send(struct ForcedNotSend), "NOT_SEND");
+  _Static_assert( __is_sync(struct ForcedNotSend), "sync still inferred");
+  // 条件担保(覆盖字段递推)
+  _Static_assert( __is_send(MyBox<int>) && __is_sync(MyBox<int>), "MyBox<int>");
+  _Static_assert(!__is_send(MyBox<Rc<int>>), "MyBox<Rc> !Send");
+  _Unsafe { printf("send/sync matrix: all static asserts passed\n"); }
+  return 0;
+}

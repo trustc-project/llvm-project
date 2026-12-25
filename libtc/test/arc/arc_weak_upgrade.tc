@@ -1,0 +1,57 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include "arc.th"
+#include <assert.h>
+#include <stdio.h>
+
+_Safe void test_weak_upgrade_while_alive(void) {
+    Arc<int> a = Arc<int>::new(123);
+    ArcWeak<int> w = ArcWeak<int>::new(&_Const a);
+
+    _Unsafe { assert(a.strong_ref_count() == 1); }
+    _Unsafe { assert(a.weak_ref_count() == 1); }
+
+    {
+        Option<Arc<int>> oa = w.upgrade();
+        _Unsafe { assert(oa.is_some()); }
+        Arc<int> a2 = option_unwrap<Arc<int>>(oa);
+        _Unsafe { assert(*a2.deref() == 123); }
+        _Unsafe { assert(a.strong_ref_count() == 2); }
+    }
+
+    _Unsafe { assert(a.strong_ref_count() == 1); }
+    _Unsafe { printf("test_weak_upgrade_while_alive passed\n"); }
+}
+
+_Safe void test_weak_upgrade_after_drop(void) {
+    ArcWeak<int> w = ArcWeak<int>::null();
+    {
+        Arc<int> a = Arc<int>::new(456);
+        w = ArcWeak<int>::new(&_Const a);
+    }
+
+    {
+        Option<Arc<int>> oa = w.upgrade();
+        _Unsafe { assert(oa.is_none()); }
+    }
+    _Unsafe { printf("test_weak_upgrade_after_drop passed\n"); }
+}
+
+_Safe void test_weak_clone(void) {
+    Arc<int> a = Arc<int>::new(789);
+    ArcWeak<int> w1 = ArcWeak<int>::new(&_Const a);
+    ArcWeak<int> w2 = w1.clone();
+
+    _Unsafe { assert(a.weak_ref_count() == 2); }
+    _Unsafe { printf("test_weak_clone passed\n"); }
+}
+
+_Safe int main(void) {
+    test_weak_upgrade_while_alive();
+    test_weak_upgrade_after_drop();
+    test_weak_clone();
+    _Unsafe { printf("All arc_weak_upgrade tests passed\n"); }
+    return 0;
+}

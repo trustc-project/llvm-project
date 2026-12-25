@@ -1,0 +1,27 @@
+// RUN: %clang_cc1 -Wno-nullability-completeness -verify %s
+// Lock requirements follow the object being accessed, including when both
+// annotations occur on a field and refer to different capabilities.
+#include "../../Inputs/pt_guarded_storage.th"
+
+_Safe void pointee_unlocked(const struct PtPointees *_Borrow _Nonnull d) {
+    *d->scalar = 1; // expected-error{{writing the value pointed to by 'scalar' requires holding mutex 'd->mu' exclusively}}
+    d->object->value = 1; // expected-error{{writing the value pointed to by 'object' requires holding mutex 'd->mu' exclusively}}
+}
+
+_Safe void slot_with_pointee_lock(const struct BothGuards *_Borrow _Nonnull d) {
+    d->data_mu.lock();
+    d->slot = nullptr; // expected-error{{writing variable 'slot' requires holding mutex 'd->slot_mu' exclusively}}
+    d->data_mu.unlock();
+}
+
+_Safe void pointee_with_slot_lock(const struct BothGuards *_Borrow _Nonnull d) {
+    d->slot_mu.lock();
+    *d->data = 1; // expected-error{{writing the value pointed to by 'data' requires holding mutex 'd->data_mu' exclusively}}
+    d->slot_mu.unlock();
+}
+
+_Safe void pointee_with_pointee_lock(const struct BothGuards *_Borrow _Nonnull d) {
+    d->data_mu.lock();
+    *d->data = 1; // expected-error{{reading variable 'data' requires holding mutex 'd->slot_mu'}}
+    d->data_mu.unlock();
+}

@@ -1,0 +1,15 @@
+libtc SDK package version: @LIBTC_SDK_VERSION@ (development packaging version)
+Source revision: @LIBTC_SOURCE_REVISION@
+Compiler: @LIBTC_COMPILER_IDENTITY@
+Target triple: @LIBTC_TARGET@
+System: @CMAKE_SYSTEM_NAME@
+Processor: @CMAKE_SYSTEM_PROCESSOR@
+Pointer size (bytes): @CMAKE_SIZEOF_VOID_P@
+Build configuration: @CMAKE_BUILD_TYPE@
+Build C flags: @CMAKE_C_FLAGS@
+Experimental library modules: @ENABLE_TC_LIB_FUTURE@
+
+This package contains libtc only, not the TrustC compiler or system C library.
+Use a matching compiler and its resource headers. Compiler identity and platform
+checks are conservative checks, not a complete ABI or libc compatibility proof.
+Currently validated: native x86-64 Ubuntu 24.04. Other environments need testing.

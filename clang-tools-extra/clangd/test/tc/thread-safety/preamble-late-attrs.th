@@ -1,0 +1,24 @@
+#ifndef PREAMBLE_LATE_ATTRS_H
+#define PREAMBLE_LATE_ATTRS_H
+
+#define CAPABILITY(x) __attribute__((capability(#x)))
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+#define ACQUIRE(...) __attribute__((acquire_capability(__VA_ARGS__)))
+#define RELEASE(...) __attribute__((release_capability(__VA_ARGS__)))
+#define EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
+
+struct RwLock {
+  int state;
+} CAPABILITY(rwlock);
+
+_Safe void struct RwLock::write_lock(const This *_Borrow this)
+    ACQUIRE(*this) {
+  (void)this;
+}
+
+_Safe void struct RwLock::write_unlock(const This *_Borrow this)
+    RELEASE(*this) {
+  (void)this;
+}
+
+#endif

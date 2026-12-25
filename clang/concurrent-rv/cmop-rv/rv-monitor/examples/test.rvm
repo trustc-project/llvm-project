@@ -1,0 +1,12 @@
+test() {
+	event A(char* loc){}
+	event B(char* loc){}
+	cfg: S->A S B | epsilon
+
+	@match
+	{
+		std::cout<<"error occurs!"<<std::endl;
+
+	}
+
+}

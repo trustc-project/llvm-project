@@ -1,0 +1,24 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+
+_Safe void __VERIFIER_assert(int cond)
+  [[tc::requires(`fact(~(cond == 0i))`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Safe int while_infinite_loop_1_reach(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+  int x = 0;
+
+  while (1)
+      [[tc::invariant(`data_at x__addr Tint 0i`)]]
+  {
+    __VERIFIER_assert(x == 0);
+  }
+
+  __VERIFIER_assert(x != 0);
+
+  return 0;
+}

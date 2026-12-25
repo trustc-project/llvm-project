@@ -1,0 +1,15 @@
+SSL6() {
+	event Slen_A(char* loc){}
+	event Slen_U(char* loc){}
+	event Sig_A(char* loc){}
+	cfg: S-> Q Sig_A Slen_U P,
+	P-> Slen_A| Slen_U | Sig_A |P P| epsilon,
+	Q-> Sig_A Q Slen_A | Slen_A Q Sig_A | Sig_A Q | Q Slen_U Q |Q Q|epsilon
+
+	@match
+	{
+		std::cout<<"error occurs!"<<std::endl;
+
+	}
+
+}

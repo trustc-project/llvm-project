@@ -1,0 +1,57 @@
+// RUN: %clang_cc1 -fverify-acsl -fsyntax-only -verify -x tc %s
+
+// \result is only valid in a non-void function's ensures clause.
+// expected-error@+1 {{'\result' is not allowed in a void function}}
+/*@ ensures \result > 0; */
+void void_fn(int a) { (void)a; }
+
+// \old requires a scalar expression.
+struct s { int a; };
+// expected-error@+1 {{'\old' requires a scalar expression}}
+/*@ ensures \old(s1) == s1; */
+int old_struct(struct s s1) { return s1.a; }
+
+// \result has no meaning in a precondition.
+// expected-error@+1 {{'\result' is only allowed in an 'ensures' clause}}
+/*@ requires \result > 0; */
+int bad_requires(int a) { return a; }
+
+// \result and \old of parameters are accepted.
+/*@ ensures \result >= \old(a); */
+int ok(int a) { return a; }
+
+// Contract expressions are logic terms: side effects are rejected, like in
+// Frama-C.
+// expected-error@+1 {{an ACSL annotation must not have side effects}}
+/*@ requires i++ > 0; */
+int side_effect(int i) { return i; }
+
+int side_effect_stmt(void) {
+  int i = 0;
+  //@ assert i++ == 0;
+  // expected-error@-1 {{an ACSL annotation must not have side effects}}
+  return i;
+}
+
+// \result needs a scalar return type (member access on an aggregate result is
+// not supported).
+struct r_s { int a; };
+// expected-error@+1 {{'\result' requires a scalar return type}}
+/*@ ensures \result.a > 0; */
+struct r_s ret_struct(void) { struct r_s s = {1}; return s; }
+
+// Volatile reads are allowed in contract expressions: they are reads, not
+// side effects. Frama-C accepts them as well.
+/*@ requires x > 0; */
+int volatile_param(volatile int x) { return x; }
+
+int volatile_assert_body(volatile int x) {
+  //@ assert x > 0;
+  return x;
+}
+
+// \result has no value in the pre-state, so it cannot appear inside \old.
+int global_value;
+// expected-error@+1 {{'\result' cannot appear inside '\old'}}
+/*@ ensures \result == \old(global_value + \result); */
+int result_in_old(void) { return global_value; }

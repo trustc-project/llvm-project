@@ -1,0 +1,15 @@
+#include <stdio.h>
+AS(void* key) {
+
+	event Assignx(void* key){}
+	event Assigny(void* key){}
+	event endProg(char* loc){}
+	ere:  (Assignx Assigny)* endProg
+
+	@fail
+	{
+		printf("The number of assignments to x and y does not match\n");
+		__RESET;
+	}
+
+}

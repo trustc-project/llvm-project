@@ -1,0 +1,99 @@
+#pragma once
+
+#include "../cstarstd.th"
+
+[[tc::function(
+term Hconj(const term_list hconjs) { return list_mk_sl_sep(hconjs); }
+)]];
+
+[[tc::function(
+term ExHconj(const term_list exs, const term_list hconjs) {
+  return list_mk_sl_exists(exs, Hconj(hconjs));
+}
+)]];
+
+[[tc::function(
+term Hdisj(const term_list hdisjs1, const term_list hdisjs2) {
+  term hdisj1 = list_mk_sl_sep(hdisjs1);
+  term hdisj2 = list_mk_sl_sep(hdisjs2);
+  term ret_tm = mk_binop(sl_or(), hdisj1, hdisj2);
+  return ret_tm;
+}
+)]];
+
+[[tc::function(
+term ExHdisj(const term_list exs1, const term_list hdisjs1, const term_list exs2, const term_list hdisjs2) {
+  term hdisj1 = list_mk_sl_sep(hdisjs1);
+  hdisj1 = list_mk_sl_exists(exs1, hdisj1);
+  term hdisj2 = list_mk_sl_sep(hdisjs2);
+  hdisj2 = list_mk_sl_exists(exs2, hdisj2);
+  term ret_tm = mk_binop(sl_or(), hdisj1, hdisj2);
+  return ret_tm;
+}
+)]];
+
+[[tc::function(
+term fact(const term b) { return mk_sl_fact(b); }
+)]];
+
+[[tc::function(
+term return_int(const term v) { return `fact(__return == ${v:int}:int)`; }
+)]];
+
+[[tc::function(
+term return_bool(const term b) {
+  term res = Hdisj(
+    TERM_LIST(fact(`${b:bool} <=> T`), return_int(`1i`)),
+    TERM_LIST(fact(`~(${b:bool} <=> T)`), return_int(`0i`))
+  );
+  return res;
+}
+)]];
+
+[[tc::function(
+term return_bool_rel(const term b) {
+  term res = Hdisj(
+    TERM_LIST(fact(`${b:bool}:bool`), return_int(`1i`)),
+    TERM_LIST(fact(`~(${b:bool})`), return_int(`0i`))
+  );
+  return res;
+}
+)]];
+
+[[tc::function(
+term return_eq(term v1, term v2) {
+  term res = Hdisj(
+    TERM_LIST(fact(`${v1:int} == ${v2:int}:int`), return_int(`1i`)),
+    TERM_LIST(fact(`~(${v1:int} == ${v2:int}:int)`), return_int(`0i`))
+  );
+  return res;
+}
+)]];
+
+[[tc::function(
+term return_neq(term v1, term v2) {
+  term res = Hdisj(
+    TERM_LIST(fact(`${v1:int} == ${v2:int}:int`), return_int(`0i`)),
+    TERM_LIST(fact(`~(${v1:int} == ${v2:int}:int)`), return_int(`1i`))
+  );
+  return res;
+}
+)]];
+
+[[tc::function(
+thm cst_new_fun_definition(const char *name, const term tm, const type export_type) {
+  thm th = new_fun_definition(tm);
+  term fun_tm = mk_const(name, export_type);
+  cst_add_const_to_header(fun_tm);
+  return th;
+}
+)]];
+
+[[tc::function(
+thm cst_new_rec_definition(const char *name, const thm rec, const term tm, const type export_type) {
+  thm th = new_rec_definition(rec, tm);
+  term fun_tm = mk_const(name, export_type);
+  cst_add_const_to_header(fun_tm);
+  return th;
+}
+)]];

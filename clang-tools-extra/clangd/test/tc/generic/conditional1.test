@@ -1,0 +1,14 @@
+// RUN: cp %s %t.tc
+// RUN: cp %S/conditional.th %T/conditional.th
+// RUN: clangd --check=%t.tc 2>&1 | FileCheck %s
+
+#include "conditional.th"
+
+constexpr int g_a = 0;
+
+int foo(int a) {
+    conditional<g_a, float, int> b = a;
+    return b;
+}
+
+// CHECK: All checks completed, 0 errors

@@ -1,0 +1,27 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -O0 -o - -x tc %s | FileCheck %s
+
+// At the return, a postcondition is checked and then assumed: the code after
+// it is reachable only on the paths where it holds, as in Frama-C.
+
+// CHECK: define {{.*}} @never_five(
+// CHECK: call void @__ikos_ensures_assert(
+// CHECK: br i1 {{.*}} label %acsl.assume.end, label %acsl.assume.fail
+// CHECK: acsl.assume.fail:
+// CHECK: unreachable
+// CHECK: acsl.assume.end:
+// CHECK: ret i32
+/*@ ensures \result == 5; */
+int never_five(void) { return 4; }
+
+// Two postconditions: each one is checked and assumed in turn.
+// CHECK: define {{.*}} @two(
+// CHECK: call void @__ikos_ensures_assert(
+// CHECK: br i1 {{.*}} label %acsl.assume.end, label %acsl.assume.fail
+// CHECK: call void @__ikos_ensures_assert(
+// CHECK: br i1 {{.*}} label %acsl.assume.end, label %acsl.assume.fail
+// CHECK: ret i32
+/*@ ensures \result > 0;
+    ensures \result < 10; */
+int two(void) { return 5; }
+
+int main(void) { return never_five() + two(); }

@@ -1,0 +1,74 @@
+// verify_all: expect-vcs=0
+#include "temporal/tick.th"
+
+_Safe int mlog(int x)
+  [[tc::params(`b:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`tk_fuel b`,
+          `fact(x <= b + 1i)`,
+          `fact(0i <= b)`,
+          `fact(0i <= x)`,
+          `fact(b <= 2147483647i)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`),
+    TERM_LIST(`tk_fuel m`,
+    `fact(0i <= m)`)))]]
+{
+  int res = 0;
+
+  while (x > 1)
+      [[tc::invariant(`exists k x_v res_v.
+        tk_fuel k **
+        data_at x__addr Tint x_v **
+        data_at res__addr Tint res_v **
+        fact(x_v <= k + 1i) **
+        fact(0i <= k) **
+        fact(0i <= x_v) **
+        fact(0i <= res_v) **
+        fact(res_v + k == b) **
+        fact(b <= 2147483647i)`)]]
+  {
+    tk_tick();
+
+    [[tc::proof(
+        thm division = mp_rule(
+            specl_rule(TERM_LIST(`x_v:int`, `2i`),
+                       get_theorem_by_name("INT_DIVISION")),
+            int_arith_rule(`~(2i == 0i)`));
+        thm abs_free = mp_rule(
+            int_arith_rule(`
+              (x_v == x_v / 2i * 2i + x_v % 2i &&
+               0i <= x_v % 2i &&
+               x_v % 2i < abs (2i))
+              ==> (x_v / 2i * 2i <= x_v && x_v <= x_v / 2i * 2i + 1i)
+            `),
+            division);
+        add_conjuncts_st(abs_free);
+
+        add_fact_st(int_arith_rule(`
+          x_v / 2i * 2i <= x_v ==>
+          x_v <= x_v / 2i * 2i + 1i ==>
+          x_v > 1i ==>
+          x_v <= k + 1i ==>
+          (0i <= x_v / 2i && x_v / 2i <= (k - 1i) + 1i)
+        `));
+
+        add_fact_st(int_arith_rule(`
+          x_v > 1i ==>
+          x_v <= k + 1i ==>
+          0i <= k ==>
+          res_v + k == b ==>
+          0i <= res_v ==>
+          b <= 2147483647i ==>
+          (0i < k && 0i <= k - 1i &&
+           0i <= res_v + 1i &&
+           (res_v + 1i) + (k - 1i) == b &&
+           res_v + 1i <= 2147483647i &&
+           --2147483648i <= res_v + 1i)
+        `));
+    )]];
+
+    x = x / 2;
+    res = res + 1;
+  }
+
+  return res;
+}

@@ -1,0 +1,19 @@
+// verify_all: expect-vcs=1
+#include "temporal/tick.th"
+
+_Safe void rnt_rec(int x, int y)
+  [[tc::params(`b:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`tk_fuel b`,
+          `fact(--42i <= y)`,
+          `fact(y <= 24i)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`), TERM_LIST(`tk_fuel m`)))]]
+{
+  if (x <= 23 && x >= -42)
+  {
+    tk_tick();
+    rnt_rec(2 * y - 2, x + 1);
+  }
+  else
+  {
+  }
+}

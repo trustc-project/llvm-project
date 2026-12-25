@@ -1,0 +1,95 @@
+#ifndef TC_SPINLOCK_H
+#define TC_SPINLOCK_H
+
+#include "tsa.th"
+#include <stdatomic.h>
+#include <stdbool.h>
+
+_Owned struct SpinLock {
+_Private:
+    atomic_uint state;
+    _Unsafe void lock_unsafe(const This *_Borrow this) ACQUIRE(*this) NO_THREAD_SAFETY_ANALYSIS;
+    _Unsafe bool try_lock_unsafe(const This *_Borrow this) TRY_ACQUIRE(true, *this) NO_THREAD_SAFETY_ANALYSIS;
+    _Unsafe void unlock_unsafe(const This *_Borrow this) RELEASE(*this) NO_THREAD_SAFETY_ANALYSIS;
+_Public:
+    _Safe SpinLock new(void);
+    _Safe void lock(const This *_Borrow this) ACQUIRE(*this);
+    _Safe bool try_lock(const This *_Borrow this) TRY_ACQUIRE(true, *this);
+    _Safe void unlock(const This *_Borrow this) RELEASE(*this);
+} CAPABILITY("spinlock");
+
+#define SPINLOCK_UNLOCKED 0u
+#define SPINLOCK_LOCKED   1u
+
+static inline void __spinlock_hint(void) {
+#if defined(__x86_64__) || defined(__i386__)
+    __asm__ volatile("pause" ::: "memory");
+#elif defined(__aarch64__)
+    __asm__ volatile("yield" ::: "memory");
+#else
+    atomic_thread_fence(memory_order_seq_cst);
+#endif
+}
+
+_Safe SpinLock SpinLock::new(void) {
+    SpinLock sl = {0};
+    _Unsafe { atomic_init(&sl.state, SPINLOCK_UNLOCKED); }
+    return sl;
+}
+
+_Unsafe void SpinLock::lock_unsafe(const This *_Borrow this) ACQUIRE(*this) NO_THREAD_SAFETY_ANALYSIS {
+    _Unsafe {
+        SpinLock *sl = (SpinLock *)(void *)this;
+        atomic_uint *st_p = &sl->state;
+        while (1) {
+            unsigned expected = SPINLOCK_UNLOCKED;
+            unsigned *exp_p = &expected;
+            if (atomic_compare_exchange_weak_explicit(
+                    st_p, exp_p, SPINLOCK_LOCKED,
+                    memory_order_acquire, memory_order_relaxed))
+                return;
+            while (atomic_load_explicit(st_p, memory_order_relaxed) == SPINLOCK_LOCKED)
+                __spinlock_hint();
+        }
+    }
+}
+
+_Unsafe bool SpinLock::try_lock_unsafe(const This *_Borrow this) TRY_ACQUIRE(true, *this) NO_THREAD_SAFETY_ANALYSIS {
+    _Unsafe {
+        SpinLock *sl = (SpinLock *)(void *)this;
+        atomic_uint *st_p = &sl->state;
+        unsigned expected = SPINLOCK_UNLOCKED;
+        unsigned *exp_p = &expected;
+        return atomic_compare_exchange_strong_explicit(
+            st_p, exp_p, SPINLOCK_LOCKED,
+            memory_order_acquire, memory_order_relaxed);
+    }
+}
+
+_Unsafe void SpinLock::unlock_unsafe(const This *_Borrow this) RELEASE(*this) NO_THREAD_SAFETY_ANALYSIS {
+    _Unsafe {
+        SpinLock *sl = (SpinLock *)(void *)this;
+        atomic_uint *st_p = &sl->state;
+        atomic_store_explicit(st_p, SPINLOCK_UNLOCKED, memory_order_release);
+    }
+}
+
+_Safe void SpinLock::lock(const This *_Borrow this) ACQUIRE(*this) {
+    _Unsafe {
+        this->lock_unsafe();
+    }
+}
+
+_Safe bool SpinLock::try_lock(const This *_Borrow this) TRY_ACQUIRE(true, *this) {
+    _Unsafe {
+        return this->try_lock_unsafe();
+    }
+}
+
+_Safe void SpinLock::unlock(const This *_Borrow this) RELEASE(*this) {
+    _Unsafe {
+        this->unlock_unsafe();
+    }
+}
+
+#endif

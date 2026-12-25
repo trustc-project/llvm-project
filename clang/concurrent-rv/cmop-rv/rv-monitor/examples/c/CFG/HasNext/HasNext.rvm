@@ -1,0 +1,13 @@
+#include <stdio.h>
+HasNext(Iterator i) {
+   event hasnext(Iterator i)  {}
+   event next(Iterator i) {}
+
+   cfg : S -> hasnext  next
+
+    @match
+    {
+        printf("hasNext not called before next\n");
+    }
+
+}

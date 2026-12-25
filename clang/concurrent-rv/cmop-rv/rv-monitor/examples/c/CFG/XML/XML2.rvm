@@ -1,0 +1,15 @@
+#include <stdio.h>
+XML2() {
+   event xmlL()  {}
+   event xmlR() {}
+
+   cfg :
+        S -> xmlL | xmlL xmlL xmlR | xmlL S xmlR
+
+
+    @match
+    {
+        printf("XML hava errs!\n");
+    }
+
+}

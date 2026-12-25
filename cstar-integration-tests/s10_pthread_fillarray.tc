@@ -1,0 +1,197 @@
+// verify_all: expect-vcs=1
+// Source: SVCOMP `pthread-memsafety/fillarray.c`.
+#include "userlib_v3/array_access.th"
+#include "concur/thread.th"
+
+[[tc::global(
+static int _FA_QCP = install_array_qcp_interface();
+)]];
+
+[[tc::function(
+static thm fa_length_after_store(
+    const term index, const term value, const term xs) {
+  return ap_term_rule(`int_of_num`,
+      ispecl_rule(TERM_LIST(index, value, xs), LENGTH_LIST_UPDATE));
+}
+)]];
+
+int fa_size;
+
+[[tc::global(
+thm fa_pre_def = cst_new_fun_definition(
+    "fa_pre",
+    `fa_pre (szp:addr) (a:addr) -|-
+        exists (q:addr) (xs:(int)list) (sz:int).
+            int_span a q xs **
+            data_at szp Tint sz **
+            fact(&(LENGTH xs) * sizeof Tint <= sz) **
+            fact(1i <= sz) ** fact(sz <= 20i)`,
+    `:addr->addr->hprop`);
+
+thm fa_post_def = cst_new_fun_definition(
+    "fa_post",
+    `fa_post (szp:addr) (a:addr) -|-
+        exists (q:addr) (ys:(int)list) (sz:int).
+            int_span a q ys ** data_at szp Tint sz`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm fa_pre_at(const term szp, const term a) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){szp, `szp:addr`},
+                                  (term_pair){a, `a:addr`}), fa_pre_def);
+}
+)]];
+
+[[tc::function(
+thm fa_post_at(const term szp, const term a) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){szp, `szp:addr`},
+                                  (term_pair){a, `a:addr`}), fa_post_def);
+}
+)]];
+
+[[tc::function(
+thm fa_pre_fold_at(const term szp, const term a, const term wq,
+                         const term wxs, const term wsz) {
+  thm ent = refl_slrule(
+      `int_span ${a:addr} ${wq:addr} ${wxs:(int)list} **
+       data_at ${szp:addr} Tint ${wsz:int} **
+       fact(&(LENGTH ${wxs:(int)list}) * sizeof Tint <= ${wsz:int}) **
+       fact(1i <= ${wsz:int}) ** fact(${wsz:int} <= 20i)`);
+  ent = exists_slrule(
+      `exists (sz:int).
+          int_span ${a:addr} ${wq:addr} ${wxs:(int)list} **
+          data_at ${szp:addr} Tint sz **
+          fact(&(LENGTH ${wxs:(int)list}) * sizeof Tint <= sz) **
+          fact(1i <= sz) ** fact(sz <= 20i)`,
+      wsz, ent);
+  ent = exists_slrule(
+      `exists (xs:(int)list) (sz:int).
+          int_span ${a:addr} ${wq:addr} xs **
+          data_at ${szp:addr} Tint sz **
+          fact(&(LENGTH xs) * sizeof Tint <= sz) **
+          fact(1i <= sz) ** fact(sz <= 20i)`,
+      wxs, ent);
+  ent = exists_slrule(
+      `exists (q:addr) (xs:(int)list) (sz:int).
+          int_span ${a:addr} q xs **
+          data_at ${szp:addr} Tint sz **
+          fact(&(LENGTH xs) * sizeof Tint <= sz) **
+          fact(1i <= sz) ** fact(sz <= 20i)`,
+      wq, ent);
+  return trans_slrule(ent, eq2ent(sym_rule(fa_pre_at(szp, a))));
+}
+)]];
+
+[[tc::function(
+thm fa_post_fold_at(const term szp, const term a, const term wq,
+                          const term wys, const term wsz) {
+  thm ent = refl_slrule(
+      `int_span ${a:addr} ${wq:addr} ${wys:(int)list} **
+       data_at ${szp:addr} Tint ${wsz:int}`);
+  ent = exists_slrule(
+      `exists (sz:int).
+          int_span ${a:addr} ${wq:addr} ${wys:(int)list} **
+          data_at ${szp:addr} Tint sz`,
+      wsz, ent);
+  ent = exists_slrule(
+      `exists (ys:(int)list) (sz:int).
+          int_span ${a:addr} ${wq:addr} ys ** data_at ${szp:addr} Tint sz`,
+      wys, ent);
+  ent = exists_slrule(
+      `exists (q:addr) (ys:(int)list) (sz:int).
+          int_span ${a:addr} q ys ** data_at ${szp:addr} Tint sz`,
+      wq, ent);
+  return trans_slrule(ent, eq2ent(sym_rule(fa_post_at(szp, a))));
+}
+)]];
+
+_Unsafe void fa_store_one(int *a, int ind)
+  [[tc::params(`q:addr`, `xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`int_span a q xs`,
+          `fact(0i <= ind)`,
+          `fact(ind < &(LENGTH (xs:(int)list)))`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ys:(int)list`),
+    TERM_LIST(`int_span a__pre q ys`,
+    `fact(&(LENGTH (ys:(int)list)) = &(LENGTH (xs:(int)list)))`)))]]
+{
+  store_int_span_cell(a, ind, 1);
+
+  [[tc::proof(add_fact_st(fa_length_after_store(
+      `num_of_int ind__pre`, `1i`, `xs:(int)list`));)]];
+}
+
+_Unsafe int fa_fill(int *a, int size)
+  [[tc::params(`q:addr`, `xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`int_span a q xs`,
+          `fact(&(LENGTH (xs:(int)list)) * sizeof Tint <= size)`,
+          `fact(1i <= size)`,
+          `fact(size <= 20i)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ys:(int)list`),
+    TERM_LIST(`int_span a__pre q ys`,
+    `fact(__return == 0i)`)))]]
+{
+  int ind = 0;
+
+  [[tc::proof(add_fact_st(int_arith_rule(`1i <= size__pre ==> 0i <= 0i && 0i <= size__pre`));)]];
+
+  while (ind < size - 1)
+      [[tc::invariant(`exists ys ind_v.
+        int_span a__pre q ys **
+        data_at a__addr Tptr a__pre **
+        data_at size__addr Tint size__pre **
+        data_at ind__addr Tint ind_v **
+        fact(&(LENGTH (ys:(int)list)) * sizeof Tint <= size__pre) **
+        fact(1i <= size__pre && size__pre <= 20i) **
+        fact(0i <= ind_v && ind_v <= size__pre)`)]]
+  {
+    ind = ind + 1;
+
+    [[tc::proof(add_fact_st(int_arith_rule(`
+      0i <= ind_v ==> ind_v < size__pre - 1i ==>
+      0i <= ind_v + 1i && ind_v + 1i <= size__pre
+    `));)]];
+
+    fa_store_one(a, ind);
+  }
+
+  return 0;
+}
+
+_Unsafe int fa_t1(int *a)
+  [[tc::requires(`fa_pre fa_size__addr a`)]]
+  [[tc::ensures(`fa_post fa_size__addr a__pre ** fact(__return == 0i)`)]]
+{
+  [[tc::proof(apply_hconv_st(eq2ent(fa_pre_at(`fa_size__addr:addr`, `a__pre:addr`)));)]];
+
+  int size = fa_size;
+
+  fa_fill(a, size);
+
+  [[tc::proof(apply_hconv_st(fa_post_fold_at(`fa_size__addr:addr`, `a__pre:addr`,
+                                       `q:addr`, `ys:(int)list`, `sz:int`));)]];
+  return 0;
+}
+
+_Unsafe int fa_main(int *t, int *a, int size)
+  [[tc::params(`q:addr`, `xs:(int)list`, `sz0:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`int_span a q xs`,
+          `data_at fa_size__addr Tint sz0`,
+          `fact(&(LENGTH (xs:(int)list)) * sizeof Tint <= size)`,
+          `fact(1i <= size)`,
+          `fact(size <= 20i)`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`thread_handle t__pre (fa_post fa_size__addr a__pre)`,
+         `fact(__return == 0i)`)))]]
+{
+  fa_size = size;
+
+  [[tc::proof(apply_hconv_st(fa_pre_fold_at(`fa_size__addr:addr`, `a__pre:addr`,
+                                      `q:addr`, `xs:(int)list`,
+                                      `size__pre:int`));)]];
+
+  [[tc::where(`P:addr->hprop`, `fa_pre fa_size__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `fa_post fa_size__addr`)]]
+  int c1 = thread_create(t, fa_t1, a);
+
+  return 0;
+}

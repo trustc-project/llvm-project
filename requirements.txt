@@ -1,0 +1,5 @@
+# ikos
+pygments
+setuptools 
+libclang~=15.0
+# brick

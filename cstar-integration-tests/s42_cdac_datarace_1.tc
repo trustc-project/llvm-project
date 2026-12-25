@@ -1,0 +1,296 @@
+// verify_all: expect-vcs=0
+// Source: SVCOMP pthread-C-DAC/pthread-demo-datarace-1 (unreach-call: TRUE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+#include "concur/ghostbit.th"
+
+int myglobal;
+int gMutex;
+int g1;
+int g2;
+
+_Safe void __VERIFIER_assert(int cond)
+  [[tc::requires(`fact(~(cond == 0i))`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+[[tc::global(
+thm cd_inv_def = cst_new_fun_definition(
+    "cd_inv",
+    `cd_inv (c:addr) (h1:addr) (h2:addr) -|-
+        exists (a:int) (r1:int) (r2:int).
+            data_at c Tint a ** greg h1 r1 ** greg h2 r2 **
+            fact(0i <= r1) ** fact(r1 <= 20i) **
+            fact(0i <= r2) ** fact(r2 <= 20i) **
+            fact(a == r1 + r2)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm cd_inv_at(void) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`myglobal__addr:addr`, `c:addr`},
+        (term_pair){`g1__addr:addr`, `h1:addr`},
+        (term_pair){`g2__addr:addr`, `h2:addr`}), cd_inv_def);
+}
+)]];
+
+[[tc::function(
+thm cd_inv_fold(const term wa, const term w1, const term w2) {
+    term body = `data_at myglobal__addr Tint ${wa:int} **
+                 greg g1__addr ${w1:int} ** greg g2__addr ${w2:int} **
+                 fact(0i <= ${w1:int}) ** fact(${w1:int} <= 20i) **
+                 fact(0i <= ${w2:int}) ** fact(${w2:int} <= 20i) **
+                 fact(${wa:int} == ${w1:int} + ${w2:int})`;
+    thm ent = refl_slrule(body);
+    ent = exists_slrule(
+        `exists (r2:int).
+            data_at myglobal__addr Tint ${wa:int} **
+            greg g1__addr ${w1:int} ** greg g2__addr r2 **
+            fact(0i <= ${w1:int}) ** fact(${w1:int} <= 20i) **
+            fact(0i <= r2) ** fact(r2 <= 20i) **
+            fact(${wa:int} == ${w1:int} + r2)`,
+        w2, ent);
+    ent = exists_slrule(
+        `exists (r1:int) (r2:int).
+            data_at myglobal__addr Tint ${wa:int} **
+            greg g1__addr r1 ** greg g2__addr r2 **
+            fact(0i <= r1) ** fact(r1 <= 20i) **
+            fact(0i <= r2) ** fact(r2 <= 20i) **
+            fact(${wa:int} == r1 + r2)`,
+        w1, ent);
+    ent = exists_slrule(
+        `exists (a:int) (r1:int) (r2:int).
+            data_at myglobal__addr Tint a **
+            greg g1__addr r1 ** greg g2__addr r2 **
+            fact(0i <= r1) ** fact(r1 <= 20i) **
+            fact(0i <= r2) ** fact(r2 <= 20i) **
+            fact(a == r1 + r2)`,
+        wa, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(cd_inv_at())));
+}
+)]];
+
+_Unsafe void cd_step1(int *lk, int kc)
+  [[tc::requires(Hconj(TERM_LIST(`is_lock lk (cd_inv myglobal__addr g1__addr g2__addr)`,
+          `greg_tok g1__addr kc`,
+          `fact(0i <= kc)`,
+          `fact(kc <= 19i)`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock lk (cd_inv myglobal__addr g1__addr g2__addr)`,
+          `greg_tok g1__addr (kc + 1i)`)))]]
+{
+    spinlock_lock((int *_Borrow)lk);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(cd_inv_at()));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g1__addr:addr`, `r1:int`, `kc__pre:int`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `a == r1 + r2 ==> 0i <= r1 ==> 0i <= r2 ==> 0i <= a`));
+        add_fact_st(int_arith_rule(
+            `a == r1 + r2 ==> r1 == kc__pre ==> kc__pre <= 19i ==> r2 <= 20i ==> a <= 39i`));
+    )]];
+
+    myglobal = myglobal + 1;
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g1__addr:addr`, `r1:int`, `kc__pre:int`, `kc__pre + 1i`), greg_set));
+        add_fact_st(int_arith_rule(
+            `a == r1 + r2 ==> r1 == kc__pre ==> a + 1i == (kc__pre + 1i) + r2`));
+        add_fact_st(int_arith_rule(`0i <= kc__pre ==> 0i <= kc__pre + 1i`));
+        add_fact_st(int_arith_rule(`kc__pre <= 19i ==> kc__pre + 1i <= 20i`));
+        apply_hconv_st(cd_inv_fold(`a + 1i`, `kc__pre + 1i`, `r2:int`));
+    )]];
+    [[tc::where(`RI:hprop`, `cd_inv myglobal__addr g1__addr g2__addr`)]]
+    spinlock_unlock((int *_Borrow)lk);
+    return;
+}
+
+_Unsafe void cd_step2(int *lk, int kc)
+  [[tc::requires(Hconj(TERM_LIST(`is_lock lk (cd_inv myglobal__addr g1__addr g2__addr)`,
+          `greg_tok g2__addr kc`,
+          `fact(0i <= kc)`,
+          `fact(kc <= 19i)`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock lk (cd_inv myglobal__addr g1__addr g2__addr)`,
+          `greg_tok g2__addr (kc + 1i)`)))]]
+{
+    spinlock_lock((int *_Borrow)lk);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(cd_inv_at()));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g2__addr:addr`, `r2:int`, `kc__pre:int`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `a == r1 + r2 ==> 0i <= r1 ==> 0i <= r2 ==> 0i <= a`));
+        add_fact_st(int_arith_rule(
+            `a == r1 + r2 ==> r2 == kc__pre ==> kc__pre <= 19i ==> r1 <= 20i ==> a <= 39i`));
+    )]];
+
+    myglobal = myglobal + 1;
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g2__addr:addr`, `r2:int`, `kc__pre:int`, `kc__pre + 1i`), greg_set));
+        add_fact_st(int_arith_rule(
+            `a == r1 + r2 ==> r2 == kc__pre ==> a + 1i == r1 + (kc__pre + 1i)`));
+        add_fact_st(int_arith_rule(`0i <= kc__pre ==> 0i <= kc__pre + 1i`));
+        add_fact_st(int_arith_rule(`kc__pre <= 19i ==> kc__pre + 1i <= 20i`));
+        apply_hconv_st(cd_inv_fold(`a + 1i`, `r1:int`, `kc__pre + 1i`));
+    )]];
+    [[tc::where(`RI:hprop`, `cd_inv myglobal__addr g1__addr g2__addr`)]]
+    spinlock_unlock((int *_Borrow)lk);
+    return;
+}
+
+[[tc::global(
+thm cdpre_def = cst_new_fun_definition(
+    "cdpre",
+    `cdpre (l:addr) (c:addr) (h1:addr) (h2:addr) (y:addr) -|-
+        is_lock l (cd_inv c h1 h2) ** greg_tok h2 0i`,
+    `:addr->addr->addr->addr->addr->hprop`);
+thm cdpost_def = cst_new_fun_definition(
+    "cdpost",
+    `cdpost (l:addr) (c:addr) (h1:addr) (h2:addr) (y:addr) -|-
+        is_lock_frozen l (cd_inv c h1 h2) ** greg_tok h2 20i`,
+    `:addr->addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm cdfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`gMutex__addr:addr`, `l:addr`},
+        (term_pair){`myglobal__addr:addr`, `c:addr`},
+        (term_pair){`g1__addr:addr`, `h1:addr`},
+        (term_pair){`g2__addr:addr`, `h2:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int t_fun(int *x)
+  [[tc::requires(`cdpre gMutex__addr myglobal__addr g1__addr g2__addr x`)]]
+  [[tc::ensures(`cdpost gMutex__addr myglobal__addr g1__addr g2__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(cdfam_at(cdpre_def, `x__pre:addr`)));)]];
+
+    int i = 0;
+
+    while (i < 20)
+        [[tc::invariant(`exists (iv:int).
+            data_at x__addr Tptr x__pre **
+            data_at i__addr Tint iv **
+            greg_tok g2__addr iv **
+            is_lock gMutex__addr (cd_inv myglobal__addr g1__addr g2__addr) **
+            fact(0i <= iv) ** fact(iv <= 20i)
+        `)]]
+    {
+        cd_step2(&gMutex, i);
+
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= iv ==> 0i <= iv + 1i`));
+            add_fact_st(int_arith_rule(`iv < 20i ==> iv + 1i <= 20i`));
+        )]];
+        i = i + 1;
+    }
+
+    [[tc::proof(
+        thm pin = mp_rule(mp_rule(
+            int_arith_rule(`iv >= 20i ==> iv <= 20i ==> iv == 20i`),
+            assume_rule(`iv >= 20i`)), assume_rule(`iv <= 20i`));
+        substitute_st(pin);
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gMutex__addr:addr`,
+                              `cd_inv myglobal__addr g1__addr g2__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(cdfam_at(cdpost_def, `x__pre:addr`))));
+    )]];
+
+    return 0;
+}
+
+_Unsafe void cd_newlock(int *lk)
+  [[tc::requires(`data_at myglobal__addr Tint 0i`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock lk (cd_inv myglobal__addr g1__addr g2__addr)`,
+          `greg_tok g1__addr 0i`,
+          `greg_tok g2__addr 0i`)))]]
+;
+
+_Unsafe int cd_main(int *t)
+  [[tc::requires(`data_at myglobal__addr Tint 0i`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock gMutex__addr (cd_inv myglobal__addr g1__addr g2__addr)`,
+          `cdpost gMutex__addr myglobal__addr g1__addr g2__addr t`,
+          `greg_tok g1__addr 20i`,
+          `fact(__return == 0i)`)))]]
+{
+    cd_newlock(&gMutex);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`,
+                      `cd_inv myglobal__addr g1__addr g2__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(cdfam_at(cdpre_def, `t__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `cdpre gMutex__addr myglobal__addr g1__addr g2__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `cdpost gMutex__addr myglobal__addr g1__addr g2__addr`)]]
+    int r = thread_create(t, t_fun, t);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `gMutex__addr:addr`, `cd_inv myglobal__addr g1__addr g2__addr`)));
+    )]];
+
+    int i = 0;
+
+    while (i < 20)
+        [[tc::invariant(`exists (iv:int) retval.
+            data_at t__addr Tptr t__pre **
+            data_at i__addr Tint iv **
+            data_at r__addr Tint retval **
+            greg_tok g1__addr iv **
+            is_lock gMutex__addr (cd_inv myglobal__addr g1__addr g2__addr) **
+            thread_handle t__pre (cdpost gMutex__addr myglobal__addr g1__addr g2__addr t__pre) **
+            fact(0i <= iv) ** fact(iv <= 20i)
+        `)]]
+    {
+        cd_step1(&gMutex, i);
+
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= iv ==> 0i <= iv + 1i`));
+            add_fact_st(int_arith_rule(`iv < 20i ==> iv + 1i <= 20i`));
+        )]];
+        i = i + 1;
+    }
+
+    [[tc::proof(
+        thm pin = mp_rule(mp_rule(
+            int_arith_rule(`iv >= 20i ==> iv <= 20i ==> iv == 20i`),
+            assume_rule(`iv >= 20i`)), assume_rule(`iv <= 20i`));
+        substitute_st(pin);
+    )]];
+
+    thread_join(t);
+
+    [[tc::proof(apply_hconv_st(eq2ent(cdfam_at(cdpost_def, `t__pre:addr`)));)]];
+
+    spinlock_lock(&_Mut gMutex);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(cd_inv_at()));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g1__addr:addr`, `r1:int`, `20i`), greg_agree));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`g2__addr:addr`, `r2:int`, `20i`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `a == r1 + r2 ==> r1 == 20i ==> r2 == 20i ==> a == 40i`));
+    )]];
+
+    int v = myglobal;
+    __VERIFIER_assert(v == 40);
+
+    [[tc::proof(apply_hconv_st(cd_inv_fold(`a:int`, `r1:int`, `r2:int`));)]];
+    [[tc::where(`RI:hprop`, `cd_inv myglobal__addr g1__addr g2__addr`)]]
+    spinlock_unlock(&_Mut gMutex);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(cdfam_at(cdpost_def, `t__pre:addr`))));
+    )]];
+    return 0;
+}

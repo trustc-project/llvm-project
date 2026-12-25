@@ -1,0 +1,21 @@
+// RUN: %clang_cc1 -verify %s
+
+void consume_owned_void(void *_Owned p);
+
+struct Level2 {
+  int *_Owned p;
+};
+
+struct Level1 {
+  struct Level2 *_Owned l2;
+};
+
+struct Level1 make_level1(void);
+
+void test_nested_owned_parent_after_move(void) {
+  struct Level1 s1 = make_level1();
+  struct Level1 s2 = s1;
+  int x = *s1.l2->p; // expected-error {{use of moved value: `s1.l2`}}
+  consume_owned_void((void *_Owned)s2.l2->p);
+  consume_owned_void((void *_Owned)s2.l2);
+}

@@ -1,0 +1,38 @@
+#pragma once
+
+#include "../userlib_v3/veriftime.th"
+#include "../userlib_v3/operational.th"
+#include "../userlib_v3/proof_patterns.th"
+
+[[tc::global(
+static size_t TK_AXIOMS_BEFORE = vector_size(get_all_axioms());
+
+static int _tk_fuel = (new_const("tk_fuel", `:int->hprop`), 0);
+)]];
+
+[[tc::function(
+int install_tk_fuel_qcp_interface(void) {
+  static bool installed = false;
+  if (installed) return 0;
+  ENSURE_COND(cst_add_const_to_header(`tk_fuel:int->hprop`) == 0,
+              "Could not export tk_fuel");
+  installed = true;
+  return 0;
+err:
+  ERR_FUN_PUTS("install_tk_fuel_qcp_interface");
+  return -1;
+}
+)]];
+
+[[tc::global(
+static int _TK_FUEL_QCP = install_tk_fuel_qcp_interface();
+
+static int _TK_DEFS_AUDIT = audit_closed_proof_unit(
+    "temporal_tick_defs", TK_AXIOMS_BEFORE, thm_list_n(0));
+)]];
+
+_Safe void tk_tick(void)
+  [[tc::params(`n:int`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`tk_fuel n`, `fact(0i < n)`))))]]
+  [[tc::ensures(`tk_fuel (n - 1i)`)]]
+;

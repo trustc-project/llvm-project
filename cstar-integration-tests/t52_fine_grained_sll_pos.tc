@@ -1,0 +1,258 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "relational/exec.th"
+
+struct list {
+  int head;
+  struct list *tail;
+};
+
+[[tc::global(
+thm sll_def;
+)]];
+
+[[tc::function(
+static int define_sll() {
+  new_const("Tlist", `:struct_name`);
+  new_const("Fhead", `:field`);
+  new_const("Ftail", `:field`);
+  sll_def = new_rec_definition(
+    get_theorem_by_name("list_RECURSION"),
+    `
+      (sll p [] -|- fact(p = 0i)) &&
+      (sll p (h :: t) -|-
+        fact(~(p = 0i)) ** exists q.
+          data_at (field_addr p Tlist Fhead) Tint h **
+          data_at (field_addr p Tlist Ftail) Tptr q **
+          sll q t)
+  `);
+  cst_add_const_to_header(`sll`);
+  cst_add_const_to_header(`APPEND:(int)list->(int)list->(int)list`);
+  cst_add_const_to_header(`REVERSE:(int)list->(int)list`);
+  return 0;
+}
+)]];
+
+[[tc::global(
+static int _define_sll_dummy = define_sll();
+)]];
+
+struct list *fg_head;
+int fg_flag;
+
+[[tc::global(
+thm fg_rely_def = cst_new_fun_definition(
+    "fg_rely",
+    `fg_rely (l0:(int)list) (l1:(int)list) : bool = T`,
+    `:(int)list->(int)list->bool`);
+
+thm fg_cond_def = cst_new_fun_definition(
+    "fg_cond",
+    `fg_cond (x:int) (hv:addr) (l:(int)list) -|-
+       sll hv (if x == 0i then l else REVERSE l)`,
+    `:int->addr->(int)list->hprop`);
+
+thm fg_inv_def = cst_new_fun_definition(
+    "fg_inv",
+    `fg_inv (f:addr) (h:addr) (l:(int)list) -|-
+       (exists fv hv. data_at f Tint fv ** data_at h Tptr hv **
+                      fg_cond fv hv l)`,
+    `:addr->addr->(int)list->hprop`);
+)]];
+
+[[tc::function(
+static thm fg_inv_at(const term l) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){`fg_flag__addr:addr`, `f:addr`},
+                                  (term_pair){`fg_head__addr:addr`, `h:addr`},
+                                  (term_pair){l, `l:(int)list`}),
+                   fg_inv_def);
+}
+)]];
+
+[[tc::function(
+static thm fg_cond_at(const term x, const term hv, const term l) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){x, `x:int`},
+                                  (term_pair){hv, `hv:addr`},
+                                  (term_pair){l, `l:(int)list`}),
+                   fg_cond_def);
+}
+)]];
+
+[[tc::global(
+thm fg_inside_def = cst_new_fun_definition(
+    "fg_inside", `fg_inside (l:(int)list) -|- InsideCritical l`,
+    `:(int)list->hprop`);
+
+thm fg_outside_def = cst_new_fun_definition(
+    "fg_outside", `fg_outside (l:(int)list) -|- OutsideCritical l`,
+    `:(int)list->hprop`);
+
+thm fg_rev_def = cst_new_fun_definition(
+    "fg_rev",
+    `fg_rev (sp:(int)list->bool) (r:int) (sq:(int)list->bool) : bool =
+       (exists l1. sp l1 /\ r = 0i /\ LastSeen fg_rely (REVERSE l1) sq)`,
+    `:((int)list->bool)->int->((int)list->bool)->bool`);
+
+thm fg_pre_def = cst_new_fun_definition(
+    "fg_pre",
+    `fg_pre (l:(int)list) (X:int->((int)list->bool)->bool) : bool =
+       safeExec (LastSeen fg_rely l) fg_rev X`,
+    `:(int)list->(int->((int)list->bool)->bool)->bool`);
+
+thm fg_post_def = cst_new_fun_definition(
+    "fg_post",
+    `fg_post (l:(int)list) (X:int->((int)list->bool)->bool) : bool =
+       safeExec (LastSeen fg_rely l) (Areturn 0i) X`,
+    `:(int)list->(int->((int)list->bool)->bool)->bool`);
+)]];
+
+_Safe void fg_enter(void)
+  [[tc::params(`l:(int)list`)]]
+  [[tc::requires(`fg_outside l`)]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`l0:(int)list`),
+            TERM_LIST(`fact(fg_rely l l0)`,
+                      `fg_inside l0`,
+                      `fg_inv fg_flag__addr fg_head__addr l0`))))]]
+;
+
+_Safe void fg_exit(void)
+  [[tc::params(`l1:(int)list`, `l2:(int)list`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`fact(fg_rely l1 l2)`,
+          `fg_inside l1`,
+          `fg_inv fg_flag__addr fg_head__addr l2`))))]]
+  [[tc::ensures(`fg_outside l2`)]]
+;
+
+[[tc::function(
+static thm prove_fg_step(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (l:(int)list) (l0:(int)list).
+      fg_rely l l0 ==>
+      hs_eval (LastSeen fg_rely l) fg_rev 0i
+              (LastSeen fg_rely (REVERSE l0))
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      hs_eval_def, lastseen_eq, fg_rev_def)));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FG_STEP = prove_fg_step();
+)]];
+
+[[tc::function(
+static thm fg_rely_fact(const term a, const term b) {
+  return eq_mp_rule(
+      sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){a, `l0:(int)list`},
+                                        (term_pair){b, `l1:(int)list`}),
+                         fg_rely_def)),
+      get_theorem_by_name("TRUTH"));
+}
+)]];
+
+[[tc::function(
+static thm fg_flip_to_1(const term hv, const term l) {
+  conv norm = then_conv(
+      get_conversion_by_name("INT_REDUCE_CONV"),
+      rewrite_conv(THM_LIST(get_theorem_by_name("REVERSE_REVERSE"))));
+  thm lhs = conv_rule(
+      rand_conv(then_conv(
+          rewrite_conv(THM_LIST(assume_rule(`(fv:int) == 0i`))), norm)),
+      fg_cond_at(`fv:int`, hv, l));
+  thm rhs = conv_rule(rand_conv(norm),
+                      fg_cond_at(`1i`, hv, `REVERSE ${l:(int)list}`));
+  return trans_rule(lhs, sym_rule(rhs));
+}
+)]];
+
+[[tc::function(
+static thm fg_flip_to_0(const term hv, const term l) {
+  conv norm = then_conv(get_conversion_by_name("INT_REDUCE_CONV"),
+                        rewrite_conv(THM_LIST()));
+  thm lhs = conv_rule(
+      rand_conv(rewrite_conv(THM_LIST(assume_rule(`~((fv:int) == 0i)`)))),
+      fg_cond_at(`fv:int`, hv, l));
+  thm rhs = conv_rule(rand_conv(norm),
+                      fg_cond_at(`0i`, hv, `REVERSE ${l:(int)list}`));
+  return trans_rule(lhs, sym_rule(rhs));
+}
+)]];
+
+[[tc::function(
+static thm fg_inv_fold(const term fv, const term hv, const term l) {
+  thm inner = exists_slrule(
+      `exists hv. data_at fg_flag__addr Tint ${fv:int} **
+                  data_at fg_head__addr Tptr hv **
+                  fg_cond ${fv:int} hv ${l:(int)list}`,
+      hv,
+      refl_slrule(`data_at fg_flag__addr Tint ${fv:int} **
+                   data_at fg_head__addr Tptr ${hv:addr} **
+                   fg_cond ${fv:int} ${hv:addr} ${l:(int)list}`));
+  thm outer = exists_slrule(
+      `exists fv hv. data_at fg_flag__addr Tint fv **
+                     data_at fg_head__addr Tptr hv **
+                     fg_cond fv hv ${l:(int)list}`,
+      fv, inner);
+  return trans_slrule(outer, eq2ent(sym_rule(fg_inv_at(l))));
+}
+)]];
+
+[[tc::function(
+static void fg_commit(void) {
+  thm step = mp_rule(
+      ispecl_rule(TERM_LIST(`l:(int)list`, `l0:(int)list`), FG_STEP),
+      assume_rule(`fg_rely l l0`));
+  thm pre = eq_mp_rule(
+      inst_rule(TERM_PAIR_LIST((term_pair){`l:(int)list`, `l:(int)list`}),
+                fg_pre_def),
+      assume_rule(`fg_pre l (X:int->((int)list->bool)->bool)`));
+  thm post = match_mp_rule(match_mp_rule(highstep_endret, step), pre);
+  add_fact_st(eq_mp_rule(
+      sym_rule(inst_rule(
+          TERM_PAIR_LIST((term_pair){`REVERSE (l0:(int)list)`,
+                                     `l:(int)list`}),
+          fg_post_def)),
+      post));
+}
+)]];
+
+_Unsafe void fg_reverse(void)
+  [[tc::params(`l:(int)list`, `X:int->((int)list->bool)->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`fact(fg_pre l X)`, `fg_outside l`))))]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`l2:(int)list`),
+            TERM_LIST(`fact(fg_post l2 X)`,
+                      `fg_outside l2`))))]]
+{
+  fg_enter();
+  [[tc::proof(
+      apply_hconv_st(eq2ent(fg_inv_at(`l0:(int)list`)));
+  )]];
+
+  if (fg_flag == 0)
+  {
+    fg_flag = 1;
+    [[tc::proof(
+        apply_hconv_st(eq2ent(fg_flip_to_1(`hv:addr`, `l0:(int)list`)));
+        apply_hconv_st(fg_inv_fold(`1i`, `hv:addr`, `REVERSE (l0:(int)list)`));
+        add_fact_st(fg_rely_fact(`l0:(int)list`, `REVERSE (l0:(int)list)`));
+    )]];
+  }
+  else
+  {
+    fg_flag = 0;
+    [[tc::proof(
+        apply_hconv_st(eq2ent(fg_flip_to_0(`hv:addr`, `l0:(int)list`)));
+        apply_hconv_st(fg_inv_fold(`0i`, `hv:addr`, `REVERSE (l0:(int)list)`));
+        add_fact_st(fg_rely_fact(`l0:(int)list`, `REVERSE (l0:(int)list)`));
+    )]];
+  }
+
+  fg_exit();
+  [[tc::proof(
+      fg_commit();
+  )]];
+}

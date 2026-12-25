@@ -1,0 +1,15 @@
+aspect AS{
+
+	advice assign("x") : after(void* key){
+		__RVC_AS_Assignx();
+	}
+
+	advice assign("y") : after(void* key){
+		__RVC_AS_Assigny();
+	}
+
+	advice endProgram() : before(){
+		__RVC_AS_endProg();
+	}
+
+};

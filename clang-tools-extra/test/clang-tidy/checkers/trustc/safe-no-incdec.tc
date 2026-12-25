@@ -1,0 +1,53 @@
+// RUN: %check_clang_tidy %s trustc-safenoincdec %t
+
+// ===== 违规：_Safe { } 内使用 ++ =====
+
+_Safe void safe_block_inc(void) {
+  int x = 0;
+  _Safe {
+    x++;
+    // CHECK-MESSAGES: :[[@LINE-1]]:6: warning: '++' operator is not allowed in safe zone [trustc-safenoincdec]
+  }
+}
+
+// ===== 违规：_Safe { } 内使用 -- =====
+
+_Safe void safe_block_dec(void) {
+  int x = 0;
+  _Safe {
+    --x;
+    // CHECK-MESSAGES: :[[@LINE-1]]:5: warning: '--' operator is not allowed in safe zone [trustc-safenoincdec]
+  }
+}
+
+// ===== 违规：_Safe 函数体内使用 ++/-- =====
+
+_Safe void safe_func_incdec(void) {
+  int x = 0;
+  x++;
+  // CHECK-MESSAGES: :[[@LINE-1]]:4: warning: '++' operator is not allowed in safe zone [trustc-safenoincdec]
+  ++x;
+  // CHECK-MESSAGES: :[[@LINE-1]]:3: warning: '++' operator is not allowed in safe zone [trustc-safenoincdec]
+  x--;
+  // CHECK-MESSAGES: :[[@LINE-1]]:4: warning: '--' operator is not allowed in safe zone [trustc-safenoincdec]
+  --x;
+  // CHECK-MESSAGES: :[[@LINE-1]]:3: warning: '--' operator is not allowed in safe zone [trustc-safenoincdec]
+}
+
+// ===== 正常：_Unsafe { } 内使用 ++/-- =====
+
+_Safe void safe_with_unsafe_incdec(void) {
+  _Unsafe {
+    int x = 0;
+    x++;
+    --x;
+  }
+}
+
+// ===== 正常：非 _Safe 函数内使用 ++/-- =====
+
+void normal_incdec(void) {
+  int x = 0;
+  x++;
+  --x;
+}

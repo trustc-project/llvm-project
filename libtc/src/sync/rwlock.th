@@ -1,0 +1,114 @@
+#ifndef TC_RWLOCK_H
+#define TC_RWLOCK_H
+
+// Safe TSA-facing read-write lock backed by pthread_rwlock_t.
+// All platform operations stay inside this module's _Unsafe boundary.
+
+#include "tsa.th"
+#include <pthread.h>
+#include <stdlib.h>
+
+_Owned struct RwLock {
+_Private:
+    pthread_rwlock_t raw;
+    _Unsafe void read_lock_unsafe(const This *_Borrow this) ACQUIRE_SHARED(*this) NO_THREAD_SAFETY_ANALYSIS;
+    _Unsafe void read_unlock_unsafe(const This *_Borrow this) RELEASE_SHARED(*this) NO_THREAD_SAFETY_ANALYSIS;
+    _Unsafe void write_lock_unsafe(const This *_Borrow this) ACQUIRE(*this) NO_THREAD_SAFETY_ANALYSIS;
+    _Unsafe void write_unlock_unsafe(const This *_Borrow this) RELEASE(*this) NO_THREAD_SAFETY_ANALYSIS;
+
+_Public:
+    _Safe RwLock new(void);
+    _Unsafe void init_static_unsafe(const This *_Borrow this);
+    _Safe void read_lock(const This *_Borrow this) ACQUIRE_SHARED(*this);
+    _Safe void read_unlock(const This *_Borrow this) RELEASE_SHARED(*this);
+    _Safe void write_lock(const This *_Borrow this) ACQUIRE(*this);
+    _Safe void write_unlock(const This *_Borrow this) RELEASE(*this);
+
+    ~RwLock(RwLock this) {
+        _Unsafe {
+            if (pthread_rwlock_destroy(&this.raw) != 0)
+                abort();
+        }
+    }
+} CAPABILITY("rwlock");
+
+// Declare a static-storage RwLock and initialize it before main. A declaration
+// macro is required because _Safe aggregate construction must not expose raw.
+#define TC_RWLOCK_CONCAT_INNER(a, b) a##b
+#define TC_RWLOCK_CONCAT(a, b) TC_RWLOCK_CONCAT_INNER(a, b)
+#define RWLOCK_STATIC_INIT(name)                                           \
+    RwLock name;                                                           \
+    static void TC_RWLOCK_CONCAT(tc_rwlock_static_init_, name)(void)         \
+        __attribute__((constructor));                                      \
+    static void TC_RWLOCK_CONCAT(tc_rwlock_static_init_, name)(void) {       \
+        name.init_static_unsafe();                                         \
+    }
+
+_Safe RwLock RwLock::new(void) {
+    _Unsafe {
+        RwLock rw = {0};
+        if (pthread_rwlock_init(&rw.raw, NULL) != 0)
+            abort();
+        return rw;
+    }
+}
+
+_Unsafe void RwLock::init_static_unsafe(const This *_Borrow this) {
+    RwLock *rw = (RwLock *)(void *)this;
+    if (pthread_rwlock_init(&rw->raw, NULL) != 0)
+        abort();
+}
+
+_Unsafe void RwLock::read_lock_unsafe(const This *_Borrow this)
+    ACQUIRE_SHARED(*this) NO_THREAD_SAFETY_ANALYSIS {
+    RwLock *rw = (RwLock *)(void *)this;
+    if (pthread_rwlock_rdlock(&rw->raw) != 0)
+        abort();
+}
+
+_Unsafe void RwLock::read_unlock_unsafe(const This *_Borrow this)
+    RELEASE_SHARED(*this) NO_THREAD_SAFETY_ANALYSIS {
+    RwLock *rw = (RwLock *)(void *)this;
+    if (pthread_rwlock_unlock(&rw->raw) != 0)
+        abort();
+}
+
+_Unsafe void RwLock::write_lock_unsafe(const This *_Borrow this)
+    ACQUIRE(*this) NO_THREAD_SAFETY_ANALYSIS {
+    RwLock *rw = (RwLock *)(void *)this;
+    if (pthread_rwlock_wrlock(&rw->raw) != 0)
+        abort();
+}
+
+_Unsafe void RwLock::write_unlock_unsafe(const This *_Borrow this)
+    RELEASE(*this) NO_THREAD_SAFETY_ANALYSIS {
+    RwLock *rw = (RwLock *)(void *)this;
+    if (pthread_rwlock_unlock(&rw->raw) != 0)
+        abort();
+}
+
+_Safe void RwLock::read_lock(const This *_Borrow this) ACQUIRE_SHARED(*this) {
+    _Unsafe {
+        this->read_lock_unsafe();
+    }
+}
+
+_Safe void RwLock::read_unlock(const This *_Borrow this) RELEASE_SHARED(*this) {
+    _Unsafe {
+        this->read_unlock_unsafe();
+    }
+}
+
+_Safe void RwLock::write_lock(const This *_Borrow this) ACQUIRE(*this) {
+    _Unsafe {
+        this->write_lock_unsafe();
+    }
+}
+
+_Safe void RwLock::write_unlock(const This *_Borrow this) RELEASE(*this) {
+    _Unsafe {
+        this->write_unlock_unsafe();
+    }
+}
+
+#endif /* TC_RWLOCK_H */

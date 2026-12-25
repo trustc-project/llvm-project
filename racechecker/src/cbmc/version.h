@@ -1,0 +1,2 @@
+#define CBMC_VERSION "4.9"
+#define YOGAR_CBMC_VERSION "1.1.0"

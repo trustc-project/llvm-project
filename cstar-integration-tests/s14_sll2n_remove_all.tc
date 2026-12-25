@@ -1,0 +1,238 @@
+// verify_all: expect-vcs=0
+// Source: SVCOMP `list-simple/sll2n_remove_all.c`.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "userlib_v3/proof_patterns.th"
+#include "userlib_v3/array.th"
+
+struct ms_node {
+  int data;
+  struct ms_node *next;
+};
+
+[[tc::global(
+static int _Tms_node = (new_const("Tms_node", `:struct_name`), 0);
+static int _Fdata = (new_const("Fdata", `:field`), 0);
+static int _Fnext = (new_const("Fnext", `:field`), 0);
+
+static int _ms_node_token =
+    (new_const("ms_node_token", `:addr->hprop`), 0);
+static int _ms_node_token_export =
+    cst_add_const_to_header(`ms_node_token:addr->hprop`);
+
+thm ms_sll_def = cst_new_rec_definition(
+    "ms_sll",
+    get_theorem_by_name("num_RECURSION"),
+    `
+      (ms_sll p 0 = fact(p == 0i)) &&
+      (ms_sll p (SUC n) =
+        (fact(~(p == 0i)) ** exists q pay.
+           ms_node_token p **
+           data_at (field_addr p Tms_node Fdata) Tint pay **
+           data_at (field_addr p Tms_node Fnext) Tptr q **
+           ms_sll q n))
+    `,
+    `:addr->num->hprop`);
+
+static int _ms_sll_export =
+    cst_add_const_to_header(`ms_sll:addr->num->hprop`);
+
+static thm MS_NUM_ZERO = num_of_int_of_num_rule(`0:num`);
+)]];
+
+[[tc::function(
+thm ms_fold_sll_nil_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(MS_NUM_ZERO, ms_sll_def)));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(ms_fold_sll_nil,
+    term_list_n(0),
+    TERM_LIST(`emp`),
+    term_list_n(0),
+    `ms_sll 0i (num_of_int 0i)`
+);
+)]];
+
+[[tc::function(
+thm ms_unfold_sll_empty_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INIT_SLTAC(root)[0];
+  g = CONV_WITH_ASMP_SLTAC(g, rewrite_conv, THM_LIST(MS_NUM_ZERO, ms_sll_def));
+  g = AUTO_FRAME_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(ms_unfold_sll_empty,
+    TERM_LIST(`p:addr`),
+    TERM_LIST(`ms_sll (KEY p) (KEY (num_of_int 0i))`),
+    term_list_n(0),
+    `fact(p == 0i)`
+);
+)]];
+
+[[tc::function(
+thm ms_unfold_sll_cons_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INIT_SLTAC(root)[0];
+  g = CONV_WITH_ASMP_SLTAC(g, rewrite_conv, THM_LIST(ms_sll_def));
+  g = AUTO_HANT_DESTRUCT_SLTAC(g)[0];
+  g = LIST_EXISTS_SLTAC(g, TERM_LIST(`q:addr`, `pay:int`));
+  g = AUTO_FRAME_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(ms_unfold_sll_cons,
+    TERM_LIST(`p:addr`, `m:num`),
+    TERM_LIST(`ms_sll (KEY p) (KEY (SUC m))`),
+    term_list_n(0),
+    `exists q pay.
+       fact(~(p == 0i)) **
+       ms_node_token p **
+       data_at (field_addr p Tms_node Fdata) Tint pay **
+       data_at (field_addr p Tms_node Fnext) Tptr q **
+       ms_sll q m`
+);
+)]];
+
+[[tc::function(
+thm ms_fold_sll_cons_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INIT_SLTAC(root)[0];
+  g = CONV_WITH_ASMP_SLTAC(g, rewrite_conv, THM_LIST(ms_sll_def));
+  g = CLEAN_SLTAC(g);
+  g = LIST_EXISTS_SLTAC(g, TERM_LIST(`q:addr`, `pay:int`));
+  g = AUTO_FRAME_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(ms_fold_sll_cons,
+    TERM_LIST(`p:addr`, `m:num`),
+    TERM_LIST(
+      `ms_node_token (KEY p)`,
+      `data_at (field_addr (KEY p) Tms_node Fdata) Tint (CAPTURE (pay:int))`,
+      `data_at (field_addr (KEY p) Tms_node Fnext) Tptr (CAPTURE (q:addr))`,
+      `ms_sll (KEY q) (KEY m)`),
+    TERM_LIST(`~(p == 0i)`),
+    `ms_sll p (SUC m)`
+);
+)]];
+
+_Unsafe struct ms_node *ms_node_malloc(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`fact(~(__return == 0i))`,
+         `ms_node_token __return`,
+         `undef_data_at (field_addr __return Tms_node Fdata) Tint`,
+         `undef_data_at (field_addr __return Tms_node Fnext) Tptr`)))]]
+;
+
+_Unsafe void ms_node_free(struct ms_node *p)
+  [[tc::params(`pay:int`, `q:addr`)]]
+  [[tc::requires(Hconj(TERM_LIST(`fact(~(p == 0i))`,
+          `ms_node_token p`,
+          `data_at (field_addr p Tms_node Fdata) Tint pay`,
+          `data_at (field_addr p Tms_node Fnext) Tptr q`)))]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Safe void reach_error(void)
+  [[tc::requires(`fact(0i == 1i)`)]]
+  [[tc::ensures(`fact(0i == 1i)`)]]
+;
+
+_Unsafe struct ms_node *ms_node_create(int datum)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`fact(~(__return == 0i))`,
+         `ms_node_token __return`,
+         `data_at (field_addr __return Tms_node Fdata) Tint datum`,
+         `data_at (field_addr __return Tms_node Fnext) Tptr 0i`)))]]
+{
+  struct ms_node *temp = ms_node_malloc();
+  temp->next = (void *)0;
+  temp->data = datum;
+  return temp;
+}
+
+_Unsafe struct ms_node *ms_sll_push(struct ms_node *node, struct ms_node *head)
+  [[tc::params(`pay:int`, `old_next:addr`, `m:num`)]]
+  [[tc::requires(Hconj(TERM_LIST(`fact(~(node == 0i))`,
+          `ms_node_token node`,
+          `data_at (field_addr node Tms_node Fdata) Tint pay`,
+          `data_at (field_addr node Tms_node Fnext) Tptr old_next`,
+          `ms_sll head m`)))]]
+  [[tc::ensures(`ms_sll __return (SUC m)`)]]
+{
+  node->next = head;
+  [[tc::proof(apply_operation_st(ms_fold_sll_cons,
+                           TERM_LIST(`node__pre:addr`, `m:num`));)]];
+  return node;
+}
+
+_Unsafe struct ms_node *ms_sll_create2(int datum)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`ms_sll __return (SUC (SUC (num_of_int 0i)))`)]]
+{
+  struct ms_node *head = (void *)0;
+  [[tc::proof(apply_operation_st(ms_fold_sll_nil, term_list_n(0));)]];
+
+  head = ms_sll_push(ms_node_create(datum), head);
+  head = ms_sll_push(ms_node_create(datum), head);
+
+  return head;
+}
+
+_Unsafe void ms_sll_remove_first(struct ms_node **head)
+  [[tc::params(`m:num`, `head0:addr`)]]
+  [[tc::requires(Hconj(TERM_LIST(`data_at head Tptr head0`,
+          `ms_sll head0 (SUC m)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`head1:addr`),
+    TERM_LIST(`data_at head Tptr head1`,
+    `ms_sll head1 m`)))]]
+{
+  [[tc::proof(apply_operation_st(ms_unfold_sll_cons,
+                           TERM_LIST(`head0:addr`, `m:num`));)]];
+
+  struct ms_node *first = *head;
+  struct ms_node *temp = first->next;
+  ms_node_free(first);
+  *head = temp;
+}
+
+_Unsafe struct ms_node *ms_sll_empty_head(struct ms_node *head)
+  [[tc::requires(`ms_sll head (num_of_int 0i)`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+  [[tc::proof(apply_operation_st(ms_unfold_sll_empty,
+                           TERM_LIST(`head__pre:addr`));)]];
+  return head;
+}
+
+_Unsafe int sll2n_remove_all_main(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+  struct ms_node *s = ms_sll_create2(1);
+
+  ms_sll_remove_first(&s);
+  ms_sll_remove_first(&s);
+
+  if (ms_sll_empty_head(s) != (void *)0)
+  {
+    reach_error();
+  }
+  else
+  {
+  }
+
+  return 0;
+}

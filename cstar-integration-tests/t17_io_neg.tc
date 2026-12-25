@@ -1,0 +1,276 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t17_io_pos.tc: in write_int, `int r = -1;` is mutated to
+// `int r = 0;`, so pre-sets r to “success”, so the write loop never runs and the trace is not extended with IOWrite v.
+#include "userlib_v1/common.th"
+#include "operational/operational.th"
+#include "operational/proof_patterns.th"
+
+[[tc::global(
+static size_t _io_axioms_before = vector_size(get_all_axioms());
+
+indtype _io_event_ty =
+    new_datatype_definition("io_event = IORead int | IOWrite int");
+int _io_event_type_export = cst_add_type_to_header("io_event", 0);
+int _IORead_export = cst_add_const_to_header(`IORead:int->io_event`);
+int _IOWrite_export = cst_add_const_to_header(`IOWrite:int->io_event`);
+int _append_export = cst_add_const_to_header(
+    `APPEND:(io_event)list->(io_event)list->(io_event)list`);
+
+int _io_trace_const =
+    (new_const("io_trace", `:(io_event)list->hprop`), 0);
+int _io_trace_export =
+    cst_add_const_to_header(`io_trace:(io_event)list->hprop`);
+
+thm io_read_result_def = new_fun_definition(
+    `io_read_result (tr:(io_event)list) (r:int) : hprop =
+       (if r == --1i then io_trace tr
+        else (fact(0i <= r && r <= 255i) **
+              io_trace (tr ++ [IORead r])))`);
+int _io_read_result_export = cst_add_const_to_header(`io_read_result`);
+
+thm io_write_result_def = new_fun_definition(
+    `io_write_result (tr:(io_event)list) (c:int) (r:int) : hprop =
+       (if r == --1i then io_trace tr
+        else (fact(r == c) **
+              io_trace (tr ++ [IOWrite c])))`);
+int _io_write_result_export = cst_add_const_to_header(`io_write_result`);
+)]];
+
+_Safe int io_try_getchar(void)
+    [[tc::params(`tr:(io_event)list`)]]
+    [[tc::requires(`io_trace tr`)]]
+    [[tc::ensures(`io_read_result tr __return`)]]
+;
+
+_Safe int io_try_putchar(int c)
+    [[tc::params(`tr:(io_event)list`)]]
+    [[tc::requires(`io_trace tr ** fact(0i <= c && c <= 255i)`)]]
+    [[tc::ensures(`io_write_result tr c __return`)]]
+;
+
+[[tc::function(
+static thm mk_read_begin_view(void) {
+  thm unfolded = apply_conversion(
+      rewrite_conv(THM_LIST(io_read_result_def)),
+      `io_read_result (tr:(io_event)list) (--1i)`);
+  return genl_rule(TERM_LIST(`tr:(io_event)list`), sym_rule(unfolded));
+}
+)]];
+
+[[tc::global(
+thm read_begin_view = mk_read_begin_view();
+)]];
+
+[[tc::function(
+thm read_begin_proof(const term goal_tm) {
+  return prove_open_view_operation(goal_tm, read_begin_view);
+}
+)]];
+
+[[tc::global(
+decl_operation(read_begin,
+    TERM_LIST(`tr:(io_event)list`),
+    TERM_LIST(`io_trace tr`),
+    term_list_n(0),
+    `io_read_result tr (--1i)`);
+)]];
+
+[[tc::function(
+static thm mk_read_retry_view(void) {
+  thm case_eq = assume_rule(`(rv_:int) == --1i`);
+  thm unfolded = apply_conversion(
+      rewrite_conv(THM_LIST(io_read_result_def, case_eq)),
+      `io_read_result (tr:(io_event)list) (rv_:int)`);
+  thm implied = disch_rule(`(rv_:int) == --1i`, unfolded);
+  return genl_rule(TERM_LIST(`tr:(io_event)list`, `rv_:int`), implied);
+}
+)]];
+
+[[tc::global(
+thm read_retry_view = mk_read_retry_view();
+)]];
+
+[[tc::function(
+thm read_retry_proof(const term goal_tm) {
+  return prove_open_view_operation(goal_tm, read_retry_view);
+}
+)]];
+
+[[tc::global(
+decl_operation(read_retry,
+    TERM_LIST(`tr:(io_event)list`),
+    TERM_LIST(`io_read_result tr (CAPTURE rv_)`),
+    TERM_LIST(`(rv_:int) == --1i`),
+    `io_trace tr`);
+)]];
+
+[[tc::function(
+static thm mk_read_success_view(void) {
+  thm case_eq = assume_rule(`~((rv_:int) == --1i)`);
+  thm unfolded = apply_conversion(
+      rewrite_conv(THM_LIST(io_read_result_def, case_eq)),
+      `io_read_result (tr:(io_event)list) (rv_:int)`);
+  thm implied = disch_rule(`~((rv_:int) == --1i)`, unfolded);
+  return genl_rule(TERM_LIST(`tr:(io_event)list`, `rv_:int`), implied);
+}
+)]];
+
+[[tc::global(
+thm read_success_view = mk_read_success_view();
+)]];
+
+[[tc::function(
+thm read_success_proof(const term goal_tm) {
+  return prove_open_view_operation(goal_tm, read_success_view);
+}
+)]];
+
+[[tc::global(
+decl_operation(read_success,
+    TERM_LIST(`tr:(io_event)list`),
+    TERM_LIST(`io_read_result tr (CAPTURE rv_)`),
+    TERM_LIST(`~((rv_:int) == --1i)`),
+    `fact(0i <= rv_ && rv_ <= 255i) ** io_trace (tr ++ [IORead rv_])`);
+)]];
+
+[[tc::function(
+static thm mk_write_begin_view(void) {
+  thm unfolded = apply_conversion(
+      rewrite_conv(THM_LIST(io_write_result_def)),
+      `io_write_result (tr:(io_event)list) (v:int) (--1i)`);
+  return genl_rule(TERM_LIST(`tr:(io_event)list`, `v:int`), sym_rule(unfolded));
+}
+)]];
+
+[[tc::global(
+thm write_begin_view = mk_write_begin_view();
+)]];
+
+[[tc::function(
+thm write_begin_proof(const term goal_tm) {
+  return prove_open_view_operation(goal_tm, write_begin_view);
+}
+)]];
+
+[[tc::global(
+decl_operation(write_begin,
+    TERM_LIST(`tr:(io_event)list`, `v:int`),
+    TERM_LIST(`io_trace tr`),
+    term_list_n(0),
+    `io_write_result tr v (--1i)`);
+)]];
+
+[[tc::function(
+static thm mk_write_retry_view(void) {
+  thm case_eq = assume_rule(`(rv_:int) == --1i`);
+  thm unfolded = apply_conversion(
+      rewrite_conv(THM_LIST(io_write_result_def, case_eq)),
+      `io_write_result (tr:(io_event)list) (v:int) (rv_:int)`);
+  thm implied = disch_rule(`(rv_:int) == --1i`, unfolded);
+  return genl_rule(TERM_LIST(`tr:(io_event)list`, `v:int`, `rv_:int`), implied);
+}
+)]];
+
+[[tc::global(
+thm write_retry_view = mk_write_retry_view();
+)]];
+
+[[tc::function(
+thm write_retry_proof(const term goal_tm) {
+  return prove_open_view_operation(goal_tm, write_retry_view);
+}
+)]];
+
+[[tc::global(
+decl_operation(write_retry,
+    TERM_LIST(`tr:(io_event)list`, `v:int`),
+    TERM_LIST(`io_write_result tr v (CAPTURE rv_)`),
+    TERM_LIST(`(rv_:int) == --1i`),
+    `io_trace tr`);
+)]];
+
+[[tc::function(
+static thm mk_write_success_view(void) {
+  thm case_eq = assume_rule(`~((rv_:int) == --1i)`);
+  thm unfolded = apply_conversion(
+      rewrite_conv(THM_LIST(io_write_result_def, case_eq)),
+      `io_write_result (tr:(io_event)list) (v:int) (rv_:int)`);
+  thm implied = disch_rule(`~((rv_:int) == --1i)`, unfolded);
+  return genl_rule(TERM_LIST(`tr:(io_event)list`, `v:int`, `rv_:int`), implied);
+}
+)]];
+
+[[tc::global(
+thm write_success_view = mk_write_success_view();
+)]];
+
+[[tc::function(
+thm write_success_proof(const term goal_tm) {
+  return prove_open_view_operation(goal_tm, write_success_view);
+}
+)]];
+
+[[tc::global(
+decl_operation(write_success,
+    TERM_LIST(`tr:(io_event)list`, `v:int`),
+    TERM_LIST(`io_write_result tr v (CAPTURE rv_)`),
+    TERM_LIST(`~((rv_:int) == --1i)`),
+    `fact(rv_ == v) ** io_trace (tr ++ [IOWrite v])`);
+)]];
+
+[[tc::global(
+int _IO_AUDIT = audit_closed_proof_unit(
+    "io", _io_axioms_before,
+    THM_LIST(read_begin_view, read_retry_view, read_success_view,
+             write_begin_view, write_retry_view, write_success_view));
+)]];
+
+_Safe int read_int(void)
+    [[tc::params(`tr:(io_event)list`)]]
+    [[tc::requires(`io_trace tr`)]]
+    [[tc::ensures(`fact(0i <= __return && __return <= 255i) **
+                    io_trace (tr ++ [IORead __return])`)]]
+{
+  int r = -1;
+  [[tc::proof(
+    apply_operation_st(read_begin, TERM_LIST(`tr:(io_event)list`));
+  )]];
+  while (r == -1)
+      [[tc::invariant(`exists rv. data_at r__addr Tint rv ** io_read_result tr rv`)]]
+  {
+    [[tc::proof(
+      apply_operation_st(read_retry, TERM_LIST(`tr:(io_event)list`));
+    )]];
+    r = io_try_getchar();
+  }
+  [[tc::proof(
+    apply_operation_st(read_success, TERM_LIST(`tr:(io_event)list`));
+  )]];
+  return r;
+}
+
+_Safe void write_int(int v)
+    [[tc::params(`tr:(io_event)list`)]]
+    [[tc::requires(`io_trace tr ** fact(0i <= v && v <= 255i)`)]]
+    [[tc::ensures(`io_trace (tr ++ [IOWrite v])`)]]
+{
+  int r = 0;
+  [[tc::proof(
+    apply_operation_st(write_begin, TERM_LIST(`tr:(io_event)list`, `v__pre:int`));
+  )]];
+  while (r == -1)
+      [[tc::invariant(`exists rv. data_at r__addr Tint rv **
+                          data_at v__addr Tint v__pre **
+                          io_write_result tr v__pre rv **
+                          fact(0i <= v__pre && v__pre <= 255i)`)]]
+  {
+    [[tc::proof(
+      apply_operation_st(write_retry, TERM_LIST(`tr:(io_event)list`, `v__pre:int`));
+    )]];
+    r = io_try_putchar(v);
+  }
+  [[tc::proof(
+    apply_operation_st(write_success, TERM_LIST(`tr:(io_event)list`, `v__pre:int`));
+  )]];
+}

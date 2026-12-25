@@ -1,0 +1,260 @@
+#pragma once
+
+#include "ra.th"
+
+[[tc::global(
+indtype bot_type = new_datatype_definition("bot = RA_E A | RA_BOT");
+int _ra_bot_type = cst_add_type_to_header("bot", 1);
+int _ra_E_reg = cst_add_const_to_header(`RA_E:A->(A)bot`);
+int _ra_BOT_reg = cst_add_const_to_header(`RA_BOT:(A)bot`);
+
+thm bot_prod_def = cst_new_fun_definition(
+    "bot_prod",
+    `bot_prod (prod: A->A->A) (RA_BOT: (A)bot) (bo: (A)bot) = bo
+    && bot_prod prod (RA_E (a: A)) (RA_BOT: (A)bot) = RA_E a
+    && bot_prod prod (RA_E (a: A)) (RA_E (bi: A)) = RA_E (prod a bi)`,
+    `: (A->A->A)->(A)bot->(A)bot->(A)bot`
+);
+
+thm bot_valid_def = cst_new_fun_definition(
+    "bot_valid",
+    `bot_valid (valid: A->bool) (RA_BOT: (A)bot) = T
+    && bot_valid valid (RA_E (a: A)) = valid a`,
+    `: (A->bool)->(A)bot->bool`
+);
+
+static thm _bot_pcm_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm bot_pcm_lift(thm is_pcs)
+{
+    if(IS_NULL(_bot_pcm_lift))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(prod: A->A->A) (valid: A->bool).
+                is_pcs prod valid
+                ==> is_pcm
+                    (bot_prod prod)
+                    (bot_valid valid)
+                    (RA_BOT: (A)bot)`
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+
+        g = CONV_TAC(g, rewrite_conv(THM_LIST(is_pcm_def)));
+        gnode_list top = CONJ_TAC(g);
+        gnode lifted_pcs = top[0];
+        gnode_list unit_parts = CONJ_TAC(top[1]);
+
+        thm_list lift_rules = THM_LIST(
+            is_pcs_def, bot_prod_def, bot_valid_def,
+            get_datatype_distinctness("bot")
+        );
+
+        REWRITE_MESON_TAC(unit_parts[0], lift_rules);
+        REWRITE_MESON_TAC(unit_parts[1], lift_rules);
+
+        lifted_pcs = CONV_TAC(lifted_pcs, rewrite_conv(THM_LIST(is_pcs_def)));
+        gnode_list pcs_parts1 = CONJ_TAC(lifted_pcs);
+        gnode assoc = pcs_parts1[0];
+        gnode_list pcs_parts2 = CONJ_TAC(pcs_parts1[1]);
+        gnode comm = pcs_parts2[0];
+        gnode valid_down = pcs_parts2[1];
+
+        assoc = AUTO_INTROS_TAC(assoc);
+        gnode_list assoc_cases = LIST_GNODE(assoc);
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `a:(A)bot`, "Ca");
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `b:(A)bot`, "Cb");
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `c:(A)bot`, "Cc");
+        REWRITE_MESON_ALL_TAC(assoc_cases, lift_rules);
+
+        comm = AUTO_INTROS_TAC(comm);
+        gnode_list comm_cases = LIST_GNODE(comm);
+        comm_cases = CASES_LIST_TAC(comm_cases, `a:(A)bot`, "Ca");
+        comm_cases = CASES_LIST_TAC(comm_cases, `b:(A)bot`, "Cb");
+        REWRITE_MESON_ALL_TAC(comm_cases, lift_rules);
+
+        valid_down = GEN_TAC(valid_down, "a");
+        valid_down = GEN_TAC(valid_down, "b");
+        valid_down = DISCH_TAC(valid_down, "Hvalid");
+        gnode_list valid_cases = LIST_GNODE(valid_down);
+        valid_cases = CASES_LIST_TAC(valid_cases, `a:(A)bot`, "Ca");
+        valid_cases = CASES_LIST_TAC(valid_cases, `b:(A)bot`, "Cb");
+        REWRITE_MESON_ALL_TAC(valid_cases, lift_rules);
+
+        _bot_pcm_lift = gnode_prove(root);
+    }
+    return match_mp_rule(_bot_pcm_lift, is_pcs);
+}
+)]];
+
+
+[[tc::function(
+thm get_bot_update(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) a B.
+            is_pcs prod valid
+            ==> (?b. B b && valid b)
+            ==> frame_preserve prod valid a B
+            ==> frame_preserve
+                (bot_prod prod)
+                (bot_valid valid)
+                (RA_E a)
+                (\x. ?b. B b && x = RA_E b)`
+    );
+    gnode g = GEN_TAC(root, "prod");
+    g = GEN_TAC(g, "valid");
+    g = GEN_TAC(g, "a");
+    g = GEN_TAC(g, "B");
+    g = DISCH_TAC(g, "Hpcs");
+    g = DISCH_TAC(g, "Htarget");
+    g = DISCH_TAC(g, "Hupdate");
+    g = CONV_TAC(g, rewrite_conv(THM_LIST(frame_preserve_def)));
+    g = GEN_TAC(g, "frame");
+    g = DISCH_TAC(g, "Hvalid_lift");
+
+    gnode_list cases = CASES_TAC(g, `frame:(A)bot`, "Cframe");
+    REWRITE_MESON_ALL_TAC(
+        cases,
+        THM_LIST(
+            frame_preserve_def,
+            bot_prod_def,
+            bot_valid_def,
+            get_datatype_distinctness("bot")
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm bot_update = get_bot_update();
+)]];
+
+[[tc::function(
+thm get_bot_update_singleton(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) a b.
+            is_pcs prod valid
+            ==> valid b
+            ==> frame_preserve_singleton prod valid a b
+            ==> frame_preserve_singleton
+                (bot_prod prod)
+                (bot_valid valid)
+                (RA_E a)
+                (RA_E b)`
+    );
+    gnode g = GEN_TAC(root, "prod");
+    g = GEN_TAC(g, "valid");
+    g = GEN_TAC(g, "a");
+    g = GEN_TAC(g, "b");
+    g = DISCH_TAC(g, "Hpcs");
+    g = DISCH_TAC(g, "Hvalid_b");
+    g = DISCH_TAC(g, "Hupdate");
+    g = CONV_TAC(g, rewrite_conv(THM_LIST(frame_preserve_singleton_singleton_eq)));
+    g = GEN_TAC(g, "frame");
+    g = DISCH_TAC(g, "Hvalid_lift");
+
+    gnode_list cases = CASES_TAC(g, `frame:(A)bot`, "Cframe");
+    REWRITE_MESON_ALL_TAC(
+        cases,
+        THM_LIST(
+            frame_preserve_singleton_singleton_eq,
+            bot_prod_def,
+            bot_valid_def,
+            get_datatype_distinctness("bot")
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm bot_update_singleton = get_bot_update_singleton();
+
+
+static thm bot_payload_def = cst_new_fun_definition(
+    "bot_payload",
+    `bot_payload (default: A) (RA_E (a: A)) = a
+    && bot_payload default (RA_BOT: (A)bot) = default`,
+    `: A->(A)bot->A`
+);
+
+thm bot_RA_E_inj = meson_solver(
+    THM_LIST(bot_payload_def),
+    `!(x: A) y. RA_E x = RA_E y ==> x = y`
+);
+
+thm bot_RA_E_not_BOT = meson_solver(
+    THM_LIST(get_datatype_distinctness("bot")),
+    `!(x: A). RA_E x = RA_BOT ==> F`
+);
+
+thm bot_valid_inv = meson_solver(
+    THM_LIST(
+        bot_valid_def,
+        get_datatype_cases("bot"),
+        get_datatype_distinctness("bot")
+    ),
+    `!(valid: A->bool) x.
+        bot_valid valid x
+        <=>
+        x = RA_BOT || (?a. x = RA_E a && valid a)`
+);
+
+thm bot_incl_bot = meson_solver(
+    THM_LIST(pcs_incl_def, bot_prod_def),
+    `!(prod: A->A->A) x.
+        pcs_incl (bot_prod prod) RA_BOT x`
+);
+
+thm bot_incl_elem = meson_solver(
+    THM_LIST(pcs_incl_def, bot_prod_def),
+    `!(prod: A->A->A) a b.
+        pcs_incl prod a b ==> pcs_incl (bot_prod prod) (RA_E a) (RA_E b)`
+);
+)]];
+
+[[tc::function(
+thm get_bot_incl_cases(void)
+{
+    thm_list rules = THM_LIST(
+        pcs_incl_def,
+        bot_prod_def,
+        bot_RA_E_inj,
+        get_datatype_cases("bot"),
+        get_datatype_distinctness("bot")
+    );
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) a b.
+            pcs_incl (bot_prod prod) a b
+            <=>
+            (a = RA_BOT ||
+             (?ai bi.
+                a = RA_E ai &&
+                b = RA_E bi &&
+                (ai = bi || pcs_incl prod ai bi)))`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list gs = EQ_TAC(g);
+
+    gnode fwd = CONV_TAC(gs[0], rewrite_conv(THM_LIST(pcs_incl_def)));
+    fwd = AUTO_INTROS_TAC(fwd);
+    fwd = ASMP_EXISTS_TAC(fwd, "H", "frame");
+    gnode_list fwd_cases = LIST_GNODE(fwd);
+    fwd_cases = CASES_LIST_TAC(fwd_cases, `a:(A)bot`, "Ca");
+    fwd_cases = CASES_LIST_TAC(fwd_cases, `frame:(A)bot`, "Cframe");
+    REWRITE_MESON_ALL_TAC(fwd_cases, rules);
+
+    gnode rev = CONV_TAC(gs[1], rewrite_conv(THM_LIST(pcs_incl_def)));
+    REWRITE_MESON_TAC(rev, rules);
+
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm bot_incl_cases = get_bot_incl_cases();
+)]];

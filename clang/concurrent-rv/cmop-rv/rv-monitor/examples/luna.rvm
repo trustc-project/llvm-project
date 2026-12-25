@@ -1,0 +1,12 @@
+luna() {
+	event C(char* loc){}
+	event D(char* loc){}
+	cfg: S->C S D | S S | C S | epsilon
+
+	@fail
+	{
+		std::cout<<"error occurs!"<<std::endl;
+
+	}
+
+}

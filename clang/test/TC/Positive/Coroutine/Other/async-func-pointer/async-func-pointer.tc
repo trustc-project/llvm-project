@@ -1,0 +1,26 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-tc %S/../../../../../../lib/Headers/tc_include/future.th -o %T/future.h
+// RUN: %clang -rewrite-tc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include "future.th"
+#include <stdlib.h>
+
+typedef _Trait Future<int>* (*pollFunc) (); // triger point 1, do not change
+
+typedef struct EQueueFunc {
+    pollFunc func;
+} EQueueFunc;
+
+
+_Async void f() { // triger point 2, do not change
+    EQueueFunc f;
+    _Await f.func();
+}
+
+int main() {
+  return 0;
+}

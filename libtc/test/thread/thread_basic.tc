@@ -1,0 +1,32 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include "thread.th"
+#include "trustc_safety.th"
+#include <assert.h>
+#include <stdio.h>
+
+struct AddArgs {
+    int left;
+    int right;
+};
+
+_Safe int worker(struct AddArgs arg) {
+    int sum = arg.left + arg.right;
+    return sum;
+}
+
+_Safe int main(void) {
+    Thread<struct AddArgs, int> t =
+        result_unwrap(Thread<struct AddArgs, int>::new(worker, (struct AddArgs){
+            .left = 10,
+            .right = 32,
+        }));
+
+    int r = result_unwrap(t.join());
+    _Unsafe { assert(r == 42); }
+
+    _Unsafe { printf("All thread_basic tests passed\n"); }
+    return 0;
+}

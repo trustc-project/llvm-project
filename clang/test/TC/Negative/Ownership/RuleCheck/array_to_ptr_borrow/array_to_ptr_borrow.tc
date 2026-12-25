@@ -1,0 +1,8 @@
+// RUN: %clang_cc1 -verify %s
+
+int bar(void* _Borrow ptr);
+
+void foo(void) {
+  int array[10];
+  bar(array); // expected-error {{incompatible _Borrow types, cannot cast 'int[10]' to 'void *_Borrow'}}
+}

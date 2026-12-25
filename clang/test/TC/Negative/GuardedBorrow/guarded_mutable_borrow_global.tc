@@ -1,0 +1,25 @@
+// RUN: %clang_cc1 -verify %s
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+#define EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
+
+_Owned struct Mutex {
+_Public:
+  int state;
+} __attribute__((capability("mutex")));
+
+_Safe void Mutex::lock(const This *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void Mutex::unlock(const This *_Borrow this)
+    __attribute__((release_capability(*this)));
+
+Mutex GLOBAL_MUTEX = { .state = 0 };
+int GUARDED_GLOBAL GUARDED_BY(GLOBAL_MUTEX);
+
+_Safe int guarded_mutable_borrow_cannot_cross_unlock(void)
+    EXCLUDES(GLOBAL_MUTEX) {
+  GLOBAL_MUTEX.lock();
+  int *_Borrow p = &_Mut GUARDED_GLOBAL;
+  GLOBAL_MUTEX.unlock(); // expected-error {{borrow of lock-guarded data used after the lock is released}}
+  return *p;
+}

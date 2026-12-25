@@ -1,0 +1,71 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "arc.th"
+#include "sync/spinlock.th"
+#include "thread.th"
+#include "trustc_safety.th"
+#include <assert.h>
+#include <stdio.h>
+#define LOOP 100000
+
+_Owned struct SpinData {
+_Public:
+    SpinLock sl;
+    int counter GUARDED_BY(sl);
+};
+
+_Owned struct SpinArg {
+_Public:
+    Arc<SpinData> data;
+};
+
+int spin_inc(SpinArg arg) {
+    const SpinData *_Borrow d = arg.data.deref();
+    for (int i = 0; i < LOOP; i = i + 1) {
+        d->sl.lock();
+        d->counter = d->counter + 1;
+        d->sl.unlock();
+    }
+    return 0;
+}
+
+int spin_trylock_inc(SpinArg arg) {
+    const SpinData *_Borrow d = arg.data.deref();
+    int success = 0;
+    for (int i = 0; i < LOOP; i = i + 1) {
+        if (d->sl.try_lock()) {
+            d->counter = d->counter + 1;
+            d->sl.unlock();
+            success = success + 1;
+        }
+    }
+    return success;
+}
+
+_Safe int main(void) {
+    _Unsafe { printf("=== SpinLock Test 1: mutual exclusion ===\n"); }
+    {
+        Arc<SpinData> d = Arc<SpinData>::new((SpinData){.sl = SpinLock::new(), .counter = 0});
+        Thread<SpinArg, int> t1 = result_unwrap(Thread<SpinArg, int>::new(spin_inc, (SpinArg){ .data = d.clone() }));
+        Thread<SpinArg, int> t2 = result_unwrap(Thread<SpinArg, int>::new(spin_inc, (SpinArg){ .data = d.clone() }));
+        result_unwrap(t1.join());
+        result_unwrap(t2.join());
+        const SpinData *_Borrow dd = d.deref();
+        dd->sl.lock(); int v = dd->counter; dd->sl.unlock();
+        _Unsafe { printf("  result=%d expected=%d %s\n", v, LOOP*2, v==LOOP*2?"PASS":"FAIL"); assert(v == LOOP*2); }
+    }
+    _Unsafe { printf("=== SpinLock Test 2: try_lock ===\n"); }
+    {
+        Arc<SpinData> d = Arc<SpinData>::new((SpinData){.sl = SpinLock::new(), .counter = 0});
+        Thread<SpinArg, int> t1 = result_unwrap(Thread<SpinArg, int>::new(spin_trylock_inc, (SpinArg){ .data = d.clone() }));
+        Thread<SpinArg, int> t2 = result_unwrap(Thread<SpinArg, int>::new(spin_trylock_inc, (SpinArg){ .data = d.clone() }));
+        int r1 = result_unwrap(t1.join());
+        int r2 = result_unwrap(t2.join());
+        const SpinData *_Borrow dd = d.deref();
+        dd->sl.lock(); int v = dd->counter; dd->sl.unlock();
+        _Unsafe { printf("  counter=%d t1=%d t2=%d %s\n", v, r1, r2, v==(r1+r2)?"PASS":"FAIL"); assert(v == (r1 + r2)); }
+    }
+    _Unsafe { printf("=== All SpinLock tests passed ===\n"); }
+    return 0;
+}

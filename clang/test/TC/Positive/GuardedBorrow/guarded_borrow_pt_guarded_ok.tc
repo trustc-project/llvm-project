@@ -1,0 +1,29 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+//
+// A PT_GUARDED_BY pointee borrow used entirely within the lock interval, or
+// when only a different lock is released, is accepted.
+
+#define PT_GUARDED_BY(x) __attribute__((pt_guarded_by(x)))
+struct Mutex {} __attribute__((capability("mutex")));
+_Safe void struct Mutex::lock(const struct Mutex *_Borrow this) __attribute__((acquire_capability(*this)));
+_Safe void struct Mutex::unlock(const struct Mutex *_Borrow this) __attribute__((release_capability(*this)));
+struct Data { struct Mutex mu; struct Mutex mu2; int *_Owned buf PT_GUARDED_BY(mu); };
+
+// used entirely within the lock
+_Safe void within(struct Data *_Borrow d) {
+    d->mu.lock();
+    int *_Borrow q = &_Mut *d->buf;
+    *q = *q + 1;
+    d->mu.unlock();
+}
+
+// releasing a different lock does not end a pointee borrow bound to mu
+_Safe void other_lock(struct Data *_Borrow d) {
+    d->mu.lock();
+    d->mu2.lock();
+    int *_Borrow q = &_Mut *d->buf;
+    d->mu2.unlock();
+    *q = 1;
+    d->mu.unlock();
+}

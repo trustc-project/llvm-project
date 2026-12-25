@@ -1,0 +1,13 @@
+#include <stdio.h>
+UAF() {
+	event malloc(){}
+	event free(){}
+	event deref(){}
+	ere:  malloc deref* free (malloc deref* free )* deref
+
+	@match
+	{
+		printf("use after free at address!\n");
+	}
+
+}

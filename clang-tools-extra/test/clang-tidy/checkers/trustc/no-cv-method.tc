@@ -1,0 +1,35 @@
+// RUN: %check_clang_tidy %s trustc-nocvmethod %t
+// XFAIL: *
+// Sema diagnoses cv-qualified extension methods before this clang-tidy check
+// can observe a matching TCMethodDecl.
+
+// ===== 违规：为 const 限定类型扩展成员函数 =====
+
+void const int::const_int_method(int* this) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:1: warning: member function cannot be defined for cv-qualified type [trustc-nocvmethod]
+  (void)this;
+}
+
+// ===== 违规：为 volatile 限定类型扩展成员函数 =====
+
+void volatile int::vol_int_method(int* this) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:1: warning: member function cannot be defined for cv-qualified type [trustc-nocvmethod]
+  (void)this;
+}
+
+// ===== 正常：为非 cv-qualified 类型扩展成员函数 =====
+
+void int::normal_int_method(int* this) {
+  (void)this;
+}
+
+// ===== 正常：为 struct 类型扩展成员函数 =====
+
+struct S { int x; };
+void struct S::struct_method(struct S* this) {
+  (void)this;
+}
+
+void const struct S::const_struct_method(struct S* this) {
+  (void)this;
+}

@@ -1,0 +1,210 @@
+// verify_all: expect-vcs=0
+// Source: SVCOMP goblint-regression/06-symbeq_15-list_entry_nr (NoDataRace-Main: no-data-race, TRUE; also valid-memsafety TRUE and no-overflow TRUE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+struct sq {
+    int datum;
+    int mutex;
+    int list;
+};
+
+[[tc::global(
+static int _Tsq = (new_const("Tsq", `:struct_name`), 0);
+static int _Fdatum = (new_const("Fdatum", `:field`), 0);
+static int _Fmutex = (new_const("Fmutex", `:field`), 0);
+static int _Flist = (new_const("Flist", `:field`), 0);
+)]];
+
+#define sq_entry(p) \
+    ((struct sq *)((char *)(p) - (char *)&((struct sq *)0)->list))
+
+[[tc::function(
+static thm mk_sq_container_of(void) {
+    thm eq = apply_conversion(
+        rewrite_conv(THM_LIST(get_theorem_by_name("field_addr_prop"),
+                              get_sizeof_def(),
+                              get_theorem_by_name("INT_ADD_LID"),
+                              get_theorem_by_name("INT_DIV_1"))),
+        `(field_addr (a:addr) Tsq Flist - field_addr 0i Tsq Flist)
+           / sizeof Tchar`);
+    thm ar = int_arith_rule(
+        `((a:int) + field_offset Tsq Flist) - field_offset Tsq Flist
+         == (a:int)`);
+    return gen_rule(`a:addr`, trans_rule(eq, ar));
+}
+)]];
+
+[[tc::global(
+thm SQ_CONTAINER_OF = mk_sq_container_of();
+)]];
+
+[[tc::function(
+static thm mk_sq_field_inj(void) {
+    thm ar = int_arith_rule(
+        `(a1:int) + field_offset Tsq Flist == (a2:int) + field_offset Tsq Flist
+         ==> a1 == a2`);
+    return gen_rule(`a1:addr`, gen_rule(`a2:addr`,
+        rewrite_rule(THM_LIST(gsym_rule(
+            get_theorem_by_name("field_addr_prop"))), ar)));
+}
+)]];
+
+[[tc::global(
+thm SQ_FIELD_INJ = mk_sq_field_inj();
+)]];
+
+[[tc::function(
+thm sq_recover_at(const term p, const term a) {
+    thm hp = assume_rule(`${p:addr} == field_addr ${a:addr} Tsq Flist`);
+    return trans_rule(
+        apply_conversion(once_rewrite_conv(THM_LIST(hp)),
+            `(${p:addr} - field_addr 0i Tsq Flist) / sizeof Tchar`),
+        ispec_rule(a, SQ_CONTAINER_OF));
+}
+)]];
+
+[[tc::global(
+thm sq_inv_def = cst_new_fun_definition(
+    "sq_inv",
+    `sq_inv (a:addr) -|-
+        exists (d:int).
+            data_at (field_addr a Tsq Fdatum) Tint d **
+            fact(0i <= d) ** fact(d <= 1000i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm sq_inv_at(const term a) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`}), sq_inv_def);
+}
+)]];
+
+[[tc::function(
+thm sq_inv_fold_at(const term a, const term w) {
+    thm ent = exists_slrule(
+        `exists (d:int).
+            data_at (field_addr ${a:addr} Tsq Fdatum) Tint d **
+            fact(0i <= d) ** fact(d <= 1000i)`,
+        w,
+        refl_slrule(
+            `data_at (field_addr ${a:addr} Tsq Fdatum) Tint ${w:int} **
+             fact(0i <= ${w:int}) ** fact(${w:int} <= 1000i)`));
+    return trans_slrule(ent, eq2ent(sym_rule(sq_inv_at(a))));
+}
+)]];
+
+[[tc::global(
+thm sqpre_def = cst_new_fun_definition(
+    "sqpre",
+    `sqpre (y:addr) -|- is_lock (field_addr y Tsq Fmutex) (sq_inv y)`,
+    `:addr->hprop`);
+
+thm sqpost_def = cst_new_fun_definition(
+    "sqpost",
+    `sqpost (y:addr) -|- is_lock_frozen (field_addr y Tsq Fmutex) (sq_inv y)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm sqfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int sq_init(struct sq *p, int x)
+    [[tc::requires(Hconj(TERM_LIST(`fact(~(p == 0i))`,
+            `undef_data_at (field_addr p Tsq Fdatum) Tint`,
+            `fact(0i <= x)`, `fact(x <= 1000i)`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock (field_addr p__pre Tsq Fmutex) (sq_inv p__pre)`,
+           `fact(__return == 0i)`)))]]
+{
+    p->datum = x;
+    [[tc::proof(apply_hconv_st(sq_inv_fold_at(`p__pre:addr`, `x__pre:int`));)]];
+    [[tc::where(`RI:hprop`, `sq_inv p__pre`)]]
+    spinlock_create(&_Mut p->mutex);
+    return 0;
+}
+
+_Unsafe int sq_update(int *p)
+    [[tc::params(`a:addr`)]]
+    [[tc::requires(Hconj(TERM_LIST(`fact(p == field_addr a Tsq Flist)`,
+            `is_lock (field_addr a Tsq Fmutex) (sq_inv a)`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock (field_addr a Tsq Fmutex) (sq_inv a)`,
+           `fact(__return == 0i)`)))]]
+{
+    struct sq *s = sq_entry(p);
+    [[tc::proof(substitute_st(sq_recover_at(`p__pre:addr`, `a:addr`));)]];
+
+    spinlock_lock(&_Mut s->mutex);
+    [[tc::proof(apply_hconv_st(eq2ent(sq_inv_at(`a:addr`)));)]];
+
+    int v = s->datum;
+    if (v < 1000) {
+        s->datum = v + 1;
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= d ==> 0i <= d + 1i`));
+            add_fact_st(int_arith_rule(`d < 1000i ==> d + 1i <= 1000i`));
+            apply_hconv_st(sq_inv_fold_at(`a:addr`, `d + 1i`));
+        )]];
+    } else {
+        [[tc::proof(apply_hconv_st(sq_inv_fold_at(`a:addr`, `d:int`));)]];
+    }
+
+    [[tc::where(`RI:hprop`, `sq_inv a`)]]
+    spinlock_unlock(&_Mut s->mutex);
+    return 0;
+}
+
+_Unsafe int sq_tfun(int *x)
+    [[tc::requires(`sqpre x`)]]
+    [[tc::ensures(`sqpost x__pre ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(sqfam_at(sqpre_def, `x__pre:addr`)));)]];
+
+    struct sq *o = (struct sq *)x;
+    sq_update(&o->list);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `field_addr (x__pre:addr) Tsq Fmutex`, `sq_inv x__pre`))));
+        apply_hconv_st(eq2ent(sym_rule(sqfam_at(sqpost_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int sq_main(struct sq *a, int *t1)
+    [[tc::requires(Hconj(TERM_LIST(`fact(~(a == 0i))`,
+            `undef_data_at (field_addr a Tsq Fdatum) Tint`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock (field_addr a__pre Tsq Fmutex) (sq_inv a__pre)`,
+           `sqpost a__pre`,
+           `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 666i`));
+        add_fact_st(int_arith_rule(`666i <= 1000i`));
+    )]];
+    sq_init(a, 666);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`field_addr (a__pre:addr) Tsq Fmutex`, `sq_inv a__pre`),
+            is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(sqfam_at(sqpre_def, `a__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `sqpre`)]]
+    [[tc::where(`Q:addr->hprop`, `sqpost`)]]
+    int c1 = thread_create(t1, sq_tfun, (int *)a);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `field_addr (a__pre:addr) Tsq Fmutex`, `sq_inv a__pre`)));
+    )]];
+
+    sq_update(&a->list);
+
+    thread_join(t1);
+    return 0;
+}

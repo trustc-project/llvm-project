@@ -1,0 +1,52 @@
+#ifndef TC_MUTEX_H
+#define TC_MUTEX_H
+
+#include "sys_mutex.th"
+#include "tsa.th"
+
+_Owned struct LOCKABLE Mutex {
+_Private:
+    SysMutex sys;
+    _Unsafe void lock_unsafe(const This *_Borrow this) ACQUIRE(*this) NO_THREAD_SAFETY_ANALYSIS;
+    _Unsafe void unlock_unsafe(const This *_Borrow this) RELEASE(*this) NO_THREAD_SAFETY_ANALYSIS;
+_Public:
+    _Safe Mutex new(void);
+    _Safe void lock(const This *_Borrow this) ACQUIRE(*this);
+    _Safe void unlock(const This *_Borrow this) RELEASE(*this);
+};
+
+_Static_assert(__is_sync(Mutex), "Mutex must be _Sync");
+
+// Static-storage Mutex objects require no explicit initializer. C static
+// zero-initialization recursively initializes SysMutex::state to UNLOCKED.
+
+_Safe Mutex Mutex::new(void) {
+    _Unsafe {
+        Mutex m = { .sys = SysMutex::new() };
+        return m;
+    }
+}
+
+_Unsafe void Mutex::lock_unsafe(const This *_Borrow this)
+    ACQUIRE(*this) NO_THREAD_SAFETY_ANALYSIS {
+    this->sys.lock();
+}
+
+_Unsafe void Mutex::unlock_unsafe(const This *_Borrow this)
+    RELEASE(*this) NO_THREAD_SAFETY_ANALYSIS {
+    this->sys.unlock();
+}
+
+_Safe void Mutex::lock(const This *_Borrow this) ACQUIRE(*this) {
+    _Unsafe {
+        this->lock_unsafe();
+    }
+}
+
+_Safe void Mutex::unlock(const This *_Borrow this) RELEASE(*this) {
+    _Unsafe {
+        this->unlock_unsafe();
+    }
+}
+
+#endif

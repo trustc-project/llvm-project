@@ -1,0 +1,154 @@
+// verify_all: expect-error=Cannot derive the precondition of function __VERIFIER_assert
+// Source: SVCOMP goblint-regression/13-privatized_67-pthread_cond_wait_true (unreach-call: FALSE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int g;
+int gM;
+int gCond;
+
+_Safe void __VERIFIER_assert(int cond)
+  [[tc::requires(`fact(~(cond == 0i))`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Safe void sleep_sec(int s)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+[[tc::global(
+thm pc_inv_def = cst_new_fun_definition(
+    "pc_inv", `pc_inv (c:addr) -|- exists (gv:int). data_at c Tint gv`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm pc_inv_at(void) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){`g__addr:addr`, `c:addr`}),
+                     pc_inv_def);
+}
+)]];
+
+[[tc::function(
+thm pc_inv_fold(const term w) {
+    thm ent = exists_slrule(
+        `exists (gv:int). data_at g__addr Tint gv`, w,
+        refl_slrule(`data_at g__addr Tint ${w:int}`));
+    return trans_slrule(ent, eq2ent(sym_rule(pc_inv_at())));
+}
+)]];
+
+[[tc::global(
+thm pcpre_def = cst_new_fun_definition(
+    "pcpre", `pcpre (l:addr) (c:addr) (y:addr) -|- is_lock l (pc_inv c)`,
+    `:addr->addr->addr->hprop`);
+
+thm pcpost_def = cst_new_fun_definition(
+    "pcpost", `pcpost (l:addr) (c:addr) (y:addr) -|- is_lock_frozen l (pc_inv c)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm pcfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`gM__addr:addr`, `l:addr`},
+        (term_pair){`g__addr:addr`, `c:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int f1(int *x)
+  [[tc::requires(`pcpre gM__addr g__addr x`)]]
+  [[tc::ensures(`pcpost gM__addr g__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(pcfam_at(pcpre_def, `x__pre:addr`))); )]];
+
+    spinlock_lock(&_Mut gM);
+    [[tc::proof(apply_hconv_st(eq2ent(pc_inv_at())); )]];
+
+    g = 1;
+
+    [[tc::proof(apply_hconv_st(pc_inv_fold(`1i`)); )]];
+    [[tc::where(`RI:hprop`, `pc_inv g__addr`)]]
+    cond_wait(&_Mut gCond, &_Mut gM);
+    [[tc::proof(apply_hconv_st(eq2ent(pc_inv_at())); )]];
+
+    int v = g;
+    __VERIFIER_assert(v == 1);
+
+    g = 0;
+
+    [[tc::proof(apply_hconv_st(pc_inv_fold(`0i`)); )]];
+    [[tc::where(`RI:hprop`, `pc_inv g__addr`)]]
+    spinlock_unlock(&_Mut gM);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gM__addr:addr`, `pc_inv g__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(pcfam_at(pcpost_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int f2(int *x)
+  [[tc::requires(`pcpre gM__addr g__addr x`)]]
+  [[tc::ensures(`pcpost gM__addr g__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(pcfam_at(pcpre_def, `x__pre:addr`))); )]];
+
+    spinlock_lock(&_Mut gM);
+    [[tc::proof(apply_hconv_st(eq2ent(pc_inv_at())); )]];
+
+    g = 0;
+
+    cond_signal(&_Mut gCond);
+
+    [[tc::proof(apply_hconv_st(pc_inv_fold(`0i`)); )]];
+    [[tc::where(`RI:hprop`, `pc_inv g__addr`)]]
+    spinlock_unlock(&_Mut gM);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gM__addr:addr`, `pc_inv g__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(pcfam_at(pcpost_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int pc_main(int *t1, int *t2)
+  [[tc::requires(`data_at g__addr Tint 0i`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`pcpost gM__addr g__addr t1`,
+           `pcpost gM__addr g__addr t2`,
+           `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(apply_hconv_st(pc_inv_fold(`0i`)); )]];
+    [[tc::where(`RI:hprop`, `pc_inv g__addr`)]]
+    spinlock_create(&_Mut gM);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gM__addr:addr`, `pc_inv g__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(pcfam_at(pcpre_def, `t1__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `pcpre gM__addr g__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `pcpost gM__addr g__addr`)]]
+    int c1 = thread_create(t1, f1, t1);
+
+    sleep_sec(1);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gM__addr:addr`, `pc_inv g__addr`)));
+        apply_hconv_st(eq2ent(sym_rule(pcfam_at(pcpre_def, `t2__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `pcpre gM__addr g__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `pcpost gM__addr g__addr`)]]
+    int c2 = thread_create(t2, f2, t2);
+
+    thread_join(t1);
+    thread_join(t2);
+    return 0;
+}

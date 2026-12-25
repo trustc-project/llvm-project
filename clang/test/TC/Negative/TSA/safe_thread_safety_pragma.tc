@@ -1,0 +1,43 @@
+// RUN: %clang_cc1 -verify=POLICY -DTEST_PRAGMA_POLICY %s
+// RUN: %clang_cc1 -verify=TSA %s
+
+#ifdef TEST_PRAGMA_POLICY
+
+#pragma clang diagnostic push
+// POLICY-error@+1 {{cannot weaken mandatory _Safe thread-safety diagnostics with '-Wthread-safety'; use an _Unsafe boundary instead}}
+#pragma clang diagnostic ignored "-Wthread-safety"
+#pragma clang diagnostic pop
+
+#pragma GCC diagnostic push
+// POLICY-error@+1 {{cannot weaken mandatory _Safe thread-safety diagnostics with '-Wthread-safety-analysis'; use an _Unsafe boundary instead}}
+#pragma GCC diagnostic warning "-Wthread-safety-analysis"
+#pragma GCC diagnostic pop
+
+#pragma clang diagnostic push
+// POLICY-error@+1 {{cannot weaken mandatory _Safe thread-safety diagnostics with '-Wthread-safety-negative'; use an _Unsafe boundary instead}}
+#pragma clang diagnostic ignored "-Wthread-safety-negative"
+#pragma clang diagnostic pop
+
+#pragma clang diagnostic push
+// POLICY-error@+1 {{cannot weaken mandatory _Safe thread-safety diagnostics with '-Weverything'; use an _Unsafe boundary instead}}
+#pragma clang diagnostic ignored "-Weverything"
+#pragma clang diagnostic pop
+
+#else
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+
+struct Mutex {} __attribute__((capability("mutex")));
+struct Data {
+  struct Mutex mu;
+  int value GUARDED_BY(mu);
+};
+
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wthread-safety"
+_Safe int pragma_state_does_not_crash(const struct Data *_Borrow data) {
+  return data->value; // TSA-error {{reading variable 'value' requires holding mutex 'data->mu'}}
+}
+#pragma clang diagnostic pop
+
+#endif

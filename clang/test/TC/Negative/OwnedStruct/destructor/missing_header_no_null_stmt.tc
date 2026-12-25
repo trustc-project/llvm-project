@@ -1,0 +1,19 @@
+// RUN: not %clang_cc1 -x tc -ast-dump %s 2>&1 | FileCheck %s -implicit-check-not='<<<NULL>>>'
+
+#include "missing_spinlock.th"
+
+_Owned struct Account {
+_Public:
+  SpinLock lock;
+  int balance;
+
+  ~Account(Account this) {}
+};
+
+int main(void) {
+  Account alice = {{0}, 1};
+  return 0;
+}
+
+// CHECK: fatal error: 'missing_spinlock.th' file not found
+// CHECK: FunctionDecl {{.*}} main

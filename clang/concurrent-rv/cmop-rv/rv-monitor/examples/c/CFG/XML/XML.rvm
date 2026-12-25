@@ -1,0 +1,14 @@
+#include <stdio.h>
+XML() {
+   event xmlL()  {}
+   event xmlR() {}
+
+   cfg :
+        S -> xmlL S xmlR | S S | epsilon
+
+    @fail
+    {
+        printf("XML hava errs!\n");
+    }
+
+}

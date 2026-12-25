@@ -1,0 +1,52 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "arc.th"
+#include "sync/mutex.th"
+#include "thread.th"
+#include "trustc_safety.th"
+#include <assert.h>
+#include <stdio.h>
+#define LOOP 100000
+
+_Owned struct MutexData {
+_Public:
+    Mutex mu;
+    int counter GUARDED_BY(mu);
+};
+
+_Owned struct MutexArg {
+_Public:
+    Arc<MutexData> data;
+};
+
+int mutex_inc(MutexArg arg) {
+    const MutexData *_Borrow d = arg.data.deref();
+    for (int i = 0; i < LOOP; i = i + 1) {
+        d->mu.lock();
+        d->counter = d->counter + 1;
+        d->mu.unlock();
+    }
+    return 0;
+}
+
+_Safe int main(void) {
+    _Unsafe { printf("=== Mutex: two threads locked increment ===\n"); }
+    {
+        Arc<MutexData> d = Arc<MutexData>::new((MutexData){.mu = Mutex::new(), .counter = 0});
+        Thread<MutexArg, int> t1 = result_unwrap(Thread<MutexArg, int>::new(mutex_inc, (MutexArg){ .data = d.clone() }));
+        Thread<MutexArg, int> t2 = result_unwrap(Thread<MutexArg, int>::new(mutex_inc, (MutexArg){ .data = d.clone() }));
+        result_unwrap(t1.join());
+        result_unwrap(t2.join());
+        const MutexData *_Borrow dd = d.deref();
+        dd->mu.lock();
+        int v = dd->counter;
+        dd->mu.unlock();
+        _Unsafe {
+            printf("  result=%d expected=%d %s\n", v, LOOP*2, v==LOOP*2?"PASS":"FAIL");
+            assert(v == LOOP*2);
+        }
+    }
+    _Unsafe { printf("=== Mutex test passed ===\n"); }
+    return 0;
+}

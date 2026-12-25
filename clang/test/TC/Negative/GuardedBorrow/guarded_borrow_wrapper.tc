@@ -1,0 +1,191 @@
+// RUN: %clang_cc1 -verify %s
+//
+// A release contract on a free function is evaluated at its call site. Its
+// parameter references must be substituted with the corresponding arguments.
+
+struct Lock { int token; } __attribute__((capability("mutex")));
+_Safe void struct Lock::lock(const struct Lock *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void struct Lock::unlock(const struct Lock *_Borrow this)
+    __attribute__((release_capability(*this)));
+
+struct Data {
+    struct Lock mu;
+    struct Lock other_mu;
+    int value __attribute__((guarded_by(mu)));
+};
+
+_Safe void end(const struct Data *_Borrow s)
+    __attribute__((release_capability(s->mu))) {
+    s->mu.unlock();
+}
+
+_Safe void end_second(int unused, const struct Data *_Borrow s)
+    __attribute__((release_capability(s->mu))) {
+    s->mu.unlock();
+}
+
+_Safe void end_both(const struct Data *_Borrow first,
+                    const struct Data *_Borrow second)
+    __attribute__((release_capability(first->mu, second->mu))) {
+    first->mu.unlock();
+    second->mu.unlock();
+}
+
+// The attribute refers to the declaration's parameter, which is distinct from
+// the definition's parameter even though both have function-scope index zero.
+_Safe void end_redeclared(const struct Data *_Borrow declaration_param)
+    __attribute__((release_capability(declaration_param->mu)));
+_Safe void end_redeclared(const struct Data *_Borrow definition_param) {
+    definition_param->mu.unlock();
+}
+
+_Safe void end_lock(const struct Lock *_Borrow mu)
+    __attribute__((release_capability(*mu))) {
+    mu->unlock();
+}
+
+// Original reproducer: even a shared borrow must end before its lock is released.
+_Safe int original(const struct Data *_Borrow s) {
+    s->mu.lock();
+    const int *_Borrow p = &_Const s->value;
+    end(s); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+// Matching must use parameter positions and actual expressions, not names.
+_Safe int renamed_argument(const struct Data *_Borrow data) {
+    data->mu.lock();
+    const int *_Borrow p = &_Const data->value;
+    end(data); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+_Safe int nonfirst_parameter(const struct Data *_Borrow data) {
+    data->mu.lock();
+    const int *_Borrow p = &_Const data->value;
+    end_second(7, data); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+_Safe int first_of_multiple(const struct Data *_Borrow a,
+                            const struct Data *_Borrow b) {
+    a->mu.lock();
+    b->mu.lock();
+    const int *_Borrow p = &_Const a->value;
+    end_both(a, b); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+_Safe int second_of_multiple(const struct Data *_Borrow a,
+                             const struct Data *_Borrow b) {
+    a->mu.lock();
+    b->mu.lock();
+    const int *_Borrow p = &_Const b->value;
+    end_both(a, b); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+_Safe int renamed_redeclaration(const struct Data *_Borrow data) {
+    data->mu.lock();
+    const int *_Borrow p = &_Const data->value;
+    end_redeclared(data); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+// Instantiating s->mu with &_Const object must identify object.mu.
+_Safe int address_of_object(void) {
+    struct Data object = { {0}, {0}, 0 };
+    object.mu.lock();
+    const int *_Borrow p = &_Const object.value;
+    end(&_Const object); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+// &_Const *data denotes the same containing instance as data.
+_Safe int reborrowed_object(const struct Data *_Borrow data) {
+    data->mu.lock();
+    const int *_Borrow p = &_Const data->value;
+    end(&_Const *data); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+// The release contract can refer directly to a borrowed lock parameter.
+_Safe int lock_argument(const struct Data *_Borrow data) {
+    data->mu.lock();
+    const int *_Borrow p = &_Const data->value;
+    end_lock(&_Const data->mu); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+// Every release_capability attribute is significant, not just the first one.
+_Safe void end_separate(const struct Data *_Borrow first,
+                        const struct Data *_Borrow second)
+    __attribute__((release_capability(first->mu)))
+    __attribute__((release_capability(second->mu))) {
+    first->mu.unlock();
+    second->mu.unlock();
+}
+
+_Safe int first_separate_attribute(const struct Data *_Borrow a,
+                                   const struct Data *_Borrow b) {
+    a->mu.lock();
+    b->mu.lock();
+    const int *_Borrow p = &_Const a->value;
+    end_separate(a, b); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+_Safe int second_separate_attribute(const struct Data *_Borrow a,
+                                    const struct Data *_Borrow b) {
+    a->mu.lock();
+    b->mu.lock();
+    const int *_Borrow p = &_Const b->value;
+    end_separate(a, b); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+struct Envelope { struct Data inner; };
+
+_Safe void end_inner(const struct Envelope *_Borrow s)
+    __attribute__((release_capability(s->inner.mu))) {
+    s->inner.mu.unlock();
+}
+
+// The containing instance may itself be a member-access path.
+_Safe int nested_field(const struct Envelope *_Borrow data) {
+    data->inner.mu.lock();
+    const int *_Borrow p = &_Const data->inner.value;
+    end_inner(data); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+// Mutable guarded borrows obey the same lock interval as shared borrows.
+_Safe void write_after_release(struct Data *_Borrow data) {
+    data->mu.lock();
+    int *_Borrow p = &_Mut data->value;
+    end_lock(&_Const data->mu); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    *p = 1;
+}
+
+// A release only on one branch still invalidates uses on that branch.
+_Safe int conditional_release(const struct Data *_Borrow data, int condition) {
+    data->mu.lock();
+    const int *_Borrow p = &_Const data->value;
+    if (condition) {
+        end(data); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+        return *p;
+    }
+    int result = *p;
+    end(data);
+    return result;
+}
+
+// Keep the existing direct-call comparison precise for array subscripts.
+_Safe int direct_array_release(void) {
+    struct Data a[2] = { { {0}, {0}, 0 }, { {0}, {0}, 0 } };
+    a[0].mu.lock();
+    const int *_Borrow p = &_Const a[0].value;
+    a[0].mu.unlock(); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}

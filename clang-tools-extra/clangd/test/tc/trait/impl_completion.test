@@ -1,0 +1,20 @@
+# RUN: clangd -lit-test < %s | FileCheck -strict-whitespace %s
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"clangd","capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}},"trace":"off"}}
+---
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"test:///main.tc","languageId":"tc","version":1,"text":"_Trait MyTrait { void f(This* this); };\nstruct MyStruct {};\nvoid struct MyStruct::f(struct MyStruct* this){}\n_Imp"}}}
+---
+# 测试关键字 impl 的模板补全
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":3,"character":4}}}
+# CHECK:       "id": 2,
+# CHECK:       "insertText": "_Impl _Trait ${1:TraitName} for $0;",
+# CHECK:       "insertTextFormat": 2,
+# CHECK:       "label": " _Impl _Trait TraitName for TypeName;",
+# 测试关键字 impl 的普通补全
+# CHECK:       "insertText": "_Impl _Trait",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "label": " _Impl _Trait",
+---
+{"jsonrpc":"2.0","id":5,"method":"shutdown"}
+---
+{"jsonrpc":"2.0","method":"exit"}

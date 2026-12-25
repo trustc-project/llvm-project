@@ -1,0 +1,35 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+
+[[tc::global(
+int _wh = (new_const("worker_handle", `:addr->hprop`), 0);
+int _wh_hdr = cst_add_const_to_header(`worker_handle:addr->hprop`);
+)]];
+
+_Safe void worker(int *_Borrow q)
+    [[tc::requires(`data_at q Tint 0i`)]]
+    [[tc::ensures(`data_at q Tint 1i`)]]
+{
+    *q = 1;
+    return;
+}
+
+_Safe void spawn_worker(int *_Borrow q)
+    [[tc::requires(`data_at q Tint 0i`)]]
+    [[tc::ensures(`worker_handle q`)]]
+;
+
+_Safe void join_worker(int *_Borrow q)
+    [[tc::requires(`worker_handle q`)]]
+    [[tc::ensures(`data_at q Tint 1i`)]]
+;
+
+_Safe void fork_join(int *_Borrow q)
+    [[tc::requires(`data_at q Tint 0i`)]]
+    [[tc::ensures(`data_at q Tint 1i`)]]
+{
+    spawn_worker(q);
+    join_worker(q);
+    return;
+}

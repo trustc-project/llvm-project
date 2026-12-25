@@ -1,0 +1,60 @@
+#pragma once
+
+[[tc::include("proof/proof.h")]];
+
+[[tc::global(
+typedef struct hol_term term;
+typedef struct hol_theorem thm;
+typedef struct hol_type type;
+typedef struct hol_conversion conv;
+typedef struct hol_term_pair term_pair;
+typedef struct hol_thm_pair thm_pair;
+typedef struct hol_type_pair type_pair;
+typedef struct hol_instantiation instantiation;
+typedef struct new_datatype_definition_results indtype;
+typedef struct new_inductive_definition_results inddef;
+
+typedef struct dest_app_type_results dest_app_type_results;
+typedef struct dest_abs_results dest_abs_results;
+typedef struct dest_binder_results dest_binder_results;
+typedef struct dest_binop_results dest_binop_results;
+typedef struct dest_comb_results dest_comb_results;
+typedef struct dest_conj_results dest_conj_results;
+typedef struct dest_disj_results dest_disj_results;
+typedef struct dest_exists_results dest_exists_results;
+typedef struct dest_forall_results dest_forall_results;
+typedef struct dest_iff_results dest_iff_results;
+typedef struct dest_imp_results dest_imp_results;
+typedef struct strip_forall_results strip_forall_results;
+
+typedef term* term_list;
+typedef thm* thm_list;
+typedef type* type_list;
+typedef term_pair* term_pair_list;
+typedef thm_pair* thm_pair_list;
+typedef type_pair* type_pair_list;
+
+typedef conv (*conv_builder)(thm_list);
+
+typedef char* cstr;
+typedef const char* const_cstr;
+
+typedef cstr* cstr_list;
+typedef const_cstr* const_cstr_list;
+
+typedef __SIZE_TYPE__ size_t;
+
+typedef __builtin_va_list va_list;
+
+typedef size_t vec_size_t;
+typedef struct labeled_term labeled_term;
+typedef labeled_term* labeled_term_list;
+
+typedef struct strip_sl_exists_results strip_sl_exists_results;
+
+typedef struct goal goal;
+typedef struct goal_node* gnode;
+typedef goal* goal_list;
+typedef gnode* gnode_list;
+typedef thm (*valid_fun)(thm_list, gnode);
+)]];

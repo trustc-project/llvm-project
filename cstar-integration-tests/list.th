@@ -1,0 +1,680 @@
+#pragma once
+
+#include "userlib_v1/common.th"
+#include "operational/operational.th"
+#include "operational/proof_patterns.th"
+
+[[tc::global(
+static size_t _list_axioms_before = vector_size(get_all_axioms());
+)]];
+
+struct list {
+  int head;
+  struct list *tail;
+};
+
+[[tc::global(
+static int _Tlist = (new_const("Tlist", `:struct_name`), 0);
+static int _Fhead = (new_const("Fhead", `:field`), 0);
+static int _Ftail = (new_const("Ftail", `:field`), 0);
+
+thm sll_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(sll (p_:addr) ([]:(int)list) = fact(p_ == 0i)) &&
+     (sll (p_:addr) (CONS (hv_:int) (tl_:(int)list)) =
+        exists q_. fact(~(p_ == 0i)) **
+                  data_at (field_addr p_ Tlist Fhead) Tint hv_ **
+                  data_at (field_addr p_ Tlist Ftail) Tptr q_ **
+                  sll q_ tl_)`);
+int _e_sll = cst_add_const_to_header(`sll`);
+)]];
+
+[[tc::function(
+static thm mk_sll_unfold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ l_. ~(p_==0i) ==>
+         (sll p_ l_ |--
+            exists hv_ tl_ q_.
+              fact(l_ == hv_::tl_) **
+              data_at (field_addr p_ Tlist Fhead) Tint hv_ **
+              data_at (field_addr p_ Tlist Ftail) Tptr q_ **
+              sll q_ tl_)`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "l_");
+  gnode g2 = DISCH_TAC(g1, "Hne");
+  gnode sl = SL_MODE(g2, "H")[0];
+  gnode_list cs = CASES_TAC(sl, `l_:(int)list`, "Hl");
+  gnode nilb = CONV_WITH_ASMP_SLTAC(cs[0], rewrite_conv, THM_LIST(sll_def));
+  gnode consb = CONV_WITH_ASMP_SLTAC(cs[1], rewrite_conv, THM_LIST(sll_def));
+  CONTR_SLTAC(nilb, "H");
+  gnode consb2 = HANT_EXISTS_SLTAC(consb, "H", "qw_");
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(consb2);
+  gnode wit = LIST_EXISTS_SLTAC(dd[0], TERM_LIST(`a0:int`, `a1:(int)list`, `qw_:addr`));
+  gnode wit2 = HCON_CONV_SLTAC(wit, rewrite_conv(THM_LIST()));
+  AUTO_FRAME_SLTAC(wit2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_unfold_rule = mk_sll_unfold();
+)]];
+
+[[tc::function(
+thm sll_unfold_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_unfold_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(sll_unfold,
+    TERM_LIST(`p_:addr`),
+    TERM_LIST(`sll p_ (CAPTURE l_)`),
+    TERM_LIST(`~(p_==0i)`),
+    `exists hv_ tl_ q_. fact(l_==hv_::tl_) **
+       data_at (field_addr p_ Tlist Fhead) Tint hv_ **
+       data_at (field_addr p_ Tlist Ftail) Tptr q_ **
+       sll q_ tl_`);
+)]];
+
+[[tc::function(
+static thm mk_sll_null(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ l_. p_==0i ==> (sll p_ l_ |-- sll p_ l_ ** fact(l_==([]:(int)list)))`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "l_");
+  gnode g2 = DISCH_TAC(g1, "Hp0");
+  gnode sl = SL_MODE(g2, "H")[0];
+  gnode_list cs = CASES_TAC(sl, `l_:(int)list`, "Hl");
+  gnode nilb = CONV_WITH_ASMP_SLTAC(cs[0], rewrite_conv, THM_LIST(sll_def));
+  gnode consb = CONV_WITH_ASMP_SLTAC(cs[1], rewrite_conv, THM_LIST(sll_def));
+  AUTO_FRAME_SLTAC(nilb);
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(consb);
+  CONTR_SLTAC(dd[0], "H");
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_null_rule = mk_sll_null();
+)]];
+
+[[tc::function(
+thm sll_null_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_null_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(sll_null,
+    TERM_LIST(`p_:addr`),
+    TERM_LIST(`sll p_ (CAPTURE l_)`),
+    TERM_LIST(`p_==0i`),
+    `sll p_ l_ ** fact(l_==([]:(int)list))`);
+)]];
+
+[[tc::function(
+static thm mk_sll_fold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ hv_ tl_ q_. ~(p_==0i) ==>
+         (data_at (field_addr p_ Tlist Fhead) Tint hv_ **
+          data_at (field_addr p_ Tlist Ftail) Tptr q_ **
+          sll q_ tl_
+          |-- sll p_ (hv_::tl_))`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "hv_");
+  gnode g2 = GEN_TAC(g1, "tl_");
+  gnode g3 = GEN_TAC(g2, "q_");
+  gnode g4 = DISCH_TAC(g3, "Hne");
+  gnode_list sl = SL_MODE(g4, "Hh * Ht * Hs");
+  gnode consq = HCON_CONV_SLTAC(sl[0], rewrite_conv(THM_LIST(sll_def)));
+  gnode consq2 = EXISTS_SLTAC(consq, `q_:addr`);
+  gnode_list pp = PURE_SLTAC(consq2);
+  ACCEPT_TAC(pp[0], assume_rule(`~((p_:addr) == 0i)`));
+  AUTO_FRAME_SLTAC(pp[1]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_fold_rule = mk_sll_fold();
+)]];
+
+[[tc::function(
+thm sll_fold_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_fold_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(sll_fold,
+    TERM_LIST(`p_:addr`),
+    TERM_LIST(`data_at (field_addr p_ Tlist Fhead) Tint (CAPTURE hv_)`,
+               `data_at (field_addr p_ Tlist Ftail) Tptr (CAPTURE q_)`,
+               `sll q_ (CAPTURE tl_)`),
+    TERM_LIST(`~(p_==0i)`),
+    `sll p_ (hv_::tl_)`);
+)]];
+
+[[tc::function(
+static thm mk_sll_nil_intro(void) {
+  gnode root = gnode_new_with_ccl(`emp |-- sll 0i ([]:(int)list)`);
+  gnode g = SL_MODE(root, "H")[0];
+  gnode g2 = CONV_WITH_ASMP_SLTAC(g, rewrite_conv, THM_LIST(sll_def, sl_fact_true_emp()));
+  EMP_SLTAC(g2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_nil_intro_rule = mk_sll_nil_intro();
+)]];
+
+[[tc::function(
+thm sll_nil_intro_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_nil_intro_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(sll_nil_intro,
+    term_list_n(0), term_list_n(0), term_list_n(0),
+    `sll 0i ([]:(int)list)`);
+)]];
+
+[[tc::function(
+static thm mk_sll_congr(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ l1_ l2_. l1_ == l2_ ==> (sll p_ l1_ |-- sll p_ (l2_:(int)list))`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "l1_");
+  gnode g2 = GEN_TAC(g1, "l2_");
+  gnode g3 = DISCH_TAC(g2, "Heq");
+  gnode sl = SL_MODE(g3, "H")[0];
+  gnode g4 = CONV_WITH_ASMP_SLTAC(sl, rewrite_conv, THM_LIST());
+  AUTO_FRAME_SLTAC(g4);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_congr_rule = mk_sll_congr();
+)]];
+
+[[tc::function(
+thm sll_congr_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_congr_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(sll_congr,
+    TERM_LIST(`p_:addr`, `l2_:(int)list`),
+    TERM_LIST(`sll p_ (CAPTURE l1_)`),
+    TERM_LIST(`(l1_:(int)list)==l2_`),
+    `sll p_ l2_`);
+)]];
+
+struct ulist {
+  unsigned int head;
+  struct ulist *tail;
+};
+
+[[tc::global(
+static int _Tulist = (new_const("Tulist", `:struct_name`), 0);
+
+thm sll_u_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(sll_u (p_:addr) ([]:(int)list) = fact(p_ == 0i)) &&
+     (sll_u (p_:addr) (CONS (hv_:int) (tl_:(int)list)) =
+        exists q_. fact(~(p_ == 0i)) **
+                  data_at (field_addr p_ Tulist Fhead) Tuint hv_ **
+                  data_at (field_addr p_ Tulist Ftail) Tptr q_ **
+                  sll_u q_ tl_)`);
+int _e_sll_u = cst_add_const_to_header(`sll_u`);
+)]];
+
+[[tc::function(
+static thm mk_sll_u_unfold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ l_. ~(p_==0i) ==>
+         (sll_u p_ l_ |--
+            exists hv_ tl_ q_.
+              fact(l_ == hv_::tl_) **
+              data_at (field_addr p_ Tulist Fhead) Tuint hv_ **
+              data_at (field_addr p_ Tulist Ftail) Tptr q_ **
+              sll_u q_ tl_)`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "l_");
+  gnode g2 = DISCH_TAC(g1, "Hne");
+  gnode sl = SL_MODE(g2, "H")[0];
+  gnode_list cs = CASES_TAC(sl, `l_:(int)list`, "Hl");
+  gnode nilb = CONV_WITH_ASMP_SLTAC(cs[0], rewrite_conv, THM_LIST(sll_u_def));
+  gnode consb = CONV_WITH_ASMP_SLTAC(cs[1], rewrite_conv, THM_LIST(sll_u_def));
+  CONTR_SLTAC(nilb, "H");
+  gnode consb2 = HANT_EXISTS_SLTAC(consb, "H", "qw_");
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(consb2);
+  gnode wit = LIST_EXISTS_SLTAC(dd[0], TERM_LIST(`a0:int`, `a1:(int)list`, `qw_:addr`));
+  gnode wit2 = HCON_CONV_SLTAC(wit, rewrite_conv(THM_LIST()));
+  AUTO_FRAME_SLTAC(wit2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_u_unfold_rule = mk_sll_u_unfold();
+)]];
+
+[[tc::function(
+thm sll_u_unfold_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_u_unfold_rule);
+}
+)]];
+
+[[tc::function(
+static thm mk_sll_u_null(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ l_. p_==0i ==> (sll_u p_ l_ |-- sll_u p_ l_ ** fact(l_==([]:(int)list)))`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "l_");
+  gnode g2 = DISCH_TAC(g1, "Hp0");
+  gnode sl = SL_MODE(g2, "H")[0];
+  gnode_list cs = CASES_TAC(sl, `l_:(int)list`, "Hl");
+  gnode nilb = CONV_WITH_ASMP_SLTAC(cs[0], rewrite_conv, THM_LIST(sll_u_def));
+  gnode consb = CONV_WITH_ASMP_SLTAC(cs[1], rewrite_conv, THM_LIST(sll_u_def));
+  AUTO_FRAME_SLTAC(nilb);
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(consb);
+  CONTR_SLTAC(dd[0], "H");
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_u_null_rule = mk_sll_u_null();
+)]];
+
+[[tc::function(
+thm sll_u_null_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_u_null_rule);
+}
+)]];
+
+[[tc::function(
+static thm mk_sll_u_fold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ hv_ tl_ q_. ~(p_==0i) ==>
+         (data_at (field_addr p_ Tulist Fhead) Tuint hv_ **
+          data_at (field_addr p_ Tulist Ftail) Tptr q_ **
+          sll_u q_ tl_
+          |-- sll_u p_ (hv_::tl_))`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "hv_");
+  gnode g2 = GEN_TAC(g1, "tl_");
+  gnode g3 = GEN_TAC(g2, "q_");
+  gnode g4 = DISCH_TAC(g3, "Hne");
+  gnode_list sl = SL_MODE(g4, "Hh * Ht * Hs");
+  gnode consq = HCON_CONV_SLTAC(sl[0], rewrite_conv(THM_LIST(sll_u_def)));
+  gnode consq2 = EXISTS_SLTAC(consq, `q_:addr`);
+  gnode_list pp = PURE_SLTAC(consq2);
+  ACCEPT_TAC(pp[0], assume_rule(`~((p_:addr) == 0i)`));
+  AUTO_FRAME_SLTAC(pp[1]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_u_fold_rule = mk_sll_u_fold();
+)]];
+
+[[tc::function(
+thm sll_u_fold_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_u_fold_rule);
+}
+)]];
+
+[[tc::function(
+static thm mk_sll_u_nil_intro(void) {
+  gnode root = gnode_new_with_ccl(`emp |-- sll_u 0i ([]:(int)list)`);
+  gnode g = SL_MODE(root, "H")[0];
+  gnode g2 = CONV_WITH_ASMP_SLTAC(g, rewrite_conv, THM_LIST(sll_u_def, sl_fact_true_emp()));
+  EMP_SLTAC(g2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_u_nil_intro_rule = mk_sll_u_nil_intro();
+)]];
+
+[[tc::function(
+thm sll_u_nil_intro_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_u_nil_intro_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(sll_u_unfold,
+    TERM_LIST(`p_:addr`),
+    TERM_LIST(`sll_u p_ (CAPTURE l_)`),
+    TERM_LIST(`~(p_==0i)`),
+    `exists hv_ tl_ q_. fact(l_==hv_::tl_) **
+       data_at (field_addr p_ Tulist Fhead) Tuint hv_ **
+       data_at (field_addr p_ Tulist Ftail) Tptr q_ **
+       sll_u q_ tl_`);
+decl_operation(sll_u_null,
+    TERM_LIST(`p_:addr`),
+    TERM_LIST(`sll_u p_ (CAPTURE l_)`),
+    TERM_LIST(`p_==0i`),
+    `sll_u p_ l_ ** fact(l_==([]:(int)list))`);
+decl_operation(sll_u_nil_intro,
+    term_list_n(0), term_list_n(0), term_list_n(0),
+    `sll_u 0i ([]:(int)list)`);
+decl_operation(sll_u_fold,
+    TERM_LIST(`p_:addr`),
+    TERM_LIST(`data_at (field_addr p_ Tulist Fhead) Tuint (CAPTURE hv_)`,
+               `data_at (field_addr p_ Tulist Ftail) Tptr (CAPTURE q_)`,
+               `sll_u q_ (CAPTURE tl_)`),
+    TERM_LIST(`~(p_==0i)`),
+    `sll_u p_ (hv_::tl_)`);
+)]];
+
+[[tc::function(
+static thm mk_sll_u_congr(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ l1_ l2_. l1_ == l2_ ==> (sll_u p_ l1_ |-- sll_u p_ (l2_:(int)list))`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "l1_");
+  gnode g2 = GEN_TAC(g1, "l2_");
+  gnode g3 = DISCH_TAC(g2, "Heq");
+  gnode sl = SL_MODE(g3, "H")[0];
+  gnode g4 = CONV_WITH_ASMP_SLTAC(sl, rewrite_conv, THM_LIST());
+  AUTO_FRAME_SLTAC(g4);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_u_congr_rule = mk_sll_u_congr();
+)]];
+
+[[tc::function(
+thm sll_u_congr_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_u_congr_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(sll_u_congr,
+    TERM_LIST(`p_:addr`, `l2_:(int)list`),
+    TERM_LIST(`sll_u p_ (CAPTURE l1_)`),
+    TERM_LIST(`(l1_:(int)list)==l2_`),
+    `sll_u p_ l2_`);
+)]];
+
+[[tc::global(
+thm lseg_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(lseg (p_:addr) (q_:addr) ([]:(int)list) = fact(p_ == q_)) &&
+     (lseg (p_:addr) (q_:addr) (CONS (hv_:int) (tl_:(int)list)) =
+        exists q2_. fact(~(p_ == 0i)) **
+                  data_at (field_addr p_ Tlist Fhead) Tint hv_ **
+                  data_at (field_addr p_ Tlist Ftail) Tptr q2_ **
+                  lseg q2_ q_ tl_)`);
+int _e_lseg = cst_add_const_to_header(`lseg`);
+)]];
+
+[[tc::function(
+static thm mk_lseg_trans(void) {
+  gnode root = gnode_new_with_ccl(
+      `!l1_ p_ q_ r_ l2_.
+          lseg p_ q_ l1_ ** lseg q_ r_ l2_ |-- lseg p_ r_ (APPEND l1_ l2_)`);
+  gnode_list cs = INDUCT_TAC(root, `l1_:(int)list`);
+
+  gnode n0 = GEN_TAC(cs[0], "p_");
+  gnode n1 = GEN_TAC(n0, "q_");
+  gnode n2 = GEN_TAC(n1, "r_");
+  gnode n3 = GEN_TAC(n2, "l2_");
+  gnode_list nsl = SL_MODE(n3, "Hp * Hq");
+  gnode nfold = CONV_WITH_ASMP_SLTAC(nsl[0], rewrite_conv,
+      THM_LIST(lseg_def, get_theorem_by_name("APPEND")));
+  gnode nfact = AUTO_INTRO_FACT_SLTAC(nfold);
+  gnode nsub = CONV_WITH_ASMP_SLTAC(nfact, rewrite_conv, THM_LIST());
+  AUTO_FRAME_SLTAC(nsub);
+
+  gnode c0 = GEN_TAC(cs[1], "p_");
+  gnode c1 = GEN_TAC(c0, "q_");
+  gnode c2 = GEN_TAC(c1, "r_");
+  gnode c3 = GEN_TAC(c2, "l2_");
+  gnode_list csl = SL_MODE(c3, "Hp * Hq");
+  gnode cfold = CONV_WITH_ASMP_SLTAC(csl[0], rewrite_conv,
+      THM_LIST(lseg_def, get_theorem_by_name("APPEND")));
+  gnode copen = HANT_EXISTS_SLTAC(cfold, "Hp", "q2w_");
+  gnode_list cdd = AUTO_HANT_DESTRUCT_SLTAC(copen);
+  gnode cfact = AUTO_INTRO_FACT_SLTAC(cdd[0]);
+  gnode cwit = EXISTS_SLTAC(cfact, `q2w_:addr`);
+  gnode_list cpure = PURE_SLTAC(cwit);
+  ACCEPT_TAC(cpure[0], assume_rule(`~((p_:addr) == 0i)`));
+  thm ih_thm = assume_rule(
+      `!p_ q_ r_ l2_. lseg (p_:addr) (q_:addr) a1 ** lseg q_ r_ (l2_:(int)list) |--
+                      lseg p_ r_ (a1 ++ l2_)`);
+  gnode capp = AUTO_HANT_APPLY_SLTAC(cpure[1], "Hres", ih_thm);
+  AUTO_FRAME_SLTAC(capp);
+
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm lseg_trans_rule = mk_lseg_trans();
+)]];
+
+[[tc::function(
+thm lseg_trans_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, lseg_trans_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(lseg_trans,
+    TERM_LIST(`p_:addr`, `q_:addr`, `r_:addr`),
+    TERM_LIST(`lseg p_ q_ (CAPTURE l1_)`, `lseg q_ r_ (CAPTURE l2_)`),
+    term_list_n(0),
+    `lseg p_ r_ (APPEND l1_ l2_)`);
+)]];
+
+[[tc::function(
+static thm mk_lseg_nil_intro(void) {
+  gnode root = gnode_new_with_ccl(`!x_. emp |-- lseg (x_:addr) x_ ([]:(int)list)`);
+  gnode g0 = GEN_TAC(root, "x_");
+  gnode g1 = SL_MODE(g0, "H")[0];
+  gnode g2 = CONV_WITH_ASMP_SLTAC(g1, rewrite_conv,
+      THM_LIST(lseg_def, sl_fact_true_emp()));
+  EMP_SLTAC(g2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm lseg_nil_intro_rule = mk_lseg_nil_intro();
+)]];
+
+[[tc::function(
+thm lseg_nil_intro_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, lseg_nil_intro_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(lseg_nil_intro,
+    TERM_LIST(`x_:addr`), term_list_n(0), term_list_n(0),
+    `lseg x_ x_ ([]:(int)list)`);
+)]];
+
+[[tc::function(
+static thm mk_lseg_fold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ hv_ tl_ q2_ q_. ~(p_==0i) ==>
+         (data_at (field_addr p_ Tlist Fhead) Tint hv_ **
+          data_at (field_addr p_ Tlist Ftail) Tptr q2_ **
+          lseg q2_ q_ tl_
+          |-- lseg p_ q_ (hv_::tl_))`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "hv_");
+  gnode g2 = GEN_TAC(g1, "tl_");
+  gnode g3 = GEN_TAC(g2, "q2_");
+  gnode g4 = GEN_TAC(g3, "q_");
+  gnode g5 = DISCH_TAC(g4, "Hne");
+  gnode_list sl = SL_MODE(g5, "Hh * Ht * Hs");
+  gnode consq = HCON_CONV_SLTAC(sl[0], rewrite_conv(THM_LIST(lseg_def)));
+  gnode consq2 = EXISTS_SLTAC(consq, `q2_:addr`);
+  gnode_list pp = PURE_SLTAC(consq2);
+  ACCEPT_TAC(pp[0], assume_rule(`~((p_:addr) == 0i)`));
+  AUTO_FRAME_SLTAC(pp[1]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm lseg_fold_rule = mk_lseg_fold();
+)]];
+
+[[tc::function(
+thm lseg_fold_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, lseg_fold_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(lseg_fold,
+    TERM_LIST(`p_:addr`),
+    TERM_LIST(`data_at (field_addr p_ Tlist Fhead) Tint (CAPTURE hv_)`,
+               `data_at (field_addr p_ Tlist Ftail) Tptr (CAPTURE q2_)`,
+               `lseg q2_ (CAPTURE q_) (CAPTURE tl_)`),
+    TERM_LIST(`~(p_==0i)`),
+    `lseg p_ q_ (hv_::tl_)`);
+)]];
+
+[[tc::function(
+static thm mk_lseg_to_sll(void) {
+  gnode root = gnode_new_with_ccl(`!l_ p_. lseg p_ 0i l_ |-- sll (p_:addr) (l_:(int)list)`);
+  gnode_list cs = INDUCT_TAC(root, `l_:(int)list`);
+
+  gnode n0 = GEN_TAC(cs[0], "p_");
+  gnode n1 = SL_MODE(n0, "H")[0];
+  gnode n2 = CONV_WITH_ASMP_SLTAC(n1, rewrite_conv, THM_LIST(lseg_def, sll_def));
+  AUTO_FRAME_SLTAC(n2);
+
+  gnode c0 = GEN_TAC(cs[1], "p_");
+  gnode_list csl = SL_MODE(c0, "H");
+  gnode cfold = CONV_WITH_ASMP_SLTAC(csl[0], rewrite_conv, THM_LIST(lseg_def, sll_def));
+  gnode copen = HANT_EXISTS_SLTAC(cfold, "H", "w_");
+  gnode_list cdd = AUTO_HANT_DESTRUCT_SLTAC(copen);
+  gnode cfact = AUTO_INTRO_FACT_SLTAC(cdd[0]);
+  gnode cwit = EXISTS_SLTAC(cfact, `w_:addr`);
+  gnode_list cpure = PURE_SLTAC(cwit);
+  ACCEPT_TAC(cpure[0], assume_rule(`~((p_:addr) == 0i)`));
+  thm ih_thm = assume_rule(`!p_. lseg p_ 0i a1 |-- sll (p_:addr) (a1:(int)list)`);
+  gnode capp = AUTO_HANT_APPLY_SLTAC(cpure[1], "Hres", ih_thm);
+  AUTO_FRAME_SLTAC(capp);
+
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm lseg_to_sll_rule = mk_lseg_to_sll();
+)]];
+
+[[tc::function(
+thm lseg_to_sll_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, lseg_to_sll_rule);
+}
+)]];
+
+[[tc::function(
+static thm mk_sll_to_lseg(void) {
+  gnode root = gnode_new_with_ccl(`!l_ p_. sll (p_:addr) (l_:(int)list) |-- lseg p_ 0i l_`);
+  gnode_list cs = INDUCT_TAC(root, `l_:(int)list`);
+
+  gnode n0 = GEN_TAC(cs[0], "p_");
+  gnode n1 = SL_MODE(n0, "H")[0];
+  gnode n2 = CONV_WITH_ASMP_SLTAC(n1, rewrite_conv, THM_LIST(lseg_def, sll_def));
+  AUTO_FRAME_SLTAC(n2);
+
+  gnode c0 = GEN_TAC(cs[1], "p_");
+  gnode_list csl = SL_MODE(c0, "H");
+  gnode cfold = CONV_WITH_ASMP_SLTAC(csl[0], rewrite_conv, THM_LIST(lseg_def, sll_def));
+  gnode copen = HANT_EXISTS_SLTAC(cfold, "H", "w_");
+  gnode_list cdd = AUTO_HANT_DESTRUCT_SLTAC(copen);
+  gnode cfact = AUTO_INTRO_FACT_SLTAC(cdd[0]);
+  gnode cwit = EXISTS_SLTAC(cfact, `w_:addr`);
+  gnode_list cpure = PURE_SLTAC(cwit);
+  ACCEPT_TAC(cpure[0], assume_rule(`~((p_:addr) == 0i)`));
+  thm ih_thm = assume_rule(`!p_. sll (p_:addr) (a1:(int)list) |-- lseg p_ 0i a1`);
+  gnode capp = AUTO_HANT_APPLY_SLTAC(cpure[1], "Hres", ih_thm);
+  AUTO_FRAME_SLTAC(capp);
+
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_to_lseg_rule = mk_sll_to_lseg();
+)]];
+
+[[tc::function(
+thm sll_to_lseg_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_to_lseg_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(lseg_to_sll,
+    TERM_LIST(`p_:addr`),
+    TERM_LIST(`lseg p_ 0i (CAPTURE l_)`),
+    term_list_n(0),
+    `sll p_ l_`);
+decl_operation(sll_to_lseg,
+    TERM_LIST(`p_:addr`),
+    TERM_LIST(`sll p_ (CAPTURE l_)`),
+    term_list_n(0),
+    `lseg p_ 0i l_`);
+)]];
+
+[[tc::function(
+static thm mk_sll_null_emp(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ l_. p_==0i ==> l_==([]:(int)list) ==> (sll p_ l_ |-- emp)`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "l_");
+  gnode g2 = DISCH_TAC(g1, "Hp0");
+  gnode g3 = DISCH_TAC(g2, "Hlnil");
+  gnode g4 = SL_MODE(g3, "H")[0];
+  gnode g5 = CONV_WITH_ASMP_SLTAC(g4, rewrite_conv, THM_LIST(sll_def, sl_fact_true_emp()));
+  EMP_SLTAC(g5);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm sll_null_emp_rule = mk_sll_null_emp();
+)]];
+
+[[tc::function(
+thm sll_null_emp_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, sll_null_emp_rule);
+}
+)]];
+
+[[tc::global(
+decl_operation(sll_null_emp,
+    TERM_LIST(`p_:addr`),
+    TERM_LIST(`sll p_ (CAPTURE l_)`),
+    TERM_LIST(`p_==0i`, `l_==([]:(int)list)`),
+    `emp`);
+)]];
+
+[[tc::global(
+int _LIST_AUDIT = audit_closed_proof_unit("list.th", _list_axioms_before,
+    THM_LIST(sll_unfold_rule, sll_null_rule, sll_fold_rule, sll_nil_intro_rule, sll_congr_rule,
+             sll_u_unfold_rule, sll_u_null_rule, sll_u_fold_rule, sll_u_nil_intro_rule,
+             sll_u_congr_rule, lseg_trans_rule, lseg_nil_intro_rule, lseg_fold_rule,
+             lseg_to_sll_rule, sll_to_lseg_rule, sll_null_emp_rule));
+)]];

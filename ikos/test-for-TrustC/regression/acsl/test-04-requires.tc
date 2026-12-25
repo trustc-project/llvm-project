@@ -1,0 +1,14 @@
+/*
+ * Run:    clang -fverify=interval test-04-requires.tc -o /dev/null
+ * Expect:
+ *   test-04-requires.tc:11: error: precondition never holds: requires x >= 5;
+ */
+/*@ requires x >= 5; */
+int take(int x);
+
+int main() 
+{ 
+    return take(3);   
+}
+
+int take(int x) { return x; }

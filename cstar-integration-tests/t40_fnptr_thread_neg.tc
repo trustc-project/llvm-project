@@ -1,0 +1,146 @@
+// verify_all: expect-error=Cannot derive the precondition of function thread_join
+//
+// Negative control for t40_fnptr_thread_pos.tc: in three_threads, `thread_join(t1);` is mutated to
+// `thread_join(t2);`, so joins t2 twice and never joins t1, so the second join lacks its handle resource.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/thread.th"
+
+[[tc::global(
+thm w1pre_def = cst_new_fun_definition(
+    "w1pre", `w1pre (y:addr) -|- data_at y Tint 0i`, `:addr->hprop`);
+thm w1post_def = cst_new_fun_definition(
+    "w1post", `w1post (y:addr) -|- data_at y Tint 1i`, `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm w1pre_at(const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){y, `y:addr`}), w1pre_def);
+}
+)]];
+
+[[tc::function(
+thm w1post_at(const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){y, `y:addr`}), w1post_def);
+}
+)]];
+
+_Unsafe int writer_one(int *x)
+    [[tc::requires(`w1pre x`)]]
+    [[tc::ensures(`w1post x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(w1pre_at(`x__pre:addr`)));
+    )]];
+    *x = 1;
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(w1post_at(`x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+int gcell;
+
+[[tc::global(
+thm w2pre_def = cst_new_fun_definition(
+    "w2pre", `w2pre (g:addr) (y:addr) -|- data_at y Tint 4i ** data_at g Tint 0i`,
+    `:addr->addr->hprop`);
+thm w2post_def = cst_new_fun_definition(
+    "w2post", `w2post (g:addr) (y:addr) -|- data_at y Tint 5i ** data_at g Tint 9i`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm w2pre_at(const term g, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){y, `y:addr`}), w2pre_def);
+}
+)]];
+
+[[tc::function(
+thm w2post_at(const term g, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){y, `y:addr`}), w2post_def);
+}
+)]];
+
+_Unsafe int bump_global(int *x)
+    [[tc::requires(`w2pre gcell__addr x`)]]
+    [[tc::ensures(`w2post gcell__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(w2pre_at(`gcell__addr:addr`, `x__pre:addr`)));
+    )]];
+    *x = 5;
+    gcell = 9;
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            w2post_at(`gcell__addr:addr`, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int bumpv(int *x)
+    [[tc::params(`v:int`)]]
+    [[tc::requires(Hconj(TERM_LIST(`data_at x Tint v`, `fact(0i <= v)`, `fact(v <= 100i)`)))]]
+    [[tc::ensures(`data_at x Tint (v + 1i) ** fact(__return == 0i)`)]]
+{
+    *x = *x + 1;
+    return 0;
+}
+
+[[tc::global(
+thm w3pre_def = cst_new_fun_definition(
+    "w3pre", `w3pre (y:addr) -|- data_at y Tint 7i`, `:addr->hprop`);
+thm w3post_def = cst_new_fun_definition(
+    "w3post", `w3post (y:addr) -|- data_at y Tint (7i + 1i)`, `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm w3pre_at(const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){y, `y:addr`}), w3pre_def);
+}
+)]];
+
+[[tc::function(
+thm w3post_at(const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){y, `y:addr`}), w3post_def);
+}
+)]];
+
+_Unsafe int bump7(int *x)
+    [[tc::requires(`w3pre x`)]]
+    [[tc::ensures(`w3post x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(w3pre_at(`x__pre:addr`)));
+    )]];
+    [[tc::where(`v:int`, `7i`)]]
+    int r = bumpv(x);
+    [[tc::proof(
+         apply_hconv_st(eq2ent(sym_rule(w3post_at(`x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe void three_threads(int *t1, int *t2, int *t3, int *a, int *b, int *c)
+    [[tc::requires(Hconj(TERM_LIST(`w1pre a`, `w2pre gcell__addr b`, `w3pre c`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`w1post a`, `w2post gcell__addr b`, `w3post c`)))]]
+{
+    [[tc::where(`P:addr->hprop`, `w1pre`)]]
+    [[tc::where(`Q:addr->hprop`, `w1post`)]]
+    int r1 = thread_create(t1, writer_one, a);
+
+    [[tc::where(`P:addr->hprop`, `w2pre gcell__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `w2post gcell__addr`)]]
+    int r2 = thread_create(t2, bump_global, b);
+
+    [[tc::where(`P:addr->hprop`, `w3pre`)]]
+    [[tc::where(`Q:addr->hprop`, `w3post`)]]
+    int r3 = thread_create(t3, bump7, c);
+
+    thread_join(t2);
+    thread_join(t2);
+    thread_join(t3);
+    return;
+}

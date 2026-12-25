@@ -1,0 +1,12 @@
+#include <stdio.h>
+NullCheck(void* key) {
+
+	event allocResult(void* key){ assert(key != NULL); }
+	event endProg(char* loc){}
+	ere:  allocResult endProg
+
+	@match
+	{
+	}
+
+}

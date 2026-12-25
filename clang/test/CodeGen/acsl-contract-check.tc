@@ -1,0 +1,11 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -o - -x tc %s | FileCheck %s
+
+// `check` reports but does not assume, unlike `assert`.
+// CHECK: define {{.*}} @main(
+// CHECK: call void @__ikos_assert(
+// CHECK-NOT: acsl.assume
+// CHECK: ret i32
+int main(void) {
+  //@ check 1;
+  return 0;
+}

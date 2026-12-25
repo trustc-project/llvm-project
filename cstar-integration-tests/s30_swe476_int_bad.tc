@@ -1,0 +1,13 @@
+// verify_all: expect-error=Cannot derive the precondition of Memory Read
+// Source: Juliet CWE476_NULL_Pointer_Dereference__int_01.c, the `_bad` sink.
+#include "userlib_v3/veriftime.th"
+
+_Unsafe int cwe476_int_bad(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+    int *data;
+    data = (void *)0;
+    int value = *data;
+    return value;
+}

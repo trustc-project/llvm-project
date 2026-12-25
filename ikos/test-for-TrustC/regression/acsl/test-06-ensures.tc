@@ -1,0 +1,13 @@
+/*
+ * Run:    clang -fverify=interval test-06-ensures.tc -o /dev/null
+ * Expect:
+ *   test-06-ensures.tc:6: error: postcondition never holds: ensures \result >= 6;
+ */
+/*@ ensures \result >= 6;    
+    ensures \result <= 7; */   
+int f(void) { return 5; }
+
+int main(void) 
+{ 
+    return f(); 
+}

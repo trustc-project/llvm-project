@@ -1,0 +1,2157 @@
+#pragma once
+
+#include "array_core.th"
+#include "index.th"
+#include "operational.th"
+
+[[tc::global(
+static size_t ARRAY_AXIOMS_BEFORE =
+    vector_size(get_all_axioms());
+
+typedef struct hol_const array_hol_const;
+
+typedef array_hol_const *array_hol_const_list;
+)]];
+
+[[tc::function(
+static thm define_fresh_private_function_constant(
+    const char *name, const term equation) {
+  ENSURE_COND(!logical_constant_exists(name),
+              "Logical constant `%s` is already defined", name);
+  return new_fun_definition(equation);
+err:
+  ERR_FUN_PUTS("define_fresh_private_function_constant", cstr_string(name));
+  return empty_theorem;
+}
+)]];
+
+[[tc::global(
+thm char_cell_def = define_fresh_private_function_constant(
+    "char_cell",
+    `char_cell p k v -|-
+       data_at (p + &k * sizeof Tchar) Tchar v`);
+
+thm int_cell_def = define_fresh_private_function_constant(
+    "int_cell",
+    `int_cell p k v -|-
+       data_at (p + &k * sizeof Tint) Tint v`);
+
+thm undef_char_cell_def = define_fresh_private_function_constant(
+    "undef_char_cell",
+    `undef_char_cell p k -|-
+       undef_data_at (p + &k * sizeof Tchar) Tchar`);
+
+thm undef_int_cell_def = define_fresh_private_function_constant(
+    "undef_int_cell",
+    `undef_int_cell p k -|-
+       undef_data_at (p + &k * sizeof Tint) Tint`);
+
+thm char_array_def = define_fresh_function_constant(
+    "char_array",
+    `char_array p xs -|- array_seg (char_cell p) 0 xs`);
+
+thm int_array_def = define_fresh_function_constant(
+    "int_array",
+    `int_array p xs -|- array_seg (int_cell p) 0 xs`);
+
+static thm char_focus_def = define_fresh_function_constant(
+    "char_focus",
+    `char_focus p i xs -|-
+       array_focus (char_cell p) 0 xs (num_of_int i)`);
+
+static thm int_focus_def = define_fresh_function_constant(
+    "int_focus",
+    `int_focus p i xs -|-
+       array_focus (int_cell p) 0 xs (num_of_int i)`);
+
+thm char_span_def = define_fresh_function_constant(
+    "char_span",
+    `char_span p q xs -|-
+       fact(q = p + &(LENGTH xs) * sizeof Tchar) ** char_array p xs`);
+
+thm int_span_def = define_fresh_function_constant(
+    "int_span",
+    `int_span p q xs -|-
+       fact(q = p + &(LENGTH xs) * sizeof Tint) ** int_array p xs`);
+
+static thm char_span_focus_def = define_fresh_function_constant(
+    "char_span_focus",
+    `char_span_focus p q i xs -|-
+       fact(q = p + &(LENGTH xs) * sizeof Tchar) ** char_focus p i xs`);
+
+static thm int_span_focus_def = define_fresh_function_constant(
+    "int_span_focus",
+    `int_span_focus p q i xs -|-
+       fact(q = p + &(LENGTH xs) * sizeof Tint) ** int_focus p i xs`);
+
+thm undef_char_array_def = define_fresh_function_constant(
+    "undef_char_array",
+    `undef_char_array p n -|-
+       fact(0i <= n) **
+       undef_seg (undef_char_cell p) 0 (num_of_int n)`);
+
+thm undef_int_array_def = define_fresh_function_constant(
+    "undef_int_array",
+    `undef_int_array p n -|-
+       fact(0i <= n) **
+       undef_seg (undef_int_cell p) 0 (num_of_int n)`);
+
+thm char_fill_def = define_fresh_function_constant(
+    "char_fill",
+    `char_fill p xs remaining -|-
+       fill_cursor (char_cell p) (undef_char_cell p) 0 xs remaining`);
+
+thm int_fill_def = define_fresh_function_constant(
+    "int_fill",
+    `int_fill p xs remaining -|-
+       fill_cursor (int_cell p) (undef_int_cell p) 0 xs remaining`);
+
+static thm char_fill_focus_def = define_fresh_function_constant(
+    "char_fill_focus",
+    `char_fill_focus p xs remaining -|-
+       fill_focus (char_cell p) (undef_char_cell p) 0 xs remaining`);
+
+static thm int_fill_focus_def = define_fresh_function_constant(
+    "int_fill_focus",
+    `int_fill_focus p xs remaining -|-
+       fill_focus (int_cell p) (undef_int_cell p) 0 xs remaining`);
+)]];
+
+[[tc::function(
+static thm prove_int_index_address(void) {
+  term p = `p:int`;
+  term step = `step:int`;
+  term i = `i:int`;
+  term nonnegative = `0i <= i`;
+  thm roundtrip = int_of_num_of_int_rule(
+      i, assume_rule(nonnegative));
+  thm result = beta_rule(
+      ap_term_rule(`\z:int. p + z * step`, roundtrip));
+  result = disch_rule(nonnegative, result);
+  result = gen_rule(i, result);
+  result = gen_rule(step, result);
+  return gen_rule(p, result);
+}
+)]];
+
+[[tc::global(
+static thm INT_INDEX_ADDRESS = prove_int_index_address();
+)]];
+
+[[tc::function(
+static thm prove_char_array_open_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall i:int. forall xs:(int)list.
+      0i <= i ==> i < &(LENGTH xs) ==>
+      (char_array p xs -|-
+        data_at (p + i * sizeof Tchar) Tchar
+                (EL (num_of_int i) xs) **
+        char_focus p i xs)
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= i`);
+  thm upper = assume_rule(`i < &(LENGTH (xs:(int)list))`);
+  thm index_bound = num_of_int_lt_length_rule(
+      `i:int`, `xs:(int)list`, nonnegative, upper);
+  thm opened = ispecl_rule(
+      TERM_LIST(`char_cell p`, `0:num`, `xs:(int)list`, `num_of_int i`),
+      ARRAY_SEG_OPEN);
+  opened = mp_rule(opened, index_bound);
+  thm address = ispecl_rule(
+      TERM_LIST(`p:addr`, `sizeof Tchar`, `i:int`), INT_INDEX_ADDRESS);
+  address = mp_rule(address, nonnegative);
+  opened = conv_rule(rewrite_conv(THM_LIST(
+      char_cell_def, address, get_theorem_by_name("ADD_CLAUSES"))), opened);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(char_array_def, char_focus_def)));
+  ACCEPT_TAC(g, opened);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm CHAR_ARRAY_OPEN_EQ = prove_char_array_open_eq();
+)]];
+
+[[tc::function(
+static thm prove_char_array_close_write_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall i:int. forall xs:(int)list. forall v:int.
+      0i <= i ==> i < &(LENGTH xs) ==>
+      (data_at (p + i * sizeof Tchar) Tchar v **
+        char_focus p i xs -|-
+      char_array p (list_update (num_of_int i) v xs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= i`);
+  thm upper = assume_rule(`i < &(LENGTH (xs:(int)list))`);
+  thm index_bound = num_of_int_lt_length_rule(
+      `i:int`, `xs:(int)list`, nonnegative, upper);
+  thm closed = ispecl_rule(
+      TERM_LIST(`char_cell p`, `0:num`, `xs:(int)list`,
+                `num_of_int i`, `v:int`),
+      ARRAY_SEG_CLOSE_WRITE);
+  closed = mp_rule(closed, index_bound);
+  thm address = ispecl_rule(
+      TERM_LIST(`p:addr`, `sizeof Tchar`, `i:int`), INT_INDEX_ADDRESS);
+  address = mp_rule(address, nonnegative);
+  closed = conv_rule(rewrite_conv(THM_LIST(
+      char_cell_def, address, get_theorem_by_name("ADD_CLAUSES"))), closed);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(char_array_def, char_focus_def)));
+  ACCEPT_TAC(g, closed);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm CHAR_ARRAY_CLOSE_WRITE_EQ =
+    prove_char_array_close_write_eq();
+)]];
+
+[[tc::function(
+static thm prove_int_array_open_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall i:int. forall xs:(int)list.
+      0i <= i ==> i < &(LENGTH xs) ==>
+      (int_array p xs -|-
+        data_at (p + i * sizeof Tint) Tint
+                (EL (num_of_int i) xs) **
+        int_focus p i xs)
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= i`);
+  thm upper = assume_rule(`i < &(LENGTH (xs:(int)list))`);
+  thm index_bound = num_of_int_lt_length_rule(
+      `i:int`, `xs:(int)list`, nonnegative, upper);
+  thm opened = ispecl_rule(
+      TERM_LIST(`int_cell p`, `0:num`, `xs:(int)list`, `num_of_int i`),
+      ARRAY_SEG_OPEN);
+  opened = mp_rule(opened, index_bound);
+  thm address = ispecl_rule(
+      TERM_LIST(`p:addr`, `sizeof Tint`, `i:int`), INT_INDEX_ADDRESS);
+  address = mp_rule(address, nonnegative);
+  opened = conv_rule(rewrite_conv(THM_LIST(
+      int_cell_def, address, get_theorem_by_name("ADD_CLAUSES"))), opened);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(int_array_def, int_focus_def)));
+  ACCEPT_TAC(g, opened);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_ARRAY_OPEN_EQ = prove_int_array_open_eq();
+)]];
+
+[[tc::function(
+static thm prove_int_array_close_write_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall i:int. forall xs:(int)list. forall v:int.
+      0i <= i ==> i < &(LENGTH xs) ==>
+      (data_at (p + i * sizeof Tint) Tint v **
+        int_focus p i xs -|-
+      int_array p (list_update (num_of_int i) v xs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= i`);
+  thm upper = assume_rule(`i < &(LENGTH (xs:(int)list))`);
+  thm index_bound = num_of_int_lt_length_rule(
+      `i:int`, `xs:(int)list`, nonnegative, upper);
+  thm closed = ispecl_rule(
+      TERM_LIST(`int_cell p`, `0:num`, `xs:(int)list`,
+                `num_of_int i`, `v:int`),
+      ARRAY_SEG_CLOSE_WRITE);
+  closed = mp_rule(closed, index_bound);
+  thm address = ispecl_rule(
+      TERM_LIST(`p:addr`, `sizeof Tint`, `i:int`), INT_INDEX_ADDRESS);
+  address = mp_rule(address, nonnegative);
+  closed = conv_rule(rewrite_conv(THM_LIST(
+      int_cell_def, address, get_theorem_by_name("ADD_CLAUSES"))), closed);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(int_array_def, int_focus_def)));
+  ACCEPT_TAC(g, closed);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_ARRAY_CLOSE_WRITE_EQ =
+    prove_int_array_close_write_eq();
+)]];
+
+[[tc::function(
+static thm prove_int_offset_add(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p a b step:int.
+      p + (a + b) * step = (p + a * step) + b * step
+  `);
+  CONV_TAC(root, rewrite_conv(THM_LIST(
+      get_theorem_by_name("INT_ADD_RDISTRIB"),
+      get_theorem_by_name("INT_ADD_ASSOC"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_OFFSET_ADD = prove_int_offset_add();
+
+static thm INT_OFFSET_SUB = int_arith_rule(`
+  forall p a b step:int.
+    p + b * step = (p + a * step) + (b - a) * step
+`);
+)]];
+
+[[tc::function(
+static thm prove_char_seg_shift(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall xs:(int)list. forall p:addr. forall k j:num.
+      array_seg (char_cell p) (k + j) xs -|-
+      array_seg (char_cell (p + &k * sizeof Tchar)) j xs
+  `);
+  gnode body = GEN_TAC(root, "xs");
+  gnode_list cases = INDUCT_TAC(body, `xs:(int)list`);
+
+  gnode base = AUTO_INTROS_TAC(cases[0]);
+  CONV_TAC(base, rewrite_conv(THM_LIST(array_seg_def)));
+
+  gnode step = AUTO_INTROS_TAC(cases[1]);
+  thm suc_offset = arith_rule(`SUC (k + j) = k + SUC j`);
+  CONV_WITH_ASMP_TAC(step, rewrite_conv, THM_LIST(
+      array_seg_def,
+      char_cell_def,
+      suc_offset,
+      gsym_rule(get_theorem_by_name("INT_OF_NUM_ADD")),
+      INT_OFFSET_ADD));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm CHAR_SEG_SHIFT = prove_char_seg_shift();
+)]];
+
+[[tc::function(
+static thm prove_int_seg_shift(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall xs:(int)list. forall p:addr. forall k j:num.
+      array_seg (int_cell p) (k + j) xs -|-
+      array_seg (int_cell (p + &k * sizeof Tint)) j xs
+  `);
+  gnode body = GEN_TAC(root, "xs");
+  gnode_list cases = INDUCT_TAC(body, `xs:(int)list`);
+
+  gnode base = AUTO_INTROS_TAC(cases[0]);
+  CONV_TAC(base, rewrite_conv(THM_LIST(array_seg_def)));
+
+  gnode step = AUTO_INTROS_TAC(cases[1]);
+  thm suc_offset = arith_rule(`SUC (k + j) = k + SUC j`);
+  CONV_WITH_ASMP_TAC(step, rewrite_conv, THM_LIST(
+      array_seg_def,
+      int_cell_def,
+      suc_offset,
+      gsym_rule(get_theorem_by_name("INT_OF_NUM_ADD")),
+      INT_OFFSET_ADD));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_SEG_SHIFT = prove_int_seg_shift();
+)]];
+
+[[tc::function(
+static thm prove_char_seg_rebase(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall s:num. forall xs:(int)list.
+      array_seg (char_cell p) s xs -|-
+      char_array (p + &s * sizeof Tchar) xs
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm shifted = ispecl_rule(
+      TERM_LIST(`xs:(int)list`, `p:addr`, `s:num`, `0:num`),
+      CHAR_SEG_SHIFT);
+  shifted = conv_rule(rewrite_conv(THM_LIST(
+      get_theorem_by_name("ADD_CLAUSES"))), shifted);
+  g = CONV_TAC(g, rand_conv(rewrite_conv(THM_LIST(char_array_def))));
+  ACCEPT_TAC(g, shifted);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm CHAR_SEG_REBASE = prove_char_seg_rebase();
+)]];
+
+[[tc::function(
+static thm prove_int_seg_rebase(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall s:num. forall xs:(int)list.
+      array_seg (int_cell p) s xs -|-
+      int_array (p + &s * sizeof Tint) xs
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm shifted = ispecl_rule(
+      TERM_LIST(`xs:(int)list`, `p:addr`, `s:num`, `0:num`),
+      INT_SEG_SHIFT);
+  shifted = conv_rule(rewrite_conv(THM_LIST(
+      get_theorem_by_name("ADD_CLAUSES"))), shifted);
+  g = CONV_TAC(g, rand_conv(rewrite_conv(THM_LIST(int_array_def))));
+  ACCEPT_TAC(g, shifted);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_SEG_REBASE = prove_int_seg_rebase();
+)]];
+
+[[tc::function(
+static thm prove_char_array_append_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall xs ys:(int)list.
+      char_array p (xs ++ ys) -|-
+      char_array p xs **
+      char_array (p + &(LENGTH xs) * sizeof Tchar) ys
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm appended = ispecl_rule(
+      TERM_LIST(`char_cell p`, `xs:(int)list`, `0:num`, `ys:(int)list`),
+      ARRAY_SEG_APPEND);
+  appended = conv_rule(rewrite_conv(THM_LIST(
+      CHAR_SEG_REBASE,
+      get_theorem_by_name("ADD_CLAUSES"),
+      get_theorem_by_name("INT_MUL_LZERO"),
+      get_theorem_by_name("INT_ADD_RID"))), appended);
+  ACCEPT_TAC(g, appended);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm CHAR_ARRAY_APPEND_EQ = prove_char_array_append_eq();
+)]];
+
+[[tc::function(
+static thm prove_int_array_append_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall xs ys:(int)list.
+      int_array p (xs ++ ys) -|-
+      int_array p xs **
+      int_array (p + &(LENGTH xs) * sizeof Tint) ys
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm appended = ispecl_rule(
+      TERM_LIST(`int_cell p`, `xs:(int)list`, `0:num`, `ys:(int)list`),
+      ARRAY_SEG_APPEND);
+  appended = conv_rule(rewrite_conv(THM_LIST(
+      INT_SEG_REBASE,
+      get_theorem_by_name("ADD_CLAUSES"),
+      get_theorem_by_name("INT_MUL_LZERO"),
+      get_theorem_by_name("INT_ADD_RID"))), appended);
+  ACCEPT_TAC(g, appended);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_ARRAY_APPEND_EQ = prove_int_array_append_eq();
+)]];
+
+[[tc::function(
+static thm prove_char_array_split_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall i:int. forall xs:(int)list.
+      0i <= i ==> i <= &(LENGTH xs) ==>
+      (char_array p xs -|-
+        char_array p (list_take (num_of_int i) xs) **
+        char_array (p + i * sizeof Tchar)
+                   (list_drop (num_of_int i) xs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= i`);
+  thm upper = assume_rule(`i <= &(LENGTH (xs:(int)list))`);
+  thm index_bound = num_of_int_le_length_rule(
+      `i:int`, `xs:(int)list`, nonnegative, upper);
+  thm split = ispecl_rule(
+      TERM_LIST(`char_cell p`, `0:num`, `xs:(int)list`, `num_of_int i`),
+      ARRAY_SEG_SPLIT);
+  split = mp_rule(split, index_bound);
+  thm address = ispecl_rule(
+      TERM_LIST(`p:addr`, `sizeof Tchar`, `i:int`), INT_INDEX_ADDRESS);
+  address = mp_rule(address, nonnegative);
+  split = conv_rule(rewrite_conv(THM_LIST(
+      CHAR_SEG_REBASE,
+      address,
+      get_theorem_by_name("ADD_CLAUSES"),
+      get_theorem_by_name("INT_MUL_LZERO"),
+      get_theorem_by_name("INT_ADD_RID"))), split);
+  ACCEPT_TAC(g, split);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm CHAR_ARRAY_SPLIT_EQ = prove_char_array_split_eq();
+)]];
+
+[[tc::function(
+static thm prove_int_array_split_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall i:int. forall xs:(int)list.
+      0i <= i ==> i <= &(LENGTH xs) ==>
+      (int_array p xs -|-
+        int_array p (list_take (num_of_int i) xs) **
+        int_array (p + i * sizeof Tint)
+                  (list_drop (num_of_int i) xs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= i`);
+  thm upper = assume_rule(`i <= &(LENGTH (xs:(int)list))`);
+  thm index_bound = num_of_int_le_length_rule(
+      `i:int`, `xs:(int)list`, nonnegative, upper);
+  thm split = ispecl_rule(
+      TERM_LIST(`int_cell p`, `0:num`, `xs:(int)list`, `num_of_int i`),
+      ARRAY_SEG_SPLIT);
+  split = mp_rule(split, index_bound);
+  thm address = ispecl_rule(
+      TERM_LIST(`p:addr`, `sizeof Tint`, `i:int`), INT_INDEX_ADDRESS);
+  address = mp_rule(address, nonnegative);
+  split = conv_rule(rewrite_conv(THM_LIST(
+      INT_SEG_REBASE,
+      address,
+      get_theorem_by_name("ADD_CLAUSES"),
+      get_theorem_by_name("INT_MUL_LZERO"),
+      get_theorem_by_name("INT_ADD_RID"))), split);
+  ACCEPT_TAC(g, split);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_ARRAY_SPLIT_EQ = prove_int_array_split_eq();
+)]];
+
+[[tc::function(
+static thm prove_split_left_endpoint(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p i step:int. forall xs:(int)list.
+      0i <= i ==> i <= &(LENGTH xs) ==>
+      p + i * step =
+      p + &(LENGTH (list_take (num_of_int i) xs)) * step
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= i`);
+  thm upper = assume_rule(`i <= &(LENGTH (xs:(int)list))`);
+  thm index_bound = num_of_int_le_length_rule(
+      `i:int`, `xs:(int)list`, nonnegative, upper);
+  thm take_length = ispecl_rule(
+      TERM_LIST(`num_of_int i`, `xs:(int)list`), LENGTH_LIST_TAKE);
+  take_length = mp_rule(take_length, index_bound);
+  thm cast = int_of_num_of_int_rule(`i:int`, nonnegative);
+  CONV_TAC(g, rewrite_conv(THM_LIST(take_length, cast)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm SPLIT_LEFT_ENDPOINT = prove_split_left_endpoint();
+)]];
+
+[[tc::function(
+static thm prove_split_right_endpoint(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p i step:int. forall xs:(int)list.
+      0i <= i ==> i <= &(LENGTH xs) ==>
+      p + &(LENGTH xs) * step =
+      (p + i * step) +
+      &(LENGTH (list_drop (num_of_int i) xs)) * step
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= i`);
+  thm upper = assume_rule(`i <= &(LENGTH (xs:(int)list))`);
+  thm index_bound = num_of_int_le_length_rule(
+      `i:int`, `xs:(int)list`, nonnegative, upper);
+  thm drop_length = ispecl_rule(
+      TERM_LIST(`num_of_int i`, `xs:(int)list`), LENGTH_LIST_DROP);
+  drop_length = mp_rule(drop_length, index_bound);
+  thm cast_sub = ispecl_rule(
+      TERM_LIST(`num_of_int i`, `LENGTH (xs:(int)list)`),
+      get_theorem_by_name("INT_OF_NUM_SUB"));
+  cast_sub = mp_rule(cast_sub, index_bound);
+  thm cast = int_of_num_of_int_rule(`i:int`, nonnegative);
+  thm drop_cast = list_trans_rule(THM_LIST(
+      ap_term_rule(`int_of_num`, drop_length),
+      gsym_rule(cast_sub),
+      beta_rule(ap_term_rule(
+          `\z:int. &(LENGTH (xs:(int)list)) - z`, cast))));
+  thm endpoint = ispecl_rule(
+      TERM_LIST(`p:int`, `i:int`, `&(LENGTH (xs:(int)list)):int`,
+                `step:int`),
+      INT_OFFSET_SUB);
+  endpoint = conv_rule(once_rewrite_conv(
+      THM_LIST(gsym_rule(drop_cast))), endpoint);
+  ACCEPT_TAC(g, endpoint);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm SPLIT_RIGHT_ENDPOINT = prove_split_right_endpoint();
+)]];
+
+[[tc::function(
+static thm prove_append_endpoint(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p q r step:int. forall xs ys:(int)list.
+      q = p + &(LENGTH xs) * step ==>
+      r = q + &(LENGTH ys) * step ==>
+      r = p + &(LENGTH (xs ++ ys)) * step
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  CONV_WITH_ASMP_TAC(g, simp_conv, THM_LIST(
+      get_theorem_by_name("LENGTH_APPEND"),
+      gsym_rule(get_theorem_by_name("INT_OF_NUM_ADD")),
+      get_theorem_by_name("INT_ADD_RDISTRIB"),
+      get_theorem_by_name("INT_ADD_ASSOC")));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm APPEND_ENDPOINT = prove_append_endpoint();
+)]];
+
+[[tc::function(
+static thm open_char_array_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = ispecl_rule(
+      TERM_LIST(`p:addr`, `i:int`, `xs:(int)list`),
+      CHAR_ARRAY_OPEN_EQ);
+  opened = mp_rule(opened, assume_rule(`0i <= i`));
+  opened = mp_rule(opened,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  ACCEPT_TAC(g, eq2ent(opened));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(open_char_array_operation,
+  TERM_LIST(`p:addr`, `i:int`),
+  term_list_n(1, `char_array (KEY p) (CAPTURE xs)`),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `data_at (p + i * sizeof Tchar) Tchar
+           (EL (num_of_int i) xs) **
+   char_focus p i xs`
+);
+)]];
+
+[[tc::function(
+void open_char_array(const term p, const term i) {
+  apply_operation_st(open_char_array_operation, TERM_LIST(p, i));
+}
+)]];
+
+[[tc::function(
+static thm close_char_array_read_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = ispecl_rule(
+      TERM_LIST(`p:addr`, `i:int`, `xs:(int)list`),
+      CHAR_ARRAY_OPEN_EQ);
+  opened = mp_rule(opened, assume_rule(`0i <= i`));
+  opened = mp_rule(opened,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  thm closed = eq2ent(sym_rule(opened));
+  closed = rehant_slrule(closed, `
+    char_focus p i xs **
+    data_at (p + i * sizeof Tchar) Tchar
+            (EL (num_of_int i) xs)
+  `);
+  ACCEPT_TAC(g, closed);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(close_char_array_read_operation,
+  TERM_LIST(`p:addr`, `i:int`),
+  TERM_LIST(
+    `char_focus (KEY p) (KEY i) (CAPTURE xs)`,
+    `data_at (KEY (p + i * sizeof Tchar)) Tchar
+             (KEY (EL (num_of_int i) xs))`
+  ),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `char_array p xs`
+);
+)]];
+
+[[tc::function(
+void close_char_array_read(const term p, const term i) {
+  apply_operation_st(close_char_array_read_operation, TERM_LIST(p, i));
+}
+)]];
+
+[[tc::function(
+static thm close_char_array_write_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm closed = ispecl_rule(
+      TERM_LIST(`p:addr`, `i:int`, `xs:(int)list`, `v:int`),
+      CHAR_ARRAY_CLOSE_WRITE_EQ);
+  closed = mp_rule(closed, assume_rule(`0i <= i`));
+  closed = mp_rule(closed,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  closed = eq2ent(closed);
+  closed = rehant_slrule(closed, `
+    char_focus p i xs **
+    data_at (p + i * sizeof Tchar) Tchar v
+  `);
+  ACCEPT_TAC(g, closed);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(close_char_array_write_operation,
+  TERM_LIST(`p:addr`, `i:int`),
+  TERM_LIST(
+    `char_focus (KEY p) (KEY i) (CAPTURE xs)`,
+    `data_at (KEY (p + i * sizeof Tchar)) Tchar (CAPTURE v)`
+  ),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `char_array p (list_update (num_of_int i) v xs)`
+);
+)]];
+
+[[tc::function(
+void close_char_array_write(const term p, const term i) {
+  apply_operation_st(close_char_array_write_operation, TERM_LIST(p, i));
+}
+)]];
+
+[[tc::function(
+static thm open_int_array_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = ispecl_rule(
+      TERM_LIST(`p:addr`, `i:int`, `xs:(int)list`),
+      INT_ARRAY_OPEN_EQ);
+  opened = mp_rule(opened, assume_rule(`0i <= i`));
+  opened = mp_rule(opened,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  ACCEPT_TAC(g, eq2ent(opened));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(open_int_array_operation,
+  TERM_LIST(`p:addr`, `i:int`),
+  term_list_n(1, `int_array (KEY p) (CAPTURE xs)`),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `data_at (p + i * sizeof Tint) Tint
+           (EL (num_of_int i) xs) **
+   int_focus p i xs`
+);
+)]];
+
+[[tc::function(
+void open_int_array(const term p, const term i) {
+  apply_operation_st(open_int_array_operation, TERM_LIST(p, i));
+}
+)]];
+
+[[tc::function(
+static thm close_int_array_read_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = ispecl_rule(
+      TERM_LIST(`p:addr`, `i:int`, `xs:(int)list`),
+      INT_ARRAY_OPEN_EQ);
+  opened = mp_rule(opened, assume_rule(`0i <= i`));
+  opened = mp_rule(opened,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  thm closed = eq2ent(sym_rule(opened));
+  closed = rehant_slrule(closed, `
+    int_focus p i xs **
+    data_at (p + i * sizeof Tint) Tint
+            (EL (num_of_int i) xs)
+  `);
+  ACCEPT_TAC(g, closed);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(close_int_array_read_operation,
+  TERM_LIST(`p:addr`, `i:int`),
+  TERM_LIST(
+    `int_focus (KEY p) (KEY i) (CAPTURE xs)`,
+    `data_at (KEY (p + i * sizeof Tint)) Tint
+             (KEY (EL (num_of_int i) xs))`
+  ),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `int_array p xs`
+);
+)]];
+
+[[tc::function(
+void close_int_array_read(const term p, const term i) {
+  apply_operation_st(close_int_array_read_operation, TERM_LIST(p, i));
+}
+)]];
+
+[[tc::function(
+static thm close_int_array_write_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm closed = ispecl_rule(
+      TERM_LIST(`p:addr`, `i:int`, `xs:(int)list`, `v:int`),
+      INT_ARRAY_CLOSE_WRITE_EQ);
+  closed = mp_rule(closed, assume_rule(`0i <= i`));
+  closed = mp_rule(closed,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  closed = eq2ent(closed);
+  closed = rehant_slrule(closed, `
+    int_focus p i xs **
+    data_at (p + i * sizeof Tint) Tint v
+  `);
+  ACCEPT_TAC(g, closed);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(close_int_array_write_operation,
+  TERM_LIST(`p:addr`, `i:int`),
+  TERM_LIST(
+    `int_focus (KEY p) (KEY i) (CAPTURE xs)`,
+    `data_at (KEY (p + i * sizeof Tint)) Tint (CAPTURE v)`
+  ),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `int_array p (list_update (num_of_int i) v xs)`
+);
+)]];
+
+[[tc::function(
+void close_int_array_write(const term p, const term i) {
+  apply_operation_st(close_int_array_write_operation, TERM_LIST(p, i));
+}
+)]];
+
+[[tc::function(
+static thm prove_char_span_open_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p q:addr. forall i:int. forall xs:(int)list.
+      0i <= i ==> i < &(LENGTH xs) ==>
+      (char_span p q xs -|-
+        data_at (p + i * sizeof Tchar) Tchar
+                (EL (num_of_int i) xs) **
+        char_span_focus p q i xs)
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = ispecl_rule(
+      TERM_LIST(`p:addr`, `i:int`, `xs:(int)list`),
+      CHAR_ARRAY_OPEN_EQ);
+  opened = mp_rule(opened, assume_rule(`0i <= i`));
+  opened = mp_rule(opened,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  term lhs = `char_span p q (xs:(int)list)`;
+  term rhs = `
+    data_at (p + i * sizeof Tchar) Tchar
+            (EL (num_of_int i) xs) **
+    char_span_focus p q i xs
+  `;
+  thm lhs_expanded = apply_conversion(rewrite_conv(THM_LIST(
+      char_span_def, opened)), lhs);
+  thm rhs_expanded = apply_conversion(rewrite_conv(THM_LIST(
+      char_span_focus_def)), rhs);
+  thm middle = acu_slrule(
+      dest_sl_eq(concl(lhs_expanded)).tm2,
+      dest_sl_eq(concl(rhs_expanded)).tm2);
+  ACCEPT_TAC(g, list_trans_rule(THM_LIST(
+      lhs_expanded, middle, gsym_rule(rhs_expanded))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm CHAR_SPAN_OPEN_EQ = prove_char_span_open_eq();
+)]];
+
+[[tc::function(
+static thm prove_char_span_close_write_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p q:addr. forall i:int. forall xs:(int)list. forall v:int.
+      0i <= i ==> i < &(LENGTH xs) ==>
+      (data_at (p + i * sizeof Tchar) Tchar v **
+        char_span_focus p q i xs -|-
+        char_span p q (list_update (num_of_int i) v xs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm closed = ispecl_rule(
+      TERM_LIST(`p:addr`, `i:int`, `xs:(int)list`, `v:int`),
+      CHAR_ARRAY_CLOSE_WRITE_EQ);
+  closed = mp_rule(closed, assume_rule(`0i <= i`));
+  closed = mp_rule(closed,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  term lhs = `
+    data_at (p + i * sizeof Tchar) Tchar v **
+    char_span_focus p q i xs
+  `;
+  term rhs = `char_span p q (list_update (num_of_int i) v xs)`;
+  thm lhs_expanded = apply_conversion(rewrite_conv(THM_LIST(
+      char_span_focus_def)), lhs);
+  term framed_cell = `
+    fact(q = p + &(LENGTH (xs:(int)list)) * sizeof Tchar) **
+    (data_at (p + i * sizeof Tchar) Tchar v ** char_focus p i xs)
+  `;
+  thm reorder = acu_slrule(
+      dest_sl_eq(concl(lhs_expanded)).tm2, framed_cell);
+  thm framed_closed = beta_rule(ap_term_rule(`
+    \h:hprop.
+      fact(q = p + &(LENGTH (xs:(int)list)) * sizeof Tchar) ** h
+  `, closed));
+  thm rhs_expanded = apply_conversion(rewrite_conv(THM_LIST(
+      char_span_def, LENGTH_LIST_UPDATE)), rhs);
+  ACCEPT_TAC(g, list_trans_rule(THM_LIST(
+      lhs_expanded,
+      reorder,
+      framed_closed,
+      gsym_rule(rhs_expanded))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm CHAR_SPAN_CLOSE_WRITE_EQ =
+    prove_char_span_close_write_eq();
+)]];
+
+[[tc::function(
+static thm prove_int_span_open_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p q:addr. forall i:int. forall xs:(int)list.
+      0i <= i ==> i < &(LENGTH xs) ==>
+      (int_span p q xs -|-
+        data_at (p + i * sizeof Tint) Tint
+                (EL (num_of_int i) xs) **
+        int_span_focus p q i xs)
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = ispecl_rule(
+      TERM_LIST(`p:addr`, `i:int`, `xs:(int)list`),
+      INT_ARRAY_OPEN_EQ);
+  opened = mp_rule(opened, assume_rule(`0i <= i`));
+  opened = mp_rule(opened,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  term lhs = `int_span p q (xs:(int)list)`;
+  term rhs = `
+    data_at (p + i * sizeof Tint) Tint
+            (EL (num_of_int i) xs) **
+    int_span_focus p q i xs
+  `;
+  thm lhs_expanded = apply_conversion(rewrite_conv(THM_LIST(
+      int_span_def, opened)), lhs);
+  thm rhs_expanded = apply_conversion(rewrite_conv(THM_LIST(
+      int_span_focus_def)), rhs);
+  thm middle = acu_slrule(
+      dest_sl_eq(concl(lhs_expanded)).tm2,
+      dest_sl_eq(concl(rhs_expanded)).tm2);
+  ACCEPT_TAC(g, list_trans_rule(THM_LIST(
+      lhs_expanded, middle, gsym_rule(rhs_expanded))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_SPAN_OPEN_EQ = prove_int_span_open_eq();
+)]];
+
+[[tc::function(
+static thm prove_int_span_close_write_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p q:addr. forall i:int. forall xs:(int)list. forall v:int.
+      0i <= i ==> i < &(LENGTH xs) ==>
+      (data_at (p + i * sizeof Tint) Tint v **
+        int_span_focus p q i xs -|-
+        int_span p q (list_update (num_of_int i) v xs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm closed = ispecl_rule(
+      TERM_LIST(`p:addr`, `i:int`, `xs:(int)list`, `v:int`),
+      INT_ARRAY_CLOSE_WRITE_EQ);
+  closed = mp_rule(closed, assume_rule(`0i <= i`));
+  closed = mp_rule(closed,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  term lhs = `
+    data_at (p + i * sizeof Tint) Tint v **
+    int_span_focus p q i xs
+  `;
+  term rhs = `int_span p q (list_update (num_of_int i) v xs)`;
+  thm lhs_expanded = apply_conversion(rewrite_conv(THM_LIST(
+      int_span_focus_def)), lhs);
+  term framed_cell = `
+    fact(q = p + &(LENGTH (xs:(int)list)) * sizeof Tint) **
+    (data_at (p + i * sizeof Tint) Tint v ** int_focus p i xs)
+  `;
+  thm reorder = acu_slrule(
+      dest_sl_eq(concl(lhs_expanded)).tm2, framed_cell);
+  thm framed_closed = beta_rule(ap_term_rule(`
+    \h:hprop.
+      fact(q = p + &(LENGTH (xs:(int)list)) * sizeof Tint) ** h
+  `, closed));
+  thm rhs_expanded = apply_conversion(rewrite_conv(THM_LIST(
+      int_span_def, LENGTH_LIST_UPDATE)), rhs);
+  ACCEPT_TAC(g, list_trans_rule(THM_LIST(
+      lhs_expanded,
+      reorder,
+      framed_closed,
+      gsym_rule(rhs_expanded))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_SPAN_CLOSE_WRITE_EQ =
+    prove_int_span_close_write_eq();
+)]];
+
+[[tc::function(
+static thm prove_char_span_split_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p q:addr. forall xs:(int)list. forall k:int.
+      0i <= k ==> k <= &(LENGTH xs) ==>
+      (char_span p q xs -|-
+       char_span p (p + k * sizeof Tchar)
+         (list_take (num_of_int k) xs) **
+       char_span (p + k * sizeof Tchar) q
+         (list_drop (num_of_int k) xs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= k`);
+  thm upper = assume_rule(`k <= &(LENGTH (xs:(int)list))`);
+  thm split = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `xs:(int)list`),
+      CHAR_ARRAY_SPLIT_EQ);
+  split = mp_rule(mp_rule(split, nonnegative), upper);
+  thm left_endpoint = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `sizeof Tchar`, `xs:(int)list`),
+      SPLIT_LEFT_ENDPOINT);
+  left_endpoint = mp_rule(mp_rule(left_endpoint, nonnegative), upper);
+  thm right_endpoint = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `sizeof Tchar`, `xs:(int)list`),
+      SPLIT_RIGHT_ENDPOINT);
+  right_endpoint = mp_rule(mp_rule(right_endpoint, nonnegative), upper);
+
+
+  split = conv_rule(
+      once_rewrite_conv(THM_LIST(left_endpoint)), split);
+  thm framed_split = beta_rule(ap_term_rule(`
+    \h:hprop.
+      fact(q = p + &(LENGTH (xs:(int)list)) * sizeof Tchar) ** h
+  `, split));
+
+  term input = `char_span p q (xs:(int)list)`;
+  thm input_expanded = apply_conversion(
+      rewrite_conv(THM_LIST(char_span_def)), input);
+
+  term output = `
+    char_span p (p + k * sizeof Tchar)
+      (list_take (num_of_int k) xs) **
+    char_span (p + k * sizeof Tchar) q
+      (list_drop (num_of_int k) xs)
+  `;
+  thm output_def = apply_conversion(
+      rewrite_conv(THM_LIST(char_span_def)), output);
+  thm output_endpoint = apply_conversion(
+      once_rewrite_conv(THM_LIST(gsym_rule(right_endpoint))),
+      dest_sl_eq(concl(output_def)).tm2);
+  thm output_simplified = apply_conversion(
+      simp_conv(THM_LIST(
+          left_endpoint,
+          sl_fact_true_emp(),
+          sl_sep_emp_left(),
+          sl_sep_emp_right())),
+      dest_sl_eq(concl(output_endpoint)).tm2);
+  thm output_expanded = list_trans_rule(THM_LIST(
+      output_def, output_endpoint, output_simplified));
+  thm reorder = acu_slrule(
+      dest_sl_eq(concl(framed_split)).tm2,
+      dest_sl_eq(concl(output_expanded)).tm2);
+  ACCEPT_TAC(g, list_trans_rule(THM_LIST(
+      input_expanded,
+      framed_split,
+      reorder,
+      gsym_rule(output_expanded))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm CHAR_SPAN_SPLIT_EQ = prove_char_span_split_eq();
+)]];
+
+[[tc::function(
+static thm prove_int_span_split_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p q:addr. forall xs:(int)list. forall k:int.
+      0i <= k ==> k <= &(LENGTH xs) ==>
+      (int_span p q xs -|-
+       int_span p (p + k * sizeof Tint)
+         (list_take (num_of_int k) xs) **
+       int_span (p + k * sizeof Tint) q
+         (list_drop (num_of_int k) xs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= k`);
+  thm upper = assume_rule(`k <= &(LENGTH (xs:(int)list))`);
+  thm split = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `xs:(int)list`),
+      INT_ARRAY_SPLIT_EQ);
+  split = mp_rule(mp_rule(split, nonnegative), upper);
+  thm left_endpoint = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `sizeof Tint`, `xs:(int)list`),
+      SPLIT_LEFT_ENDPOINT);
+  left_endpoint = mp_rule(mp_rule(left_endpoint, nonnegative), upper);
+  thm right_endpoint = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `sizeof Tint`, `xs:(int)list`),
+      SPLIT_RIGHT_ENDPOINT);
+  right_endpoint = mp_rule(mp_rule(right_endpoint, nonnegative), upper);
+
+  split = conv_rule(
+      once_rewrite_conv(THM_LIST(left_endpoint)), split);
+  thm framed_split = beta_rule(ap_term_rule(`
+    \h:hprop.
+      fact(q = p + &(LENGTH (xs:(int)list)) * sizeof Tint) ** h
+  `, split));
+
+  term input = `int_span p q (xs:(int)list)`;
+  thm input_expanded = apply_conversion(
+      rewrite_conv(THM_LIST(int_span_def)), input);
+
+  term output = `
+    int_span p (p + k * sizeof Tint)
+      (list_take (num_of_int k) xs) **
+    int_span (p + k * sizeof Tint) q
+      (list_drop (num_of_int k) xs)
+  `;
+  thm output_def = apply_conversion(
+      rewrite_conv(THM_LIST(int_span_def)), output);
+  thm output_endpoint = apply_conversion(
+      once_rewrite_conv(THM_LIST(gsym_rule(right_endpoint))),
+      dest_sl_eq(concl(output_def)).tm2);
+  thm output_simplified = apply_conversion(
+      simp_conv(THM_LIST(
+          left_endpoint,
+          sl_fact_true_emp(),
+          sl_sep_emp_left(),
+          sl_sep_emp_right())),
+      dest_sl_eq(concl(output_endpoint)).tm2);
+  thm output_expanded = list_trans_rule(THM_LIST(
+      output_def, output_endpoint, output_simplified));
+  thm reorder = acu_slrule(
+      dest_sl_eq(concl(framed_split)).tm2,
+      dest_sl_eq(concl(output_expanded)).tm2);
+  ACCEPT_TAC(g, list_trans_rule(THM_LIST(
+      input_expanded,
+      framed_split,
+      reorder,
+      gsym_rule(output_expanded))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_SPAN_SPLIT_EQ = prove_int_span_split_eq();
+)]];
+
+[[tc::function(
+static thm split_char_array_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= k`);
+  thm upper = assume_rule(`k <= &(LENGTH (xs:(int)list))`);
+  thm split = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `xs:(int)list`),
+      CHAR_ARRAY_SPLIT_EQ);
+  split = mp_rule(mp_rule(split, nonnegative), upper);
+  thm left_endpoint = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `sizeof Tchar`, `xs:(int)list`),
+      SPLIT_LEFT_ENDPOINT);
+  left_endpoint = mp_rule(mp_rule(left_endpoint, nonnegative), upper);
+  thm right_endpoint = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `sizeof Tchar`, `xs:(int)list`),
+      SPLIT_RIGHT_ENDPOINT);
+  right_endpoint = mp_rule(mp_rule(right_endpoint, nonnegative), upper);
+  split = conv_rule(once_rewrite_conv(
+      THM_LIST(left_endpoint)), split);
+  term packed_term = `
+    char_span p (p + k * sizeof Tchar)
+              (list_take (num_of_int k) xs) **
+    char_span (p + k * sizeof Tchar)
+              (p + &(LENGTH xs) * sizeof Tchar)
+              (list_drop (num_of_int k) xs)
+  `;
+  thm packed_eq = apply_conversion(simp_conv(THM_LIST(
+      char_span_def,
+      left_endpoint,
+      right_endpoint,
+      sl_fact_true_emp(),
+      sl_sep_emp_left(),
+      sl_sep_emp_right())), packed_term);
+  thm pack = eq2ent(sym_rule(packed_eq));
+  pack = rehant_slrule(pack, dest_sl_eq(concl(split)).tm2);
+  ACCEPT_TAC(g, trans_slrule(eq2ent(split), pack));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(split_char_array_operation,
+  TERM_LIST(`p:addr`, `k:int`),
+  term_list_n(1, `char_array (KEY p) (CAPTURE xs)`),
+  TERM_LIST(`0i <= k`, `k <= &(LENGTH (xs:(int)list))`),
+  `char_span p (p + k * sizeof Tchar)
+             (list_take (num_of_int k) xs) **
+   char_span (p + k * sizeof Tchar)
+             (p + &(LENGTH xs) * sizeof Tchar)
+             (list_drop (num_of_int k) xs)`
+);
+)]];
+
+[[tc::function(
+void split_char_array(const term p, const term k) {
+  apply_operation_st(split_char_array_operation, TERM_LIST(p, k));
+}
+)]];
+
+[[tc::function(
+static thm split_char_span_operation_proof(
+    const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm split = ispecl_rule(
+      TERM_LIST(`p:addr`, `q:addr`, `xs:(int)list`, `k:int`),
+      CHAR_SPAN_SPLIT_EQ);
+  split = mp_rule(split, assume_rule(`0i <= k`));
+  split = mp_rule(
+      split, assume_rule(`k <= &(LENGTH (xs:(int)list))`));
+  ACCEPT_TAC(g, eq2ent(split));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(split_char_span_operation,
+  TERM_LIST(`p:addr`, `q:addr`, `k:int`),
+  term_list_n(1, `char_span (KEY p) (KEY q) (CAPTURE xs)`),
+  TERM_LIST(`0i <= k`, `k <= &(LENGTH (xs:(int)list))`),
+  `char_span p (p + k * sizeof Tchar)
+       (list_take (num_of_int k) xs) **
+   char_span (p + k * sizeof Tchar) q
+       (list_drop (num_of_int k) xs)`
+);
+)]];
+
+[[tc::function(
+void split_char_span(
+    const term p, const term q, const term k) {
+  apply_operation_st(split_char_span_operation, TERM_LIST(p, q, k));
+}
+)]];
+
+[[tc::function(
+static thm open_char_span_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = ispecl_rule(
+      TERM_LIST(`p:addr`, `q:addr`, `i:int`, `xs:(int)list`),
+      CHAR_SPAN_OPEN_EQ);
+  opened = mp_rule(opened, assume_rule(`0i <= i`));
+  opened = mp_rule(opened,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  ACCEPT_TAC(g, eq2ent(opened));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(open_char_span_operation,
+  TERM_LIST(`p:addr`, `q:addr`, `i:int`),
+  term_list_n(1, `char_span (KEY p) (KEY q) (CAPTURE xs)`),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `data_at (p + i * sizeof Tchar) Tchar
+           (EL (num_of_int i) xs) **
+   char_span_focus p q i xs`
+);
+)]];
+
+[[tc::function(
+void open_char_span(const term p, const term q, const term i) {
+  apply_operation_st(open_char_span_operation, TERM_LIST(p, q, i));
+}
+)]];
+
+[[tc::function(
+static thm close_char_span_read_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = ispecl_rule(
+      TERM_LIST(`p:addr`, `q:addr`, `i:int`, `xs:(int)list`),
+      CHAR_SPAN_OPEN_EQ);
+  opened = mp_rule(opened, assume_rule(`0i <= i`));
+  opened = mp_rule(opened,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  thm closed = eq2ent(sym_rule(opened));
+  closed = rehant_slrule(closed, `
+    char_span_focus p q i xs **
+    data_at (p + i * sizeof Tchar) Tchar
+            (EL (num_of_int i) xs)
+  `);
+  ACCEPT_TAC(g, closed);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(close_char_span_read_operation,
+  TERM_LIST(`p:addr`, `q:addr`, `i:int`),
+  TERM_LIST(
+    `char_span_focus (KEY p) (KEY q) (KEY i) (CAPTURE xs)`,
+    `data_at (KEY (p + i * sizeof Tchar)) Tchar
+             (KEY (EL (num_of_int i) xs))`
+  ),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `char_span p q xs`
+);
+)]];
+
+[[tc::function(
+void close_char_span_read(
+    const term p, const term q, const term i) {
+  apply_operation_st(close_char_span_read_operation, TERM_LIST(p, q, i));
+}
+)]];
+
+[[tc::function(
+static thm close_char_span_write_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm closed = ispecl_rule(
+      TERM_LIST(`p:addr`, `q:addr`, `i:int`, `xs:(int)list`, `v:int`),
+      CHAR_SPAN_CLOSE_WRITE_EQ);
+  closed = mp_rule(closed, assume_rule(`0i <= i`));
+  closed = mp_rule(closed,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  closed = eq2ent(closed);
+  closed = rehant_slrule(closed, `
+    char_span_focus p q i xs **
+    data_at (p + i * sizeof Tchar) Tchar v
+  `);
+  ACCEPT_TAC(g, closed);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(close_char_span_write_operation,
+  TERM_LIST(`p:addr`, `q:addr`, `i:int`),
+  TERM_LIST(
+    `char_span_focus (KEY p) (KEY q) (KEY i) (CAPTURE xs)`,
+    `data_at (KEY (p + i * sizeof Tchar)) Tchar (CAPTURE v)`
+  ),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `char_span p q (list_update (num_of_int i) v xs)`
+);
+)]];
+
+[[tc::function(
+void close_char_span_write(
+    const term p, const term q, const term i) {
+  apply_operation_st(close_char_span_write_operation, TERM_LIST(p, q, i));
+}
+)]];
+
+[[tc::function(
+static thm join_char_spans_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(char_span_def)));
+  g = SL_MODE(g, "H")[0];
+  g = AUTO_HANT_DESTRUCT_SLTAC(g)[0];
+  g = CLEAN_SLTAC(g);
+  g = AUTO_INTRO_FACT_SLTAC(g);
+  thm left_endpoint = assume_rule(
+      `q = p + &(LENGTH (xs:(int)list)) * sizeof Tchar`);
+  thm right_endpoint = assume_rule(
+      `r = q + &(LENGTH (ys:(int)list)) * sizeof Tchar`);
+  thm endpoint = ispecl_rule(
+      TERM_LIST(`p:addr`, `q:addr`, `r:addr`, `sizeof Tchar`,
+                `xs:(int)list`, `ys:(int)list`),
+      APPEND_ENDPOINT);
+  endpoint = mp_rule(mp_rule(endpoint, left_endpoint), right_endpoint);
+  thm appended = ispecl_rule(
+      TERM_LIST(`p:addr`, `xs:(int)list`, `ys:(int)list`),
+      CHAR_ARRAY_APPEND_EQ);
+  appended = conv_rule(once_rewrite_conv(
+      THM_LIST(gsym_rule(left_endpoint))), appended);
+  g = HCON_CONV_SLTAC(g, rewrite_conv(THM_LIST(
+      endpoint,
+      appended,
+      sl_fact_true_emp(),
+      sl_sep_emp_left(),
+      sl_sep_emp_right())));
+  AUTO_FRAME_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(join_char_spans_operation,
+  TERM_LIST(`p:addr`, `q:addr`),
+  TERM_LIST(
+    `char_span (KEY p) (KEY q) (CAPTURE xs)`,
+    `char_span (KEY q) (CAPTURE r) (CAPTURE ys)`
+  ),
+  term_list_n(0),
+  `char_span p r (xs ++ ys)`
+);
+)]];
+
+[[tc::function(
+void join_char_spans(const term p, const term q) {
+  apply_operation_st(join_char_spans_operation, TERM_LIST(p, q));
+}
+)]];
+
+[[tc::function(
+static thm forget_char_span_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(char_span_def)));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(forget_char_span_operation,
+  TERM_LIST(`p:addr`, `q:addr`),
+  term_list_n(1, `char_span (KEY p) (KEY q) (CAPTURE xs)`),
+  term_list_n(0),
+  `char_array p xs`
+);
+)]];
+
+[[tc::function(
+void forget_char_span(const term p, const term q) {
+  apply_operation_st(forget_char_span_operation, TERM_LIST(p, q));
+}
+)]];
+
+[[tc::function(
+static thm split_int_array_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm nonnegative = assume_rule(`0i <= k`);
+  thm upper = assume_rule(`k <= &(LENGTH (xs:(int)list))`);
+  thm split = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `xs:(int)list`),
+      INT_ARRAY_SPLIT_EQ);
+  split = mp_rule(mp_rule(split, nonnegative), upper);
+  thm left_endpoint = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `sizeof Tint`, `xs:(int)list`),
+      SPLIT_LEFT_ENDPOINT);
+  left_endpoint = mp_rule(mp_rule(left_endpoint, nonnegative), upper);
+  thm right_endpoint = ispecl_rule(
+      TERM_LIST(`p:addr`, `k:int`, `sizeof Tint`, `xs:(int)list`),
+      SPLIT_RIGHT_ENDPOINT);
+  right_endpoint = mp_rule(mp_rule(right_endpoint, nonnegative), upper);
+  split = conv_rule(once_rewrite_conv(
+      THM_LIST(left_endpoint)), split);
+  term packed_term = `
+    int_span p (p + k * sizeof Tint)
+             (list_take (num_of_int k) xs) **
+    int_span (p + k * sizeof Tint)
+             (p + &(LENGTH xs) * sizeof Tint)
+             (list_drop (num_of_int k) xs)
+  `;
+  thm packed_eq = apply_conversion(simp_conv(THM_LIST(
+      int_span_def,
+      left_endpoint,
+      right_endpoint,
+      sl_fact_true_emp(),
+      sl_sep_emp_left(),
+      sl_sep_emp_right())), packed_term);
+  thm pack = eq2ent(sym_rule(packed_eq));
+  pack = rehant_slrule(pack, dest_sl_eq(concl(split)).tm2);
+  ACCEPT_TAC(g, trans_slrule(eq2ent(split), pack));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(split_int_array_operation,
+  TERM_LIST(`p:addr`, `k:int`),
+  term_list_n(1, `int_array (KEY p) (CAPTURE xs)`),
+  TERM_LIST(`0i <= k`, `k <= &(LENGTH (xs:(int)list))`),
+  `int_span p (p + k * sizeof Tint)
+            (list_take (num_of_int k) xs) **
+   int_span (p + k * sizeof Tint)
+            (p + &(LENGTH xs) * sizeof Tint)
+            (list_drop (num_of_int k) xs)`
+);
+)]];
+
+[[tc::function(
+void split_int_array(const term p, const term k) {
+  apply_operation_st(split_int_array_operation, TERM_LIST(p, k));
+}
+)]];
+
+[[tc::function(
+static thm split_int_span_operation_proof(
+    const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm split = ispecl_rule(
+      TERM_LIST(`p:addr`, `q:addr`, `xs:(int)list`, `k:int`),
+      INT_SPAN_SPLIT_EQ);
+  split = mp_rule(split, assume_rule(`0i <= k`));
+  split = mp_rule(
+      split, assume_rule(`k <= &(LENGTH (xs:(int)list))`));
+  ACCEPT_TAC(g, eq2ent(split));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(split_int_span_operation,
+  TERM_LIST(`p:addr`, `q:addr`, `k:int`),
+  term_list_n(1, `int_span (KEY p) (KEY q) (CAPTURE xs)`),
+  TERM_LIST(`0i <= k`, `k <= &(LENGTH (xs:(int)list))`),
+  `int_span p (p + k * sizeof Tint)
+       (list_take (num_of_int k) xs) **
+   int_span (p + k * sizeof Tint) q
+       (list_drop (num_of_int k) xs)`
+);
+)]];
+
+[[tc::function(
+void split_int_span(
+    const term p, const term q, const term k) {
+  apply_operation_st(split_int_span_operation, TERM_LIST(p, q, k));
+}
+)]];
+
+[[tc::function(
+static thm open_int_span_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = ispecl_rule(
+      TERM_LIST(`p:addr`, `q:addr`, `i:int`, `xs:(int)list`),
+      INT_SPAN_OPEN_EQ);
+  opened = mp_rule(opened, assume_rule(`0i <= i`));
+  opened = mp_rule(opened,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  ACCEPT_TAC(g, eq2ent(opened));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(open_int_span_operation,
+  TERM_LIST(`p:addr`, `q:addr`, `i:int`),
+  term_list_n(1, `int_span (KEY p) (KEY q) (CAPTURE xs)`),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `data_at (p + i * sizeof Tint) Tint
+           (EL (num_of_int i) xs) **
+   int_span_focus p q i xs`
+);
+)]];
+
+[[tc::function(
+void open_int_span(const term p, const term q, const term i) {
+  apply_operation_st(open_int_span_operation, TERM_LIST(p, q, i));
+}
+)]];
+
+[[tc::function(
+static thm close_int_span_read_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm opened = ispecl_rule(
+      TERM_LIST(`p:addr`, `q:addr`, `i:int`, `xs:(int)list`),
+      INT_SPAN_OPEN_EQ);
+  opened = mp_rule(opened, assume_rule(`0i <= i`));
+  opened = mp_rule(opened,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  thm closed = eq2ent(sym_rule(opened));
+  closed = rehant_slrule(closed, `
+    int_span_focus p q i xs **
+    data_at (p + i * sizeof Tint) Tint
+            (EL (num_of_int i) xs)
+  `);
+  ACCEPT_TAC(g, closed);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(close_int_span_read_operation,
+  TERM_LIST(`p:addr`, `q:addr`, `i:int`),
+  TERM_LIST(
+    `int_span_focus (KEY p) (KEY q) (KEY i) (CAPTURE xs)`,
+    `data_at (KEY (p + i * sizeof Tint)) Tint
+             (KEY (EL (num_of_int i) xs))`
+  ),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `int_span p q xs`
+);
+)]];
+
+[[tc::function(
+void close_int_span_read(
+    const term p, const term q, const term i) {
+  apply_operation_st(close_int_span_read_operation, TERM_LIST(p, q, i));
+}
+)]];
+
+[[tc::function(
+static thm close_int_span_write_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm closed = ispecl_rule(
+      TERM_LIST(`p:addr`, `q:addr`, `i:int`, `xs:(int)list`, `v:int`),
+      INT_SPAN_CLOSE_WRITE_EQ);
+  closed = mp_rule(closed, assume_rule(`0i <= i`));
+  closed = mp_rule(closed,
+      assume_rule(`i < &(LENGTH (xs:(int)list))`));
+  closed = eq2ent(closed);
+  closed = rehant_slrule(closed, `
+    int_span_focus p q i xs **
+    data_at (p + i * sizeof Tint) Tint v
+  `);
+  ACCEPT_TAC(g, closed);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(close_int_span_write_operation,
+  TERM_LIST(`p:addr`, `q:addr`, `i:int`),
+  TERM_LIST(
+    `int_span_focus (KEY p) (KEY q) (KEY i) (CAPTURE xs)`,
+    `data_at (KEY (p + i * sizeof Tint)) Tint (CAPTURE v)`
+  ),
+  TERM_LIST(`0i <= i`, `i < &(LENGTH (xs:(int)list))`),
+  `int_span p q (list_update (num_of_int i) v xs)`
+);
+)]];
+
+[[tc::function(
+void close_int_span_write(
+    const term p, const term q, const term i) {
+  apply_operation_st(close_int_span_write_operation, TERM_LIST(p, q, i));
+}
+)]];
+
+[[tc::function(
+static thm join_int_spans_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(int_span_def)));
+  g = SL_MODE(g, "H")[0];
+  g = AUTO_HANT_DESTRUCT_SLTAC(g)[0];
+  g = CLEAN_SLTAC(g);
+  g = AUTO_INTRO_FACT_SLTAC(g);
+  thm left_endpoint = assume_rule(
+      `q = p + &(LENGTH (xs:(int)list)) * sizeof Tint`);
+  thm right_endpoint = assume_rule(
+      `r = q + &(LENGTH (ys:(int)list)) * sizeof Tint`);
+  thm endpoint = ispecl_rule(
+      TERM_LIST(`p:addr`, `q:addr`, `r:addr`, `sizeof Tint`,
+                `xs:(int)list`, `ys:(int)list`),
+      APPEND_ENDPOINT);
+  endpoint = mp_rule(mp_rule(endpoint, left_endpoint), right_endpoint);
+  thm appended = ispecl_rule(
+      TERM_LIST(`p:addr`, `xs:(int)list`, `ys:(int)list`),
+      INT_ARRAY_APPEND_EQ);
+  appended = conv_rule(once_rewrite_conv(
+      THM_LIST(gsym_rule(left_endpoint))), appended);
+  g = HCON_CONV_SLTAC(g, rewrite_conv(THM_LIST(
+      endpoint,
+      appended,
+      sl_fact_true_emp(),
+      sl_sep_emp_left(),
+      sl_sep_emp_right())));
+  AUTO_FRAME_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(join_int_spans_operation,
+  TERM_LIST(`p:addr`, `q:addr`),
+  TERM_LIST(
+    `int_span (KEY p) (KEY q) (CAPTURE xs)`,
+    `int_span (KEY q) (CAPTURE r) (CAPTURE ys)`
+  ),
+  term_list_n(0),
+  `int_span p r (xs ++ ys)`
+);
+)]];
+
+[[tc::function(
+void join_int_spans(const term p, const term q) {
+  apply_operation_st(join_int_spans_operation, TERM_LIST(p, q));
+}
+)]];
+
+[[tc::function(
+static thm forget_int_span_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(int_span_def)));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(forget_int_span_operation,
+  TERM_LIST(`p:addr`, `q:addr`),
+  term_list_n(1, `int_span (KEY p) (KEY q) (CAPTURE xs)`),
+  term_list_n(0),
+  `int_array p xs`
+);
+)]];
+
+[[tc::function(
+void forget_int_span(const term p, const term q) {
+  apply_operation_st(forget_int_span_operation, TERM_LIST(p, q));
+}
+)]];
+
+[[tc::function(
+static thm prove_char_fill_begin_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall n:num.
+      undef_seg (undef_char_cell p) 0 n -|-
+      fill_cursor (char_cell p) (undef_char_cell p) 0 [] n
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm begun = ispecl_rule(
+      TERM_LIST(`char_cell p`, `undef_char_cell p`, `0:num`, `n:num`),
+      FILL_BEGIN);
+  ACCEPT_TAC(g, begun);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm CHAR_FILL_BEGIN_EQ = prove_char_fill_begin_eq();
+)]];
+
+[[tc::function(
+static thm prove_int_fill_begin_eq(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall p:addr. forall n:num.
+      undef_seg (undef_int_cell p) 0 n -|-
+      fill_cursor (int_cell p) (undef_int_cell p) 0 [] n
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm begun = ispecl_rule(
+      TERM_LIST(`int_cell p`, `undef_int_cell p`, `0:num`, `n:num`),
+      FILL_BEGIN);
+  ACCEPT_TAC(g, begun);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm INT_FILL_BEGIN_EQ = prove_int_fill_begin_eq();
+)]];
+
+[[tc::function(
+static thm begin_char_fill_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, simp_conv(THM_LIST(
+      undef_char_array_def,
+      char_fill_def,
+      CHAR_FILL_BEGIN_EQ)));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(begin_char_fill_operation,
+  TERM_LIST(`p:addr`),
+  term_list_n(1, `undef_char_array (KEY p) (CAPTURE n)`),
+  term_list_n(0),
+  `char_fill p [] (num_of_int n)`
+);
+)]];
+
+[[tc::function(
+void begin_char_fill(const term p) {
+  apply_operation_st(begin_char_fill_operation, TERM_LIST(p));
+}
+)]];
+
+[[tc::function(
+static thm open_char_fill_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_WITH_ASMP_TAC(g, simp_conv, THM_LIST(
+      char_fill_def,
+      char_fill_focus_def,
+      undef_char_cell_def,
+      FILL_OPEN,
+      get_theorem_by_name("ADD_CLAUSES")));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(open_char_fill_operation,
+  TERM_LIST(`p:addr`, `i:int`),
+  term_list_n(1,
+    `char_fill (KEY p) (CAPTURE xs) (SUC (CAPTURE remaining))`),
+  term_list_n(1, `i = &(LENGTH (xs:(int)list))`),
+  `undef_data_at (p + i * sizeof Tchar) Tchar **
+   char_fill_focus p xs remaining`
+);
+)]];
+
+[[tc::function(
+void open_char_fill(const term p, const term i) {
+  apply_operation_st(open_char_fill_operation, TERM_LIST(p, i));
+}
+)]];
+
+[[tc::function(
+static thm close_char_fill_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_WITH_ASMP_TAC(g, simp_conv, THM_LIST(
+      char_fill_def,
+      char_fill_focus_def,
+      char_cell_def,
+      gsym_rule(FILL_CLOSE),
+      get_theorem_by_name("ADD_CLAUSES")));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(close_char_fill_operation,
+  TERM_LIST(`p:addr`, `i:int`),
+  TERM_LIST(
+    `char_fill_focus (KEY p) (CAPTURE xs) (CAPTURE remaining)`,
+    `data_at (KEY (p + i * sizeof Tchar)) Tchar (CAPTURE v)`
+  ),
+  term_list_n(1, `i = &(LENGTH (xs:(int)list))`),
+  `char_fill p (xs ++ [v]) remaining`
+);
+)]];
+
+[[tc::function(
+void close_char_fill(const term p, const term i) {
+  apply_operation_st(close_char_fill_operation, TERM_LIST(p, i));
+}
+)]];
+
+[[tc::function(
+static thm finish_char_fill_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, simp_conv(THM_LIST(
+      char_fill_def,
+      char_array_def,
+      FILL_FINISH)));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(finish_char_fill_operation,
+  TERM_LIST(`p:addr`),
+  term_list_n(1, `char_fill (KEY p) (CAPTURE xs) 0`),
+  term_list_n(0),
+  `char_array p xs`
+);
+)]];
+
+[[tc::function(
+void finish_char_fill(const term p) {
+  apply_operation_st(finish_char_fill_operation, TERM_LIST(p));
+}
+)]];
+
+[[tc::function(
+static thm begin_int_fill_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, simp_conv(THM_LIST(
+      undef_int_array_def,
+      int_fill_def,
+      INT_FILL_BEGIN_EQ)));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(begin_int_fill_operation,
+  TERM_LIST(`p:addr`),
+  term_list_n(1, `undef_int_array (KEY p) (CAPTURE n)`),
+  term_list_n(0),
+  `int_fill p [] (num_of_int n)`
+);
+)]];
+
+[[tc::function(
+void begin_int_fill(const term p) {
+  apply_operation_st(begin_int_fill_operation, TERM_LIST(p));
+}
+)]];
+
+[[tc::function(
+static thm open_int_fill_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_WITH_ASMP_TAC(g, simp_conv, THM_LIST(
+      int_fill_def,
+      int_fill_focus_def,
+      undef_int_cell_def,
+      FILL_OPEN,
+      get_theorem_by_name("ADD_CLAUSES")));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(open_int_fill_operation,
+  TERM_LIST(`p:addr`, `i:int`),
+  term_list_n(1,
+    `int_fill (KEY p) (CAPTURE xs) (SUC (CAPTURE remaining))`),
+  term_list_n(1, `i = &(LENGTH (xs:(int)list))`),
+  `undef_data_at (p + i * sizeof Tint) Tint **
+   int_fill_focus p xs remaining`
+);
+)]];
+
+[[tc::function(
+void open_int_fill(const term p, const term i) {
+  apply_operation_st(open_int_fill_operation, TERM_LIST(p, i));
+}
+)]];
+
+[[tc::function(
+static thm close_int_fill_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_WITH_ASMP_TAC(g, simp_conv, THM_LIST(
+      int_fill_def,
+      int_fill_focus_def,
+      int_cell_def,
+      gsym_rule(FILL_CLOSE),
+      get_theorem_by_name("ADD_CLAUSES")));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(close_int_fill_operation,
+  TERM_LIST(`p:addr`, `i:int`),
+  TERM_LIST(
+    `int_fill_focus (KEY p) (CAPTURE xs) (CAPTURE remaining)`,
+    `data_at (KEY (p + i * sizeof Tint)) Tint (CAPTURE v)`
+  ),
+  term_list_n(1, `i = &(LENGTH (xs:(int)list))`),
+  `int_fill p (xs ++ [v]) remaining`
+);
+)]];
+
+[[tc::function(
+void close_int_fill(const term p, const term i) {
+  apply_operation_st(close_int_fill_operation, TERM_LIST(p, i));
+}
+)]];
+
+[[tc::function(
+static thm finish_int_fill_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, simp_conv(THM_LIST(
+      int_fill_def,
+      int_array_def,
+      FILL_FINISH)));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(finish_int_fill_operation,
+  TERM_LIST(`p:addr`),
+  term_list_n(1, `int_fill (KEY p) (CAPTURE xs) 0`),
+  term_list_n(0),
+  `int_array p xs`
+);
+)]];
+
+[[tc::function(
+void finish_int_fill(const term p) {
+  apply_operation_st(finish_int_fill_operation, TERM_LIST(p));
+}
+)]];
+
+[[tc::function(
+static int audit_concrete_arrays(void) {
+  thm_list checked = THM_LIST(
+      char_cell_def,
+      int_cell_def,
+      undef_char_cell_def,
+      undef_int_cell_def,
+      char_array_def,
+      int_array_def,
+      char_focus_def,
+      int_focus_def,
+      char_span_def,
+      int_span_def,
+      char_span_focus_def,
+      int_span_focus_def,
+      undef_char_array_def,
+      undef_int_array_def,
+      char_fill_def,
+      int_fill_def,
+      char_fill_focus_def,
+      int_fill_focus_def,
+      INT_INDEX_ADDRESS,
+      INT_OFFSET_ADD,
+      INT_OFFSET_SUB,
+      CHAR_ARRAY_OPEN_EQ,
+      CHAR_ARRAY_CLOSE_WRITE_EQ,
+      INT_ARRAY_OPEN_EQ,
+      INT_ARRAY_CLOSE_WRITE_EQ,
+      CHAR_SPAN_OPEN_EQ,
+      CHAR_SPAN_CLOSE_WRITE_EQ,
+      INT_SPAN_OPEN_EQ,
+      INT_SPAN_CLOSE_WRITE_EQ,
+      CHAR_SPAN_SPLIT_EQ,
+      INT_SPAN_SPLIT_EQ,
+      CHAR_SEG_SHIFT,
+      INT_SEG_SHIFT,
+      CHAR_SEG_REBASE,
+      INT_SEG_REBASE,
+      CHAR_ARRAY_APPEND_EQ,
+      INT_ARRAY_APPEND_EQ,
+      CHAR_ARRAY_SPLIT_EQ,
+      INT_ARRAY_SPLIT_EQ,
+      SPLIT_LEFT_ENDPOINT,
+      SPLIT_RIGHT_ENDPOINT,
+      APPEND_ENDPOINT,
+      CHAR_FILL_BEGIN_EQ,
+      INT_FILL_BEGIN_EQ,
+      open_char_array_operation.lemma,
+      close_char_array_read_operation.lemma,
+      close_char_array_write_operation.lemma,
+      open_int_array_operation.lemma,
+      close_int_array_read_operation.lemma,
+      close_int_array_write_operation.lemma,
+      split_char_array_operation.lemma,
+      split_char_span_operation.lemma,
+      open_char_span_operation.lemma,
+      close_char_span_read_operation.lemma,
+      close_char_span_write_operation.lemma,
+      join_char_spans_operation.lemma,
+      forget_char_span_operation.lemma,
+      split_int_array_operation.lemma,
+      split_int_span_operation.lemma,
+      open_int_span_operation.lemma,
+      close_int_span_read_operation.lemma,
+      close_int_span_write_operation.lemma,
+      join_int_spans_operation.lemma,
+      forget_int_span_operation.lemma,
+      begin_char_fill_operation.lemma,
+      open_char_fill_operation.lemma,
+      close_char_fill_operation.lemma,
+      finish_char_fill_operation.lemma,
+      begin_int_fill_operation.lemma,
+      open_int_fill_operation.lemma,
+      close_int_fill_operation.lemma,
+      finish_int_fill_operation.lemma);
+
+  for (size_t i = 0; i < vector_size(checked); ++i) {
+    ENSURE_COND(!IS_NULL(checked[i]),
+                "array concrete theorem %zu is empty", i);
+    ENSURE_COND(vector_size(hyp(checked[i])) == 0,
+                "array concrete theorem %zu has hypotheses", i);
+  }
+  ENSURE_COND(vector_size(get_all_axioms()) ==
+                  ARRAY_AXIOMS_BEFORE,
+              "array concrete arrays introduced an axiom");
+  return 0;
+err:
+  ERR_FUN_PUTS("audit_concrete_arrays");
+  return -1;
+}
+)]];
+
+[[tc::global(
+static int _ARRAY_AUDIT = audit_concrete_arrays();
+)]];
+
+[[tc::function(
+static int export_array_qcp_constants(const term_list constants) {
+  for (int i = 0; i < vector_size(constants); ++i) {
+    ENSURE_COND(cst_add_const_to_header(constants[i]) == 0,
+                "Failed to export logical constant `%s`",
+                string_of_term(constants[i]));
+  }
+  return 0;
+err:
+  ERR_FUN_PUTS("export_array_qcp_constants", cstr_term_list(constants));
+  return -1;
+}
+)]];
+
+[[tc::function(
+int install_array_qcp_interface(void) {
+  static bool installed = false;
+  if (installed) return 0;
+
+  ENSURE_COND(
+      export_array_qcp_constants(TERM_LIST(
+          `list_take:num->(int)list->(int)list`,
+          `list_drop:num->(int)list->(int)list`,
+          `list_update:num->int->(int)list->(int)list`,
+          `APPEND:(int)list->(int)list->(int)list`,
+          `LENGTH:(int)list->num`, `EL:num->(int)list->int`,
+          `REPLICATE:num->int->(int)list`,
+          `char_array:addr->(int)list->hprop`,
+          `int_array:addr->(int)list->hprop`,
+          `char_focus:addr->int->(int)list->hprop`,
+          `int_focus:addr->int->(int)list->hprop`,
+          `char_span:addr->addr->(int)list->hprop`,
+          `int_span:addr->addr->(int)list->hprop`,
+          `char_span_focus:addr->addr->int->(int)list->hprop`,
+          `int_span_focus:addr->addr->int->(int)list->hprop`,
+          `undef_char_array:addr->int->hprop`,
+          `undef_int_array:addr->int->hprop`,
+          `char_fill:addr->(int)list->num->hprop`,
+          `int_fill:addr->(int)list->num->hprop`,
+          `char_fill_focus:addr->(int)list->num->hprop`,
+          `int_fill_focus:addr->(int)list->num->hprop`)) == 0,
+      "Failed to install the array QCP interface");
+
+  installed = true;
+  return 0;
+err:
+  ERR_FUN_PUTS("install_array_qcp_interface");
+  return -1;
+}
+)]];

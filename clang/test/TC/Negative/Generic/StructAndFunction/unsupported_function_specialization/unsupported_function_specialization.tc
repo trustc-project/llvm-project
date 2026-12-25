@@ -1,0 +1,11 @@
+// RUN: %clang_cc1 -fsyntax-only -verify -x tc %s
+
+_Safe T generic_mix<T>(T value); // expected-note {{previous declaration is here}}
+_Unsafe int generic_mix<int>(int value); // expected-error {{TC does not support explicit specialization of generic function 'generic_mix'}}
+
+_Safe T generic_same_mode<T>(T value); // expected-note {{previous declaration is here}}
+_Safe int generic_same_mode<int>(int value); // expected-error {{TC does not support explicit specialization of generic function 'generic_same_mode'}}
+
+int after_error(void) {
+  return 0;
+}

@@ -1,0 +1,368 @@
+#pragma once
+
+#include "userlib_v2/common.th"
+#include "userlib_v2/pure_lists.th"
+#include "userlib_v2/array.th"
+#include "userlib_v2/graph_list.th"
+
+struct array_1d { int *payload; int n; };
+struct array_2d { struct array_1d *payload; int n; };
+
+[[tc::global(
+int _Ta1 = (new_const("Tarray_1d", get_struct_name_type()), 0);
+int _Ta2 = (new_const("Tarray_2d", get_struct_name_type()), 0);
+int _Fp  = (new_const("Fpayload", get_field_type()), 0);
+int _Fn  = (new_const("Fn", get_field_type()), 0);
+
+thm a1d_def = new_fun_definition(
+    `a1d_at (a:addr) (l:(int)list) : hprop = (exists q rn. fact(rn == ilength l) ** data_at (field_addr a Tarray_1d Fpayload) Tptr q ** data_at (field_addr a Tarray_1d Fn) Tint rn ** store_int_array q rn l)`);
+int _ea1d = cst_add_const_to_header(`a1d_at`);
+
+thm row_arr_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(row_arr (base:addr) ([]:((int)list)list) = emp) &&
+     (row_arr (base:addr) ((l:(int)list) :: (ls:((int)list)list)) =
+        (a1d_at base l ** row_arr (base + 16i) ls))`);
+int _erow = cst_add_const_to_header(`row_arr`);
+
+thm a2d_def = new_fun_definition(
+    `a2d_at (g:addr) (rows:((int)list)list) : hprop = (exists rb gn. fact(gn == ilength rows) ** data_at (field_addr g Tarray_2d Fpayload) Tptr rb ** data_at (field_addr g Tarray_2d Fn) Tint gn ** row_arr rb rows)`);
+int _ea2d = cst_add_const_to_header(`a2d_at`);
+
+int _e_ilength = cst_add_const_to_header(`ilength:(A)list->int`);
+int _e_inth = cst_add_const_to_header(`inth:int->(A)list->A`);
+int _e_replace = cst_add_const_to_header(`replace_inth:int->A->(A)list->(A)list`);
+int _e_iskipn = cst_add_const_to_header(`iskipn:int->(A)list->(A)list`);
+int _e_ifirstn = cst_add_const_to_header(`ifirstn:int->(A)list->(A)list`);
+int _e_sublist = cst_add_const_to_header(`sublist:int->int->(A)list->(A)list`);
+)]];
+
+[[tc::function(
+thm mk_a1d_rebase(void) {
+  thm sz = conjunct1_rule(get_theorem_by_name("sizeof_def"));
+  thm e0 = apply_conversion(rewrite_conv(THM_LIST(sz)), `(a:addr) + (i * 16i) * sizeof Tchar`);
+  thm e1 = conv_rule(rewrite_conv(THM_LIST(int_arith_rule(`(a:addr) + (i * 16i) * 1i == a + i * 16i`))), e0);
+  thm eq = sym_rule(e1);
+  thm cong = mk_comb_rule(mk_comb_rule(refl_rule(`a1d_at:addr->(int)list->hprop`), eq), refl_rule(`(l:(int)list)`));
+  return close_implication(`!a i l. a1d_at (a + i * 16i) l |-- a1d_at (a + (i * 16i) * sizeof Tchar) l`, eq2ent(cong));
+}
+)]];
+
+[[tc::function(
+thm mk_a1d_rebase_back(void) {
+  thm sz = conjunct1_rule(get_theorem_by_name("sizeof_def"));
+  thm e0 = apply_conversion(rewrite_conv(THM_LIST(sz)), `(a:addr) + (i * 16i) * sizeof Tchar`);
+  thm e1 = conv_rule(rewrite_conv(THM_LIST(int_arith_rule(`(a:addr) + (i * 16i) * 1i == a + i * 16i`))), e0);
+  thm cong = mk_comb_rule(mk_comb_rule(refl_rule(`a1d_at:addr->(int)list->hprop`), e1), refl_rule(`(l:(int)list)`));
+  return close_implication(`!a i l. a1d_at (a + (i * 16i) * sizeof Tchar) l |-- a1d_at (a + i * 16i) l`, eq2ent(cong));
+}
+)]];
+
+[[tc::global(
+thm a1d_rebase = mk_a1d_rebase();
+thm a1d_rebase_back = mk_a1d_rebase_back();
+)]];
+
+[[tc::function(
+thm mk_a1d_unfold(void) {
+  thm ent = eq2ent(apply_conversion(rewrite_conv(THM_LIST(a1d_def)), `a1d_at (a:addr) (l:(int)list)`));
+  return close_implication(`!a l. a1d_at a l |-- exists q rn. fact(rn == ilength l) ** data_at (field_addr a Tarray_1d Fpayload) Tptr q ** data_at (field_addr a Tarray_1d Fn) Tint rn ** store_int_array q rn l`, ent);
+}
+)]];
+
+[[tc::function(
+thm mk_a1d_fold(void) {
+  thm ent = eq2ent(sym_rule(apply_conversion(rewrite_conv(THM_LIST(a1d_def)), `a1d_at (a:addr) (l:(int)list)`)));
+  return close_implication(`!a l. (exists q rn. fact(rn == ilength l) ** data_at (field_addr a Tarray_1d Fpayload) Tptr q ** data_at (field_addr a Tarray_1d Fn) Tint rn ** store_int_array q rn l) |-- a1d_at a l`, ent);
+}
+)]];
+
+[[tc::function(
+thm mk_a1d_fold2(void) {
+  term H = `fact(rn == ilength l) ** data_at (field_addr a Tarray_1d Fpayload) Tptr q ** data_at (field_addr a Tarray_1d Fn) Tint rn ** store_int_array q rn l`;
+  term E1 = `exists rn. fact(rn == ilength l) ** data_at (field_addr a Tarray_1d Fpayload) Tptr q ** data_at (field_addr a Tarray_1d Fn) Tint rn ** store_int_array q rn l`;
+  term E2 = `exists q. exists rn. fact(rn == ilength l) ** data_at (field_addr a Tarray_1d Fpayload) Tptr q ** data_at (field_addr a Tarray_1d Fn) Tint rn ** store_int_array q rn l`;
+  thm refl_h = refl_slrule(H);
+  thm ex1 = exists_slrule(E1, `(rn:int)`, refl_h);
+  thm ex2 = exists_slrule(E2, `(q:addr)`, ex1);
+  thm defent = eq2ent(sym_rule(apply_conversion(rewrite_conv(THM_LIST(a1d_def)), `a1d_at (a:addr) (l:(int)list)`)));
+  thm fin = trans_slrule(ex2, defent);
+  return close_implication(`!a l q rn. fact(rn == ilength l) ** data_at (field_addr a Tarray_1d Fpayload) Tptr q ** data_at (field_addr a Tarray_1d Fn) Tint rn ** store_int_array q rn l |-- a1d_at a l`, fin);
+}
+)]];
+
+[[tc::function(
+thm mk_a2d_fold2(void) {
+  term H = `fact(gn == ilength rows) ** data_at (field_addr g Tarray_2d Fpayload) Tptr rb ** data_at (field_addr g Tarray_2d Fn) Tint gn ** row_arr rb rows`;
+  term E1 = `exists gn. fact(gn == ilength rows) ** data_at (field_addr g Tarray_2d Fpayload) Tptr rb ** data_at (field_addr g Tarray_2d Fn) Tint gn ** row_arr rb rows`;
+  term E2 = `exists rb. exists gn. fact(gn == ilength rows) ** data_at (field_addr g Tarray_2d Fpayload) Tptr rb ** data_at (field_addr g Tarray_2d Fn) Tint gn ** row_arr rb rows`;
+  thm refl_h = refl_slrule(H);
+  thm ex1 = exists_slrule(E1, `(gn:int)`, refl_h);
+  thm ex2 = exists_slrule(E2, `(rb:addr)`, ex1);
+  thm defent = eq2ent(sym_rule(apply_conversion(rewrite_conv(THM_LIST(a2d_def)), `a2d_at (g:addr) (rows:((int)list)list)`)));
+  thm fin = trans_slrule(ex2, defent);
+  return close_implication(`!g rows rb gn. fact(gn == ilength rows) ** data_at (field_addr g Tarray_2d Fpayload) Tptr rb ** data_at (field_addr g Tarray_2d Fn) Tint gn ** row_arr rb rows |-- a2d_at g rows`, fin);
+}
+)]];
+
+[[tc::global(
+thm a1d_fold2 = mk_a1d_fold2();
+thm a2d_fold2 = mk_a2d_fold2();
+)]];
+
+[[tc::function(
+thm mk_a2d_unfold(void) {
+  thm ent = eq2ent(apply_conversion(rewrite_conv(THM_LIST(a2d_def)), `a2d_at (g:addr) (rows:((int)list)list)`));
+  return close_implication(`!g rows. a2d_at g rows |-- exists rb gn. fact(gn == ilength rows) ** data_at (field_addr g Tarray_2d Fpayload) Tptr rb ** data_at (field_addr g Tarray_2d Fn) Tint gn ** row_arr rb rows`, ent);
+}
+)]];
+
+[[tc::function(
+thm mk_a2d_fold(void) {
+  thm ent = eq2ent(sym_rule(apply_conversion(rewrite_conv(THM_LIST(a2d_def)), `a2d_at (g:addr) (rows:((int)list)list)`)));
+  return close_implication(`!g rows. (exists rb gn. fact(gn == ilength rows) ** data_at (field_addr g Tarray_2d Fpayload) Tptr rb ** data_at (field_addr g Tarray_2d Fn) Tint gn ** row_arr rb rows) |-- a2d_at g rows`, ent);
+}
+)]];
+
+[[tc::function(
+thm mk_row_peel(void) {
+  thm kz = assume_rule(`(i:int) == 0i`);
+  thm nn = assume_rule(`0i <= (i:int)`);
+  thm lt = assume_rule(`(i:int) < ilength ((l0:(int)list) :: (t:((int)list)list))`);
+  thm unfold0 = apply_conversion(rewrite_conv(THM_LIST(row_arr_def)), `row_arr base ((l0:(int)list) :: (t:((int)list)list))`);
+  thm ent0 = eq2ent(unfold0);
+  thm pre_eq = apply_conversion(rewrite_conv(THM_LIST(kz, spec_rule(`(l0:(int)list) :: (t:((int)list)list)`, mk_ifirstn_zero()), row_arr_def)), `row_arr base (ifirstn (i:int) ((l0:(int)list) :: (t:((int)list)list)))`);
+  thm pre_ent = eq2ent(sym_rule(pre_eq));
+  thm caddr = match_mp_rule(int_arith_rule(`(i:int) == 0i ==> (base:addr) == base + i * 16i`), kz);
+  thm caddr2 = match_mp_rule(int_arith_rule(`(i:int) == 0i ==> base + 16i == (base:addr) + (i + 1i) * 16i`), kz);
+  thm ith0 = spec_rule(`(t:((int)list)list)`, spec_rule(`(l0:(int)list)`, mk_inth_zero_cons()));
+  thm i0w = apply_conversion(rewrite_conv(THM_LIST(kz)), `inth (i:int) ((l0:(int)list) :: (t:((int)list)list))`);
+  thm clist = sym_rule(trans_rule(i0w, ith0));
+  thm cell_eq = mk_comb_rule(mk_comb_rule(refl_rule(`a1d_at:addr->(int)list->hprop`), caddr), clist);
+  thm cell_ent = eq2ent(cell_eq);
+  thm s0w = apply_conversion(rewrite_conv(THM_LIST(kz)), `iskipn ((i:int) + 1i) ((l0:(int)list) :: (t:((int)list)list))`);
+  thm s0b = conv_rule(rewrite_conv(THM_LIST(int_arith_rule(`0i + 1i == 1i`))), s0w);
+  thm sk1 = spec_rule(`(t:((int)list)list)`, spec_rule(`(l0:(int)list)`, mk_iskipn_one_cons()));
+  thm sk0 = sym_rule(trans_rule(s0b, sk1));
+  thm suf_eq = mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), caddr2), sk0);
+  thm suf_ent = eq2ent(suf_eq);
+  thm mono0 = frame_mono_slrule(pre_ent, frame_mono_slrule(cell_ent, suf_ent));
+  term lhs0 = `a1d_at base l0 ** row_arr (base + 16i) t`;
+  term emp_lhs = mk_sl_sep(sl_emp(), lhs0);
+  thm hempl = eq2ent(sym_rule(apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("hsep_hemp_left"))), emp_lhs)));
+  thm ent0b = trans_slrule(hempl, mono0);
+  thm claim0 = close_implication(`!base l0 t i. 0i <= i ==> i < ilength ((l0:(int)list) :: (t:((int)list)list)) ==> i == 0i ==> (row_arr base ((l0:(int)list) :: (t:((int)list)list)) |-- row_arr base (ifirstn i ((l0:(int)list) :: (t:((int)list)list))) ** a1d_at (base + i * 16i) (inth i ((l0:(int)list) :: (t:((int)list)list))) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) ((l0:(int)list) :: (t:((int)list)list))))`, trans_slrule(ent0, ent0b));
+  thm znk = assume_rule(`~((i:int) == 0i)`);
+  thm znn = assume_rule(`0i <= (i:int)`);
+  thm zlt = assume_rule(`(i:int) < ilength ((l0:(int)list) :: (t:((int)list)list))`);
+  thm zone = match_mp_rule(match_mp_rule(int_arith_rule(`0i <= (i:int) ==> ~((i:int) == 0i) ==> 1i <= i`), znn), znk);
+  thm zih = assume_rule(`!base2 i2. 0i <= i2 ==> i2 < ilength (t:((int)list)list) ==> (row_arr base2 t |-- row_arr base2 (ifirstn i2 t) ** a1d_at (base2 + i2 * 16i) (inth i2 t) ** row_arr (base2 + (i2 + 1i) * 16i) (iskipn (i2 + 1i) t))`);
+  thm zih_inst = ispecl_rule(TERM_LIST(`(base:addr) + 16i`, `(i:int) - 1i`), zih);
+  thm zk1 = match_mp_rule(int_arith_rule(`1i <= (i:int) ==> 0i <= i - 1i`), zone);
+  thm zil1 = apply_conversion(rewrite_conv(THM_LIST(conjunct2_rule(get_theorem_by_name("ILENGTH_DEF")))), `ilength ((l0:(int)list) :: (t:((int)list)list))`);
+  thm zk2 = match_mp_rule(match_mp_rule(int_arith_rule(`(i:int) < ilength ((l0:(int)list) :: (t:((int)list)list)) ==> ilength ((l0:(int)list) :: (t:((int)list)list)) == 1i + ilength (t:((int)list)list) ==> i - 1i < ilength t`), zlt), zil1);
+  thm zih_q = match_mp_rule(match_mp_rule(zih_inst, zk1), zk2);
+  thm zunfold = apply_conversion(rewrite_conv(THM_LIST(row_arr_def)), `row_arr base ((l0:(int)list) :: (t:((int)list)list))`);
+  thm zent0 = eq2ent(zunfold);
+  thm zfr = frame_left_slrule(`a1d_at base l0`, zih_q);
+  thm zcaddr = int_arith_rule(`((base:addr) + 16i) + (i - 1i) * 16i == base + i * 16i`);
+  thm zclist = sym_rule(mp_rule(spec_rule(`(t:((int)list)list)`, spec_rule(`(l0:(int)list)`, spec_rule(`(i:int)`, mk_inth_cons_step()))), zone));
+  thm zcell = mk_comb_rule(mk_comb_rule(refl_rule(`a1d_at:addr->(int)list->hprop`), zcaddr), zclist);
+  thm zsaddr = int_arith_rule(`((base:addr) + 16i) + ((i - 1i) + 1i) * 16i == base + (i + 1i) * 16i`);
+  thm zsk0 = apply_conversion(rewrite_conv(THM_LIST(int_arith_rule(`((i:int) - 1i) + 1i == i`))), `iskipn (((i:int) - 1i) + 1i) (t:((int)list)list)`);
+  thm zsk_pre = match_mp_rule(int_arith_rule(`0i <= (i:int) ==> 1i <= (i:int) + 1i`), znn);
+  thm zsk1 = sym_rule(match_mp_rule(spec_rule(`(t:((int)list)list)`, spec_rule(`(l0:(int)list)`, spec_rule(`(i:int) + 1i`, mk_iskipn_cons_step()))), zsk_pre));
+  thm zsk1b = conv_rule(rewrite_conv(THM_LIST(int_arith_rule(`((i:int) + 1i) - 1i == i`))), zsk1);
+  thm zsuf = mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), zsaddr), trans_rule(zsk0, zsk1b));
+  thm zcell_ent = eq2ent(zcell);
+  thm zsuf_ent = eq2ent(zsuf);
+  thm zfold_u = apply_conversion(rewrite_conv(THM_LIST(row_arr_def)), `row_arr base ((l0:(int)list) :: (ifirstn ((i:int) - 1i) (t:((int)list)list)))`);
+  thm zfold_ent = eq2ent(sym_rule(zfold_u));
+  thm zpre_eq = sym_rule(mp_rule(spec_rule(`(t:((int)list)list)`, spec_rule(`(l0:(int)list)`, spec_rule(`(i:int)`, mk_ifirstn_cons_step()))), zone));
+  thm zpre_cong = mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), refl_rule(`(base:addr)`)), zpre_eq);
+  thm zpre_ent = trans_slrule(zfold_ent, eq2ent(zpre_cong));
+  thm zmono = frame_mono_slrule(zpre_ent, frame_mono_slrule(zcell_ent, zsuf_ent));
+  term zframe_rhs = dest_sl_ent(concl(zfr)).tm2;
+  term zmono_lhs = dest_sl_ent(concl(zmono)).tm1;
+  thm zac = eq2ent(acu_slrule(zframe_rhs, zmono_lhs));
+  thm zcomposed = trans_slrule(zac, zmono);
+  thm zent = trans_slrule(zent0, trans_slrule(zfr, zcomposed));
+  thm claim1 = close_implication(`!base l0 t i. 0i <= i ==> i < ilength ((l0:(int)list) :: (t:((int)list)list)) ==> ~(i == 0i) ==> (!base2 i2. 0i <= i2 ==> i2 < ilength (t:((int)list)list) ==> (row_arr base2 t |-- row_arr base2 (ifirstn i2 t) ** a1d_at (base2 + i2 * 16i) (inth i2 t) ** row_arr (base2 + (i2 + 1i) * 16i) (iskipn (i2 + 1i) t))) ==> (row_arr base ((l0:(int)list) :: (t:((int)list)list)) |-- row_arr base (ifirstn i ((l0:(int)list) :: (t:((int)list)list))) ** a1d_at (base + i * 16i) (inth i ((l0:(int)list) :: (t:((int)list)list))) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) ((l0:(int)list) :: (t:((int)list)list))))`, zent);
+  thm nn_n = assume_rule(`0i <= (i:int)`);
+  thm lt_n = assume_rule(`(i:int) < ilength ([]:((int)list)list)`);
+  thm il0n = apply_conversion(rewrite_conv(THM_LIST(conjunct1_rule(get_theorem_by_name("ILENGTH_DEF")))), `ilength ([]:((int)list)list)`);
+  thm lt_n2 = eq_mp_rule(apply_conversion(rewrite_conv(THM_LIST(il0n)), `(i:int) < ilength ([]:((int)list)list)`), lt_n);
+  thm contra_n = match_mp_rule(match_mp_rule(int_arith_rule(`0i <= (i:int) ==> (i:int) < 0i ==> F`), nn_n), lt_n2);
+  term ent_nil_goal = `row_arr base ([]:((int)list)list) |-- row_arr base (ifirstn (i:int) ([]:((int)list)list)) ** a1d_at (base + i * 16i) (inth i ([]:((int)list)list)) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) ([]:((int)list)list))`;
+  thm ent_nil = match_mp_rule(ispecl_rule(TERM_LIST(ent_nil_goal), taut_rule(`!P. F ==> P`)), contra_n);
+  thm nil_case = close_implication(`!base i. 0i <= i ==> i < ilength ([]:((int)list)list) ==> (row_arr base ([]:((int)list)list) |-- row_arr base (ifirstn (i:int) ([]:((int)list)list)) ** a1d_at (base + i * 16i) (inth i ([]:((int)list)list)) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) ([]:((int)list)list)))`, ent_nil);
+  thm em = ispecl_rule(TERM_LIST(`(i:int) == 0i`), get_theorem_by_name("EXCLUDED_MIDDLE"));
+  thm c0i = ispecl_rule(TERM_LIST(`(base:addr)`, `(l0:(int)list)`, `(t:((int)list)list)`, `(i:int)`), claim0);
+  thm c0b = match_mp_rule(match_mp_rule(c0i, assume_rule(`0i <= (i:int)`)), assume_rule(`(i:int) < ilength ((l0:(int)list) :: (t:((int)list)list))`));
+  thm case0 = match_mp_rule(c0b, assume_rule(`(i:int) == 0i`));
+  thm c1i = ispecl_rule(TERM_LIST(`(base:addr)`, `(l0:(int)list)`, `(t:((int)list)list)`, `(i:int)`), claim1);
+  thm c1b = match_mp_rule(match_mp_rule(c1i, assume_rule(`0i <= (i:int)`)), assume_rule(`(i:int) < ilength ((l0:(int)list) :: (t:((int)list)list))`));
+  thm c1c = match_mp_rule(c1b, assume_rule(`~((i:int) == 0i)`));
+  thm case1 = match_mp_rule(c1c, assume_rule(`!base2 i2. 0i <= i2 ==> i2 < ilength (t:((int)list)list) ==> (row_arr base2 t |-- row_arr base2 (ifirstn i2 t) ** a1d_at (base2 + i2 * 16i) (inth i2 t) ** row_arr (base2 + (i2 + 1i) * 16i) (iskipn (i2 + 1i) t))`));
+  thm combined = disj_cases_rule(em, case0, case1);
+  thm cons_case = close_implication(`!l0 t. (!base2 i2. 0i <= i2 ==> i2 < ilength (t:((int)list)list) ==> (row_arr base2 t |-- row_arr base2 (ifirstn i2 t) ** a1d_at (base2 + i2 * 16i) (inth i2 t) ** row_arr (base2 + (i2 + 1i) * 16i) (iskipn (i2 + 1i) t))) ==> (!base i. 0i <= i ==> i < ilength ((l0:(int)list) :: (t:((int)list)list)) ==> (row_arr base ((l0:(int)list) :: (t:((int)list)list)) |-- row_arr base (ifirstn i ((l0:(int)list) :: (t:((int)list)list))) ** a1d_at (base + i * 16i) (inth i ((l0:(int)list) :: (t:((int)list)list))) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) ((l0:(int)list) :: (t:((int)list)list)))))`, combined);
+  thm ind = get_theorem_by_name("list_INDUCT");
+  term l_var = mk_var("l", mk_list_type(type_of(`(l0:(int)list)`)));
+  term Pbody = `!base i. 0i <= i ==> i < ilength l ==> (row_arr base l |-- row_arr base (ifirstn i l) ** a1d_at (base + i * 16i) (inth i l) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) l))`;
+  term l_old = free_vars(Pbody)[0];
+  term Pbody_l = subst_one(l_var, l_old, Pbody);
+  term P = mk_abs(l_var, Pbody_l);
+  thm inst = ispecl_rule(TERM_LIST(P), ind);
+  inst = beta_rule(inst);
+  thm cases = conj_rule(nil_case, cons_case);
+  return match_mp_rule(inst, cases);
+}
+)]];
+
+[[tc::function(
+thm mk_row_fold(void) {
+  thm kz = assume_rule(`(i:int) == 0i`);
+  thm nn = assume_rule(`0i <= (i:int)`);
+  thm lt = assume_rule(`(i:int) < ilength ((l0:(int)list) :: (t:((int)list)list))`);
+  thm pre_eq = apply_conversion(rewrite_conv(THM_LIST(kz, spec_rule(`(l0:(int)list) :: (t:((int)list)list)`, mk_ifirstn_zero()), row_arr_def)), `row_arr base (ifirstn (i:int) ((l0:(int)list) :: (t:((int)list)list)))`);
+  thm pre_ent = eq2ent(pre_eq);
+  thm caddr = match_mp_rule(int_arith_rule(`(i:int) == 0i ==> (base:addr) + i * 16i == base`), kz);
+  thm caddr2 = match_mp_rule(int_arith_rule(`(i:int) == 0i ==> (base:addr) + (i + 1i) * 16i == base + 16i`), kz);
+  thm s0w = apply_conversion(rewrite_conv(THM_LIST(kz)), `iskipn ((i:int) + 1i) ((l0:(int)list) :: (t:((int)list)list))`);
+  thm s0b = conv_rule(rewrite_conv(THM_LIST(int_arith_rule(`0i + 1i == 1i`))), s0w);
+  thm sk1 = spec_rule(`(t:((int)list)list)`, spec_rule(`(l0:(int)list)`, mk_iskipn_one_cons()));
+  thm sk0 = trans_rule(s0b, sk1);
+  thm cell_eq = mk_comb_rule(mk_comb_rule(refl_rule(`a1d_at:addr->(int)list->hprop`), caddr), refl_rule(`(l':(int)list)`));
+  thm suf_eq = mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), caddr2), sk0);
+  thm cell_ent = eq2ent(cell_eq);
+  thm suf_ent = eq2ent(suf_eq);
+  thm mono0 = frame_mono_slrule(pre_ent, frame_mono_slrule(cell_ent, suf_ent));
+  thm rz = spec_rule(`(l':(int)list)`, spec_rule(`(t:((int)list)list)`, spec_rule(`(l0:(int)list)`, mk_replace_inth_zero_cons())));
+  thm rhscong = mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), refl_rule(`(base:addr)`)), sym_rule(rz));
+  thm kzidx = apply_conversion(rewrite_conv(THM_LIST(kz)), `row_arr base (replace_inth (i:int) (l':(int)list) ((l0:(int)list) :: (t:((int)list)list)))`);
+  thm rhscong2 = trans_rule(rhscong, sym_rule(kzidx));
+  thm rfold_u = apply_conversion(rewrite_conv(THM_LIST(row_arr_def)), `row_arr base ((l':(int)list) :: (t:((int)list)list))`);
+  thm rfold_ent = eq2ent(sym_rule(rfold_u));
+  thm rtail = trans_slrule(rfold_ent, eq2ent(rhscong2));
+  term lhs0 = `a1d_at base l' ** row_arr (base + 16i) t`;
+  term emp_lhs = mk_sl_sep(sl_emp(), lhs0);
+  thm hemp_ent = eq2ent(apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("hsep_hemp_left"))), emp_lhs));
+  thm mid0 = trans_slrule(mono0, hemp_ent);
+  thm claim0 = close_implication(`!base l0 t l' i. 0i <= i ==> i < ilength ((l0:(int)list) :: (t:((int)list)list)) ==> i == 0i ==> (row_arr base (ifirstn i ((l0:(int)list) :: (t:((int)list)list))) ** a1d_at (base + i * 16i) (l':(int)list) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) ((l0:(int)list) :: (t:((int)list)list))) |-- row_arr base (replace_inth i (l':(int)list) ((l0:(int)list) :: (t:((int)list)list))))`, trans_slrule(mid0, rtail));
+  thm znk = assume_rule(`~((i:int) == 0i)`);
+  thm znn = assume_rule(`0i <= (i:int)`);
+  thm zlt = assume_rule(`(i:int) < ilength ((l0:(int)list) :: (t:((int)list)list))`);
+  thm zone = match_mp_rule(match_mp_rule(int_arith_rule(`0i <= (i:int) ==> ~((i:int) == 0i) ==> 1i <= i`), znn), znk);
+  thm zih = assume_rule(`!base2 i2 l2'. 0i <= i2 ==> i2 < ilength (t:((int)list)list) ==> (row_arr base2 (ifirstn i2 t) ** a1d_at (base2 + i2 * 16i) (l2':(int)list) ** row_arr (base2 + (i2 + 1i) * 16i) (iskipn (i2 + 1i) t) |-- row_arr base2 (replace_inth i2 (l2':(int)list) t))`);
+  thm zih_inst = ispecl_rule(TERM_LIST(`(base:addr) + 16i`, `(i:int) - 1i`, `(l':(int)list)`), zih);
+  thm zk1 = match_mp_rule(int_arith_rule(`1i <= (i:int) ==> 0i <= i - 1i`), zone);
+  thm zil1 = apply_conversion(rewrite_conv(THM_LIST(conjunct2_rule(get_theorem_by_name("ILENGTH_DEF")))), `ilength ((l0:(int)list) :: (t:((int)list)list))`);
+  thm zk2 = match_mp_rule(match_mp_rule(int_arith_rule(`(i:int) < ilength ((l0:(int)list) :: (t:((int)list)list)) ==> ilength ((l0:(int)list) :: (t:((int)list)list)) == 1i + ilength (t:((int)list)list) ==> i - 1i < ilength t`), zlt), zil1);
+  thm zih_q = match_mp_rule(match_mp_rule(zih_inst, zk1), zk2);
+  thm zpre_eq = sym_rule(mp_rule(spec_rule(`(t:((int)list)list)`, spec_rule(`(l0:(int)list)`, spec_rule(`(i:int)`, mk_ifirstn_cons_step()))), zone));
+  thm zpre_cong = mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), refl_rule(`(base:addr)`)), zpre_eq);
+  thm zpre_u = apply_conversion(rewrite_conv(THM_LIST(row_arr_def)), `row_arr base ((l0:(int)list) :: (ifirstn ((i:int) - 1i) (t:((int)list)list)))`);
+  thm zpre_ent = trans_slrule(eq2ent(sym_rule(zpre_cong)), eq2ent(zpre_u));
+  thm zsk_pre = match_mp_rule(int_arith_rule(`0i <= (i:int) ==> 1i <= (i:int) + 1i`), znn);
+  thm zsk_step = match_mp_rule(spec_rule(`(t:((int)list)list)`, spec_rule(`(l0:(int)list)`, spec_rule(`(i:int) + 1i`, mk_iskipn_cons_step()))), zsk_pre);
+  thm zsuf_step = mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), refl_rule(`(base:addr) + (i + 1i) * 16i`)), conv_rule(rewrite_conv(THM_LIST(int_arith_rule(`((i:int) + 1i) - 1i == i`))), zsk_step));
+  thm zstep1 = frame_mono_slrule(zpre_ent, frame_mono_slrule(refl_slrule(`a1d_at (base + i * 16i) (l':(int)list)`), eq2ent(zsuf_step)));
+  thm zcaddr = int_arith_rule(`(base:addr) + i * 16i == ((base:addr) + 16i) + (i - 1i) * 16i`);
+  thm zcell = mk_comb_rule(mk_comb_rule(refl_rule(`a1d_at:addr->(int)list->hprop`), zcaddr), refl_rule(`(l':(int)list)`));
+  thm zsaddr = int_arith_rule(`(base:addr) + (i + 1i) * 16i == ((base:addr) + 16i) + ((i - 1i) + 1i) * 16i`);
+  thm zsk0 = apply_conversion(rewrite_conv(THM_LIST(int_arith_rule(`((i:int) - 1i) + 1i == i`))), `iskipn (((i:int) - 1i) + 1i) (t:((int)list)list)`);
+  thm zsuf = mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), zsaddr), sym_rule(zsk0));
+  thm zcell_ent = eq2ent(zcell);
+  thm zsuf_ent = eq2ent(zsuf);
+  term zprefix_t = `a1d_at base l0 ** row_arr (base + 16i) (ifirstn ((i:int) - 1i) (t:((int)list)list))`;
+  thm zstep2 = frame_mono_slrule(refl_slrule(zprefix_t), frame_mono_slrule(zcell_ent, zsuf_ent));
+  term zstep2_rhs = dest_sl_ent(concl(zstep2)).tm2;
+  term zih_lhs = dest_sl_ent(concl(zih_q)).tm1;
+  term zih_lhs_f = mk_sl_sep(`a1d_at base l0`, zih_lhs);
+  thm zac = eq2ent(acu_slrule(zstep2_rhs, zih_lhs_f));
+  thm zfr = frame_left_slrule(`a1d_at base l0`, zih_q);
+  thm zfold_u = apply_conversion(rewrite_conv(THM_LIST(row_arr_def)), `row_arr base ((l0:(int)list) :: (replace_inth ((i:int) - 1i) (l':(int)list) (t:((int)list)list)))`);
+  thm zfold_ent = eq2ent(sym_rule(zfold_u));
+  thm rz1 = sym_rule(mp_rule(spec_rule(`(l':(int)list)`, spec_rule(`(t:((int)list)list)`, spec_rule(`(l0:(int)list)`, spec_rule(`(i:int)`, mk_replace_inth_cons_step())))), zone));
+  thm rcong = mk_comb_rule(mk_comb_rule(refl_rule(`row_arr:addr->((int)list)list->hprop`), refl_rule(`(base:addr)`)), rz1);
+  thm zend = trans_slrule(zfold_ent, eq2ent(rcong));
+  thm zchain = trans_slrule(trans_slrule(trans_slrule(trans_slrule(zstep1, zstep2), zac), zfr), zend);
+  thm claim1 = close_implication(`!base l0 t l' i. 0i <= i ==> i < ilength ((l0:(int)list) :: (t:((int)list)list)) ==> ~(i == 0i) ==> (!base2 i2 l2'. 0i <= i2 ==> i2 < ilength (t:((int)list)list) ==> (row_arr base2 (ifirstn i2 t) ** a1d_at (base2 + i2 * 16i) (l2':(int)list) ** row_arr (base2 + (i2 + 1i) * 16i) (iskipn (i2 + 1i) t) |-- row_arr base2 (replace_inth i2 (l2':(int)list) t))) ==> (row_arr base (ifirstn i ((l0:(int)list) :: (t:((int)list)list))) ** a1d_at (base + i * 16i) (l':(int)list) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) ((l0:(int)list) :: (t:((int)list)list))) |-- row_arr base (replace_inth i (l':(int)list) ((l0:(int)list) :: (t:((int)list)list))))`, zchain);
+  thm nn_n = assume_rule(`0i <= (i:int)`);
+  thm lt_n = assume_rule(`(i:int) < ilength ([]:((int)list)list)`);
+  thm il0n = apply_conversion(rewrite_conv(THM_LIST(conjunct1_rule(get_theorem_by_name("ILENGTH_DEF")))), `ilength ([]:((int)list)list)`);
+  thm lt_n2 = eq_mp_rule(apply_conversion(rewrite_conv(THM_LIST(il0n)), `(i:int) < ilength ([]:((int)list)list)`), lt_n);
+  thm contra_n = match_mp_rule(match_mp_rule(int_arith_rule(`0i <= (i:int) ==> (i:int) < 0i ==> F`), nn_n), lt_n2);
+  term ent_nil_goal = `row_arr base (ifirstn (i:int) ([]:((int)list)list)) ** a1d_at (base + i * 16i) (l':(int)list) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) ([]:((int)list)list)) |-- row_arr base (replace_inth (i:int) (l':(int)list) ([]:((int)list)list))`;
+  thm ent_nil = match_mp_rule(ispecl_rule(TERM_LIST(ent_nil_goal), taut_rule(`!P. F ==> P`)), contra_n);
+  thm nil_case = close_implication(`!base i l'. 0i <= i ==> i < ilength ([]:((int)list)list) ==> (row_arr base (ifirstn (i:int) ([]:((int)list)list)) ** a1d_at (base + i * 16i) (l':(int)list) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) ([]:((int)list)list)) |-- row_arr base (replace_inth (i:int) (l':(int)list) ([]:((int)list)list)))`, ent_nil);
+  thm em = ispecl_rule(TERM_LIST(`(i:int) == 0i`), get_theorem_by_name("EXCLUDED_MIDDLE"));
+  thm c0i = ispecl_rule(TERM_LIST(`(base:addr)`, `(l0:(int)list)`, `(t:((int)list)list)`, `(l':(int)list)`, `(i:int)`), claim0);
+  thm c0b = match_mp_rule(match_mp_rule(c0i, assume_rule(`0i <= (i:int)`)), assume_rule(`(i:int) < ilength ((l0:(int)list) :: (t:((int)list)list))`));
+  thm case0 = match_mp_rule(c0b, assume_rule(`(i:int) == 0i`));
+  thm c1i = ispecl_rule(TERM_LIST(`(base:addr)`, `(l0:(int)list)`, `(t:((int)list)list)`, `(l':(int)list)`, `(i:int)`), claim1);
+  thm c1b = match_mp_rule(match_mp_rule(c1i, assume_rule(`0i <= (i:int)`)), assume_rule(`(i:int) < ilength ((l0:(int)list) :: (t:((int)list)list))`));
+  thm c1c = match_mp_rule(c1b, assume_rule(`~((i:int) == 0i)`));
+  thm case1 = match_mp_rule(c1c, assume_rule(`!base2 i2 l2'. 0i <= i2 ==> i2 < ilength (t:((int)list)list) ==> (row_arr base2 (ifirstn i2 t) ** a1d_at (base2 + i2 * 16i) (l2':(int)list) ** row_arr (base2 + (i2 + 1i) * 16i) (iskipn (i2 + 1i) t) |-- row_arr base2 (replace_inth i2 (l2':(int)list) t))`));
+  thm combined = disj_cases_rule(em, case0, case1);
+  thm cons_case = close_implication(`!l0 t. (!base2 i2 l2'. 0i <= i2 ==> i2 < ilength (t:((int)list)list) ==> (row_arr base2 (ifirstn i2 t) ** a1d_at (base2 + i2 * 16i) (l2':(int)list) ** row_arr (base2 + (i2 + 1i) * 16i) (iskipn (i2 + 1i) t) |-- row_arr base2 (replace_inth i2 (l2':(int)list) t))) ==> (!base i l'. 0i <= i ==> i < ilength ((l0:(int)list) :: (t:((int)list)list)) ==> (row_arr base (ifirstn i ((l0:(int)list) :: (t:((int)list)list))) ** a1d_at (base + i * 16i) (l':(int)list) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) ((l0:(int)list) :: (t:((int)list)list))) |-- row_arr base (replace_inth i (l':(int)list) ((l0:(int)list) :: (t:((int)list)list)))))`, combined);
+  thm ind = get_theorem_by_name("list_INDUCT");
+  term l_var = mk_var("l", mk_list_type(type_of(`(l0:(int)list)`)));
+  term Pbody = `!base i l'. 0i <= i ==> i < ilength l ==> (row_arr base (ifirstn i l) ** a1d_at (base + i * 16i) (l':(int)list) ** row_arr (base + (i + 1i) * 16i) (iskipn (i + 1i) l) |-- row_arr base (replace_inth i (l':(int)list) l))`;
+  term l_old = free_vars(Pbody)[0];
+  term Pbody_l = subst_one(l_var, l_old, Pbody);
+  term P = mk_abs(l_var, Pbody_l);
+  thm inst = ispecl_rule(TERM_LIST(P), ind);
+  inst = beta_rule(inst);
+  thm cases = conj_rule(nil_case, cons_case);
+  return match_mp_rule(inst, cases);
+}
+)]];
+
+[[tc::global(
+thm a1d_unfold = mk_a1d_unfold();
+thm a1d_fold = mk_a1d_fold();
+thm a2d_unfold = mk_a2d_unfold();
+thm a2d_fold = mk_a2d_fold();
+thm row_peel = mk_row_peel();
+thm row_fold = mk_row_fold();
+)]];
+
+[[tc::function(
+thm get_a1d_def(void) { return a1d_def; }
+)]];
+[[tc::function(
+thm get_row_arr_def(void) { return row_arr_def; }
+)]];
+[[tc::function(
+thm get_a2d_def(void) { return a2d_def; }
+)]];
+[[tc::function(
+thm get_a1d_unfold(void) { return a1d_unfold; }
+)]];
+[[tc::function(
+thm get_a1d_fold(void) { return a1d_fold; }
+)]];
+[[tc::function(
+thm get_a1d_fold2(void) { return a1d_fold2; }
+)]];
+[[tc::function(
+thm get_a2d_unfold(void) { return a2d_unfold; }
+)]];
+[[tc::function(
+thm get_a2d_fold(void) { return a2d_fold; }
+)]];
+[[tc::function(
+thm get_a2d_fold2(void) { return a2d_fold2; }
+)]];
+[[tc::function(
+thm get_a1d_rebase(void) { return a1d_rebase; }
+)]];
+[[tc::function(
+thm get_a1d_rebase_back(void) { return a1d_rebase_back; }
+)]];
+[[tc::function(
+thm get_row_peel(void) { return row_peel; }
+)]];
+[[tc::function(
+thm get_row_fold(void) { return row_fold; }
+)]];

@@ -1,0 +1,204 @@
+#pragma once
+
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "userlib_v3/proof_patterns.th"
+
+struct ms_int_box {
+  int v;
+};
+
+[[tc::global(
+static size_t MS_ALLOC_AXIOMS_BEFORE = vector_size(get_all_axioms());
+
+static int _Tms_int_box =
+    (new_const("Tms_int_box", `:struct_name`), 0);
+static int _Fv = (new_const("Fv", `:field`), 0);
+
+static int _ms_int_token =
+    (new_const("ms_int_token", `:addr->hprop`), 0);
+)]];
+
+[[tc::function(
+static thm prove_ms_forget_int_v_rule(void) {
+  thm field = specl_rule(
+      TERM_LIST(`field_addr p Tms_int_box Fv`, `Tint`, `x:int`),
+      get_data_at_to_undef_data_at());
+  return genl_rule(TERM_LIST(`p:addr`, `x:int`), field);
+}
+)]];
+
+[[tc::global(
+static thm MS_FORGET_INT_V_RULE = prove_ms_forget_int_v_rule();
+)]];
+
+[[tc::function(
+static thm ms_forget_int_v_operation_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, MS_FORGET_INT_V_RULE);
+}
+)]];
+
+[[tc::global(
+decl_operation(ms_forget_int_v_operation,
+  TERM_LIST(`p:addr`),
+  term_list_n(1,
+    `data_at (field_addr (KEY p) Tms_int_box Fv) Tint (CAPTURE (x:int))`),
+  term_list_n(0),
+  `undef_data_at (field_addr p Tms_int_box Fv) Tint`);
+)]];
+
+[[tc::function(
+void ms_forget_int_v(const term p) {
+  apply_operation_st(ms_forget_int_v_operation, TERM_LIST(p));
+}
+)]];
+
+[[tc::global(
+static term MS_BOX_CELLS = `
+  undef_data_at (field_addr p Tms_int_box Fv) Tint **
+  undef_data_at (field_addr q Tms_int_box Fv) Tint`;
+
+static term MS_BOX_DISTINCT_GOAL = `
+  undef_data_at (field_addr p Tms_int_box Fv) Tint **
+  undef_data_at (field_addr q Tms_int_box Fv) Tint |--
+  fact(~(p == q)) **
+  undef_data_at (field_addr p Tms_int_box Fv) Tint **
+  undef_data_at (field_addr q Tms_int_box Fv) Tint`;
+)]];
+
+[[tc::function(
+static thm prove_ms_box_distinct_same(void) {
+  thm collapse = apply_conversion(
+      rewrite_conv(THM_LIST(assume_rule(`p:addr == q`))),
+      MS_BOX_DISTINCT_GOAL);
+  thm dup = ispecl_rule(
+      TERM_LIST(`field_addr q Tms_int_box Fv`, `Tint`),
+      get_undef_data_at_dup());
+  thm collapsed_goal = ispecl_rule(
+      TERM_LIST(`fact false **
+                 undef_data_at (field_addr q Tms_int_box Fv) Tint **
+                 undef_data_at (field_addr q Tms_int_box Fv) Tint`),
+      get_hfalse_elim());
+  return eq_mp_rule(sym_rule(collapse),
+      match_mp_rule(match_mp_rule(sl_ent_trans(), dup), collapsed_goal));
+}
+)]];
+
+[[tc::function(
+static thm prove_ms_box_distinct_diff(void) {
+  thm refl = ispecl_rule(TERM_LIST(MS_BOX_CELLS), get_hentail_refl());
+  return match_mp_rule(
+      match_mp_rule(get_hfact_intro(), assume_rule(`~(p:addr == q)`)),
+      refl);
+}
+)]];
+
+[[tc::function(
+static thm prove_ms_box_distinct_rule(void) {
+  gnode root = gnode_new_with_ccl(MS_BOX_DISTINCT_GOAL);
+  gnode_list cases = BOOL_CASES_TAC(root, `p:addr == q`, "Hpq");
+  ACCEPT_TAC(cases[0], prove_ms_box_distinct_same());
+  ACCEPT_TAC(cases[1], prove_ms_box_distinct_diff());
+  return genl_rule(TERM_LIST(`p:addr`, `q:addr`), gnode_prove(root));
+}
+)]];
+
+[[tc::global(
+static thm MS_BOX_DISTINCT_RULE = prove_ms_box_distinct_rule();
+)]];
+
+[[tc::function(
+static thm ms_box_distinct_operation_proof(const term goal_tm) {
+  return prove_operation_by_closed_rule(goal_tm, MS_BOX_DISTINCT_RULE);
+}
+)]];
+
+[[tc::global(
+decl_operation(ms_box_distinct_operation,
+  TERM_LIST(`p:addr`, `q:addr`),
+  TERM_LIST(`undef_data_at (field_addr (KEY p) Tms_int_box Fv) Tint`,
+            `undef_data_at (field_addr (KEY q) Tms_int_box Fv) Tint`),
+  term_list_n(0),
+  `fact(~(p == q)) **
+   undef_data_at (field_addr p Tms_int_box Fv) Tint **
+   undef_data_at (field_addr q Tms_int_box Fv) Tint`);
+)]];
+
+[[tc::function(
+void ms_box_distinct(const term p, const term q) {
+  apply_operation_st(ms_box_distinct_operation, TERM_LIST(p, q));
+}
+)]];
+
+[[tc::function(
+int install_ms_alloc_qcp_interface(void) {
+  static bool installed = false;
+  if (installed) return 0;
+  ENSURE_COND(cst_add_const_to_header(`ms_int_token:addr->hprop`) == 0,
+              "Could not export ms_int_token");
+  installed = true;
+  return 0;
+err:
+  ERR_FUN_PUTS("install_ms_alloc_qcp_interface");
+  return -1;
+}
+)]];
+
+[[tc::global(
+static int _MS_ALLOC_QCP = install_ms_alloc_qcp_interface();
+
+static int _MS_ALLOC_DEFS_AUDIT = audit_closed_proof_unit(
+    "memsafety_alloc_defs", MS_ALLOC_AXIOMS_BEFORE,
+    THM_LIST(MS_FORGET_INT_V_RULE, ms_forget_int_v_operation.lemma,
+             MS_BOX_DISTINCT_RULE, ms_box_distinct_operation.lemma));
+)]];
+
+_Safe struct ms_int_box *_Owned ms_malloc_int(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`fact(~(__return == 0i))`,
+         `ms_int_token __return`,
+         `undef_data_at (field_addr __return Tms_int_box Fv) Tint`)))]]
+;
+
+_Safe struct ms_int_box *_Owned ms_malloc_int_nd(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(
+    `fact(__return == 0i) ||
+     (fact(~(__return == 0i)) **
+      ms_int_token __return **
+      undef_data_at (field_addr __return Tms_int_box Fv) Tint)`)]]
+;
+
+_Safe void ms_free_int(struct ms_int_box *_Owned p)
+  [[tc::requires(Hconj(TERM_LIST(`fact(~(p == 0i))`,
+          `ms_int_token p`,
+          `undef_data_at (field_addr p Tms_int_box Fv) Tint`)))]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Safe struct ms_int_box *_Owned ms_realloc_int(struct ms_int_box *_Owned p)
+  [[tc::params(`x:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`fact(~(p == 0i))`,
+          `ms_int_token p`,
+          `data_at (field_addr p Tms_int_box Fv) Tint x`)))]]
+  [[tc::ensures(
+    `(fact(__return == 0i) **
+      ms_int_token p **
+      data_at (field_addr p Tms_int_box Fv) Tint x) ||
+     (fact(~(__return == 0i)) **
+      ms_int_token __return **
+      data_at (field_addr __return Tms_int_box Fv) Tint x)`)]]
+;
+
+_Safe void ms_free_int_used(struct ms_int_box *_Owned p)
+  [[tc::params(`x:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`fact(~(p == 0i))`,
+          `ms_int_token p`,
+          `data_at (field_addr p Tms_int_box Fv) Tint x`)))]]
+  [[tc::ensures(`emp`)]]
+{
+  [[tc::proof(
+      ms_forget_int_v(`p__pre:addr`);
+  )]];
+  ms_free_int(p);
+}

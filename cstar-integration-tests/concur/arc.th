@@ -1,0 +1,129 @@
+#pragma once
+
+#include "../userlib_v3/veriftime.th"
+
+[[tc::global(
+int _opt_ty = cst_add_type_to_header("option", 1);
+int _some = cst_add_const_to_header(`SOME:addr->(addr)option`);
+int _none = cst_add_const_to_header(`NONE:(addr)option`);
+
+int _arc_own = (new_const("arc_own", `:addr->(addr)option->hprop`), 0);
+int _arc_own_hdr =
+    cst_add_const_to_header(`arc_own:addr->(addr)option->hprop`);
+
+int _arc_weak_own =
+    (new_const("arc_weak_own", `:addr->(addr)option->hprop`), 0);
+int _arc_weak_own_hdr =
+    cst_add_const_to_header(`arc_weak_own:addr->(addr)option->hprop`);
+)]];
+
+[[tc::function(
+static term ArcHconj(const term_list hconjs) {
+    return list_mk_sl_sep(hconjs);
+}
+)]];
+
+[[tc::function(
+static term ArcHdisj(const term_list left, const term_list right) {
+    return mk_sl_or(list_mk_sl_sep(left), list_mk_sl_sep(right));
+}
+)]];
+
+_Unsafe void arc_new(int *dst, int *obj)
+    [[tc::params(`v:int`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(
+        `undef_data_at dst Tint ** data_at obj Tint v`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(`arc_own dst (SOME obj)`)))]]
+;
+
+_Unsafe void arc_clone(int *dst, int *src)
+    [[tc::params(`g:addr`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(
+        `arc_own src (SOME g) ** undef_data_at dst Tint`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(
+        `arc_own src (SOME g) ** arc_own dst (SOME g)`)))]]
+;
+
+_Unsafe void arc_deref(int **out, int *src)
+    [[tc::params(`g:addr`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(
+        `arc_own src (SOME g) ** undef_data_at out Tptr`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(
+        `arc_own src (SOME g) ** data_at out Tptr g`)))]]
+;
+
+_Unsafe int arc_strong_ref_count(int *src)
+    [[tc::params(`g:addr`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(`arc_own src (SOME g)`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(
+        `arc_own src (SOME g)`, `fact(1i <= __return)`)))]]
+;
+
+_Unsafe int arc_weak_ref_count(int *src)
+    [[tc::params(`g:addr`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(`arc_own src (SOME g)`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(`arc_own src (SOME g)`)))]]
+;
+
+_Unsafe void arc_null(int *dst)
+    [[tc::requires(ArcHconj(TERM_LIST(`undef_data_at dst Tint`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(`arc_own dst NONE`)))]]
+;
+
+_Unsafe void arc_drop(int *a)
+    [[tc::params(`og:(addr)option`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(`arc_own a og`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(`undef_data_at a Tint`)))]]
+;
+
+_Unsafe void arcweak_new(int *dst, int *src)
+    [[tc::params(`g:addr`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(
+        `arc_own src (SOME g) ** undef_data_at dst Tint`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(
+        `arc_own src (SOME g) ** arc_weak_own dst (SOME g)`)))]]
+;
+
+_Unsafe void arcweak_clone(int *dst, int *src)
+    [[tc::params(`g:addr`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(
+        `arc_weak_own src (SOME g) ** undef_data_at dst Tint`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(
+        `arc_weak_own src (SOME g) ** arc_weak_own dst (SOME g)`)))]]
+;
+
+_Unsafe int arcweak_upgrade(int *dst, int *src)
+    [[tc::params(`g:addr`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(
+        `arc_weak_own src (SOME g) ** undef_data_at dst Tint`)))]]
+    [[tc::ensures(ArcHdisj(
+        TERM_LIST(`arc_weak_own src (SOME g)`,
+                  `arc_own dst (SOME g)`,
+                  `fact(__return == 1i)`),
+        TERM_LIST(`arc_weak_own src (SOME g)`,
+                  `undef_data_at dst Tint`,
+                  `fact(__return == 0i)`)))]]
+;
+
+_Unsafe int arcweak_strong_ref_count(int *src)
+    [[tc::params(`g:addr`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(`arc_weak_own src (SOME g)`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(`arc_weak_own src (SOME g)`)))]]
+;
+
+_Unsafe int arcweak_weak_ref_count(int *src)
+    [[tc::params(`g:addr`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(`arc_weak_own src (SOME g)`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(`arc_weak_own src (SOME g)`)))]]
+;
+
+_Unsafe void arcweak_null(int *dst)
+    [[tc::requires(ArcHconj(TERM_LIST(`undef_data_at dst Tint`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(`arc_weak_own dst NONE`)))]]
+;
+
+_Unsafe void arcweak_drop(int *w)
+    [[tc::params(`og:(addr)option`)]]
+    [[tc::requires(ArcHconj(TERM_LIST(`arc_weak_own w og`)))]]
+    [[tc::ensures(ArcHconj(TERM_LIST(`undef_data_at w Tint`)))]]
+;

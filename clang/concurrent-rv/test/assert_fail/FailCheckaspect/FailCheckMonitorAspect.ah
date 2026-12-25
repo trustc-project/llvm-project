@@ -1,0 +1,11 @@
+aspect FailCheck{
+
+	advice call("% fake_alloc(...)") && result(key) : after(void* key){
+		__RVC_FailCheck_allocResult();
+	}
+
+	advice endProgram() : before(){
+		__RVC_FailCheck_endProg();
+	}
+
+};

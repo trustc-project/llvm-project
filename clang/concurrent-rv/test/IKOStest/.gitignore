@@ -1,0 +1,21 @@
+# IKOStest：实验目录，忽略编译/生成产物
+*.bc
+*.db
+# clang -frv 生成的 aspect 工作目录（生成源、目标文件与 libaspect.a）
+boundaspect/
+
+# clang -frv-print 导出的插桩后源码
+*_instrumentation.i
+
+# 编译出的可执行文件
+/main
+
+# crv-build / crv3.sh 跑批产物
+# crv-aspect/：共享 aspect 目录
+crv-aspect/
+# crv-ikos/：ikos 模式的临时目录（整程序 bitcode、报告、db）
+crv-ikos/
+# crv-print-*/：-frv-print 导出的插桩后源码
+crv-print-*/
+# *.ikosbin：ikos-scan 给每个可执行文件写的 (exe, bitcode) 标记
+*.ikosbin

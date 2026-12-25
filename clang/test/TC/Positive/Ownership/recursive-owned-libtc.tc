@@ -1,0 +1,6 @@
+// RUN: %clang -fsyntax-only -Wno-nullability-completeness -I %S/../../../../../libtc/src -I %S/../../../../../libtc/src/io %s
+#include "../../Inputs/recursive-owned-libtc.th"
+int main(void) {
+  use_safe_malloc();
+  return 0;
+}

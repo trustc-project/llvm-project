@@ -1,0 +1,26 @@
+// RUN: %clang_cc1 -verify %s
+
+struct Lock { int token; } __attribute__((capability("mutex")));
+_Safe void struct Lock::lock(const struct Lock *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void struct Lock::unlock(const struct Lock *_Borrow this)
+    __attribute__((release_capability(*this)));
+struct Data {
+    struct Lock mu;
+    struct Lock other_mu;
+    int value __attribute__((guarded_by(mu)));
+};
+
+// The direct borrow check distinguishes array indices. TSA currently merges
+// these identities, producing its two known diagnostics below. An additional
+// guarded-borrow error would therefore fail this regression.
+_Safe int direct_array_other_element(void) {
+    struct Data a[2] = { { {0}, {0}, 0 }, { {0}, {0}, 0 } };
+    a[0].mu.lock(); // expected-note{{mutex acquired here}}
+    a[1].mu.lock(); // expected-error{{acquiring mutex 'a[1].mu' that is already held}}
+    const int *_Borrow p = &_Const a[0].value;
+    a[1].mu.unlock(); // expected-note{{mutex released here}}
+    int result = *p;
+    a[0].mu.unlock(); // expected-error{{releasing mutex 'a[0].mu' that was not held}}
+    return result;
+}

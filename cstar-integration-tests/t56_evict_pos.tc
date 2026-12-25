@@ -1,0 +1,150 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "relational/exec.th"
+
+int ev_c0;
+int ev_c1;
+
+[[tc::global(
+thm ev_arm0_def = cst_new_fun_definition(
+    "ev_arm0",
+    `ev_arm0 (v:int) (s:int#int) (r:int) (s2:int#int) : bool =
+       (r = 0i /\ s2 = (v, SND s))`,
+    `:int->(int#int)->int->(int#int)->bool`);
+
+thm ev_arm1_def = cst_new_fun_definition(
+    "ev_arm1",
+    `ev_arm1 (v:int) (s:int#int) (r:int) (s2:int#int) : bool =
+       (r = 1i /\ s2 = (FST s, v))`,
+    `:int->(int#int)->int->(int#int)->bool`);
+
+thm ev_abs_def = cst_new_fun_definition(
+    "ev_abs",
+    `ev_abs (v:int) : (int#int)->int->(int#int)->bool =
+       Abind (Achoice (ev_arm0 v) (ev_arm1 v)) Areturn`,
+    `:int->(int#int)->int->(int#int)->bool`);
+)]];
+
+[[tc::global(
+thm ev_pre_def = cst_new_fun_definition(
+    "ev_pre",
+    `ev_pre (a:int) (b:int) (v:int) (X:int->(int#int)->bool) : bool =
+       safeExec (\s:int#int. s = (a,b)) (ev_abs v) X`,
+    `:int->int->int->(int->(int#int)->bool)->bool`);
+
+thm ev_post_def = cst_new_fun_definition(
+    "ev_post",
+    `ev_post (v:int) (r:int) (X:int->(int#int)->bool) : bool =
+       safeExec (\s:int#int. FST s = v \/ SND s = v) (Areturn r) X`,
+    `:int->int->(int->(int#int)->bool)->bool`);
+)]];
+
+[[tc::function(
+static term ev_state_pre(void) {
+  return `\s:int#int. s = ((a:int),(b:int))`;
+}
+)]];
+
+[[tc::function(
+static term ev_state_post(void) {
+  return `\s:int#int. FST s = (v__pre:int) \/ SND s = v__pre`;
+}
+)]];
+
+[[tc::function(
+static thm ev_step_lemma(const term goal_tm, const thm arm_def) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      hs_eval_def, arm_def,
+      get_theorem_by_name("FORALL_PAIR_THM"),
+      get_theorem_by_name("EXISTS_PAIR_THM"),
+      get_theorem_by_name("FST"),
+      get_theorem_by_name("SND"),
+      get_theorem_by_name("PAIR_EQ"))));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm EV_STEP0 = ev_step_lemma(
+    `forall a b v:int.
+       hs_eval (\s:int#int. s = (a,b)) (ev_arm0 v) 0i
+               (\s:int#int. FST s = v \/ SND s = v)`,
+    ev_arm0_def);
+
+thm EV_STEP1 = ev_step_lemma(
+    `forall a b v:int.
+       hs_eval (\s:int#int. s = (a,b)) (ev_arm1 v) 1i
+               (\s:int#int. FST s = v \/ SND s = v)`,
+    ev_arm1_def);
+)]];
+
+[[tc::function(
+static void ev_commit(const term r, const thm step, const thm commit) {
+  thm rule = ispecl_rule(
+      TERM_LIST(ev_state_pre(), `ev_arm0 (v__pre:int)`, r, ev_state_post(),
+                `ev_arm1 (v__pre:int)`),
+      commit);
+  thm t_ch = mp_rule(rule, step);
+
+  thm abs_at = inst_rule(
+      TERM_PAIR_LIST((term_pair){`v__pre:int`, `v:int`}), ev_abs_def);
+  thm pre = eq_mp_rule(
+      inst_rule(TERM_PAIR_LIST((term_pair){`v__pre:int`, `v:int`}),
+                ev_pre_def),
+      assume_rule(`ev_pre a b v__pre (X:int->(int#int)->bool)`));
+  thm pre_open = conv_rule(rewrite_conv(THM_LIST(abs_at)), pre);
+
+  thm post = match_mp_rule(match_mp_rule(highstep_bind, t_ch), pre_open);
+  add_fact_st(eq_mp_rule(
+      sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){`v__pre:int`, `v:int`},
+                                        (term_pair){r, `r:int`}),
+                         ev_post_def)),
+      post));
+}
+)]];
+
+_Safe int evict_put0(int v)
+  [[tc::params(`a:int`, `b:int`, `X:int->(int#int)->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at ev_c0__addr Tint a`,
+          `data_at ev_c1__addr Tint b`,
+          `fact(ev_pre a b v X)`))))]]
+  [[tc::ensures(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at ev_c0__addr Tint v__pre`,
+         `data_at ev_c1__addr Tint b`,
+         `fact(ev_post v__pre __return X)`))))]]
+{
+  ev_c0 = v;
+
+  [[tc::proof(
+      ev_commit(`0i`,
+                    specl_rule(TERM_LIST(`a:int`, `b:int`, `v__pre:int`),
+                               EV_STEP0),
+                    hseval_choice_left);
+  )]];
+
+  return 0;
+}
+
+_Safe int evict_put1(int v)
+  [[tc::params(`a:int`, `b:int`, `X:int->(int#int)->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at ev_c0__addr Tint a`,
+          `data_at ev_c1__addr Tint b`,
+          `fact(ev_pre a b v X)`))))]]
+  [[tc::ensures(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at ev_c0__addr Tint a`,
+         `data_at ev_c1__addr Tint v__pre`,
+         `fact(ev_post v__pre __return X)`))))]]
+{
+  ev_c1 = v;
+
+  [[tc::proof(
+      ev_commit(`1i`,
+                    specl_rule(TERM_LIST(`a:int`, `b:int`, `v__pre:int`),
+                               EV_STEP1),
+                    hseval_choice_right);
+  )]];
+
+  return 1;
+}

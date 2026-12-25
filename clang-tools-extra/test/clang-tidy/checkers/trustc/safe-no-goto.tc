@@ -1,0 +1,61 @@
+// RUN: %check_clang_tidy %s trustc-safenogoto %t
+
+// ===== 违规：_Safe { } 内使用 goto =====
+
+_Safe void safe_block_goto(void) {
+  _Safe {
+    goto err;
+    // CHECK-MESSAGES: :[[@LINE-1]]:5: warning: 'goto' is not allowed in safe zone [trustc-safenogoto]
+err:
+    // CHECK-MESSAGES: :[[@LINE-1]]:1: warning: label is not allowed in safe zone [trustc-safenogoto]
+    return;
+  }
+}
+
+// ===== 违规：_Safe 函数体内使用 goto =====
+
+_Safe void safe_func_goto(void) {
+  int x = 0;
+  goto end;
+  // CHECK-MESSAGES: :[[@LINE-1]]:3: warning: 'goto' is not allowed in safe zone [trustc-safenogoto]
+end:
+  // CHECK-MESSAGES: :[[@LINE-1]]:1: warning: label is not allowed in safe zone [trustc-safenogoto]
+  (void)x;
+}
+
+// ===== 违规：_Safe { } 内使用 label =====
+
+_Safe void safe_block_label(void) {
+  _Safe {
+    int x = 0;
+label_ok:
+    // CHECK-MESSAGES: :[[@LINE-1]]:1: warning: label is not allowed in safe zone [trustc-safenogoto]
+    (void)x;
+  }
+}
+
+// ===== 正常：_Unsafe { } 内使用 goto/label =====
+
+_Safe void safe_with_unsafe_block(void) {
+  _Unsafe {
+    goto unsafe_goto;
+unsafe_goto:
+    return;
+  }
+}
+
+// ===== 正常：_Unsafe 函数内使用 goto/label =====
+
+_Unsafe void unsafe_func_goto(void) {
+  goto normal;
+normal:
+  return;
+}
+
+// ===== 正常：非 _Safe 函数内使用 goto/label =====
+
+void normal_func_goto(void) {
+  goto ok;
+ok:
+  return;
+}

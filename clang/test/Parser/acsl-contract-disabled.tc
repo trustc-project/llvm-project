@@ -1,0 +1,8 @@
+// RUN: %clang_cc1 -fsyntax-only -verify -x tc %s
+// expected-no-diagnostics
+// Without -fverify-acsl, ACSL comments are ordinary comments: malformed
+// annotations must not produce any diagnostic.
+
+/*@ forall i; i > 0; */
+/*@ requires a > 0 */
+int f(int a) { return a; }

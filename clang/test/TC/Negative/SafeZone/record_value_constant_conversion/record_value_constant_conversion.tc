@@ -1,0 +1,61 @@
+// RUN: %clang_cc1 -triple i386-unknown-linux-gnu -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -fsyntax-only -verify %s
+
+// TC uses a prvalue CK_NoOp for loading a template record. Constant
+// evaluation during conversion checking must load the underlying glvalue,
+// rather than treating a member reached through -> as a record prvalue.
+struct Slice<T> { T value; };
+struct Container { Slice<int> data; };
+_Safe T read_slice<T>(Slice<T> s) { return s.value; }
+
+_Safe char read_arrow(struct Container *_Borrow _Nonnull p) {
+  return (char)read_slice(p->data);
+}
+_Safe char read_dot(struct Container c) {
+  return (char)read_slice(c.data);
+}
+_Safe char read_local(Slice<int> s) {
+  return (char)read_slice(s);
+}
+_Safe char read_deref(Slice<int> *_Borrow _Nonnull p) {
+  return (char)read_slice(*p);
+}
+_Safe char read_index(void) {
+  Slice<int> data[1] = {{42}};
+  return (char)read_slice(data[0]);
+}
+_Safe char read_prvalue(void) {
+  return (char)read_slice((Slice<int>){42});
+}
+_Safe float explicit_float(struct Container *_Borrow _Nonnull p) {
+  return (float)read_slice(p->data);
+}
+
+// A failed constant evaluation must not turn a runtime value into a
+// representable constant and silently allow an unsafe implicit conversion.
+_Safe char implicit_narrow(struct Container *_Borrow _Nonnull p) {
+  return read_slice(p->data); // expected-error {{implicit conversion from type 'int' to 'char' is forbidden in the safe zone}}
+}
+_Safe float implicit_float(struct Container *_Borrow _Nonnull p) {
+  return read_slice(p->data); // expected-error {{implicit conversion from type 'int' to 'float' is forbidden in the safe zone}}
+}
+
+_Safe char volatile_record(volatile Slice<int> *_Borrow _Nonnull p) {
+  return read_slice(*p); // expected-error {{implicit conversion from type 'int' to 'char' is forbidden in the safe zone}}
+}
+
+// Preserve the ordinary non-template record path and constant exceptions.
+struct PlainSlice { int value; };
+struct PlainContainer { struct PlainSlice data; };
+_Safe int read_plain(struct PlainSlice s) { return s.value; }
+_Safe char plain_arrow(struct PlainContainer *_Borrow _Nonnull p) {
+  return (char)read_plain(p->data);
+}
+_Safe char fitting_integer(void) { return 127; }
+_Safe float fitting_float(void) { return 16777216; }
+_Safe char too_large_integer(void) {
+  return 128; // expected-error {{implicit conversion from type 'int' to 'char' is forbidden in the safe zone}}
+}
+_Safe float inexact_float(void) {
+  return 16777217; // expected-error {{implicit conversion from type 'int' to 'float' is forbidden in the safe zone}}
+}

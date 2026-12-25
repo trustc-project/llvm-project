@@ -1,0 +1,12 @@
+// RUN: cp %s %t.tc
+// RUN: not clangd --check=%t.tc 2>&1 | FileCheck %s
+
+_Owned struct S{
+  private2:
+};
+
+// CHECK: [unknown_typename] Line 5: unknown type name 'private2'
+// CHECK: [expected_expression] Line 6: expected expression
+// CHECK: [expected] Line 13: expected '}'
+// CHECK: [expected_after] Line 6: expected ';' after struct
+// CHECK: All checks completed, 4 errors

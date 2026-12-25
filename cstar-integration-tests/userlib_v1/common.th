@@ -1,0 +1,131 @@
+#pragma once
+
+#define CSTAR_USERLIB_V1
+
+#include "../cstarstd.th"
+
+[[tc::function(
+void normalize_scalar_result_st(const thm eq) {
+  term symst = cst_get_symbolic_state();
+  thm folded = apply_conversion(rewrite_conv(THM_LIST(eq)), symst);
+  cst_set_symbolic_state(eq2ent(folded));
+}
+)]];
+
+[[tc::function(
+void add_fact_st(const thm th) {
+  thm loc = intro_fact_slrule(th, refl_slrule(`emp`));
+  cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), loc));
+}
+)]];
+
+[[tc::function(
+void fold_invariant_eq_st(const term lhs, const term rhs, const thm_list rewrites) {
+  thm inv_fact = assume_rule(mk_eq(lhs, rhs));
+  thm step = apply_conversion(rewrite_conv(rewrites), lhs);
+  add_fact_st(trans_rule(sym_rule(step), inv_fact));
+}
+)]];
+
+[[tc::function(
+void add_data_at_range_st(const term addr, const term ty, const term val) {
+  thm range_ent = rewrite_rule(THM_LIST(get_min_of_def(), get_max_of_def()),
+                    spec_rule(val, spec_rule(ty, spec_rule(addr, get_data_at_range()))));
+  cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), range_ent));
+}
+)]];
+
+[[tc::function(
+void add_fact_per_branch_st(const thm_list ths) {
+  size_t n = vector_size(ths);
+  term rest = cst_get_symbolic_state();
+  thm_list ents = (thm_list)vector_create();
+  for (size_t i = 0; i < n; i++) {
+    term branch = rest;
+    if (i + 1 < n) {
+      dest_binop_results d = dest_sl_or(rest);
+      branch = d.tm1;
+      rest = d.tm2;
+    }
+    thm loc = intro_fact_slrule(ths[i], refl_slrule(`emp`));
+    vector_add(&ents, local_apply(branch, loc));
+  }
+  cst_set_symbolic_state(list_disj_mono_slrule(ents));
+}
+)]];
+
+[[tc::function(
+void apply_entailment_st(const thm ent) {
+  cst_set_symbolic_state(local_apply(cst_get_symbolic_state(), ent));
+}
+)]];
+
+[[tc::function(
+thm arith_mp(const term ccl, const thm_list hs) {
+  size_t n = vector_size(hs);
+  term imp = ccl;
+  for (size_t k = n; k > 0; k--) {
+    term h = concl(hs[k - 1]);
+    imp = `${h:bool} ==> ${imp:bool}`;
+  }
+  thm proved = int_arith_rule(imp);
+  for (size_t k = 0; k < n; k++) {
+    proved = mp_rule(proved, hs[k]);
+  }
+  return proved;
+}
+)]];
+
+[[tc::function(
+void apply_ent_split(const thm ent) {
+  term symst = cst_get_symbolic_state();
+  if (!is_sl_or(symst)) {
+    apply_entailment_st(ent);
+    return;
+  }
+  term rest = symst;
+  thm_list ents = (thm_list)vector_create();
+  for (;;) {
+    if (is_sl_or(rest)) {
+      dest_binop_results d = dest_sl_or(rest);
+      vector_add(&ents, local_apply(d.tm1, ent));
+      rest = d.tm2;
+    } else {
+      vector_add(&ents, local_apply(rest, ent));
+      break;
+    }
+  }
+  cst_set_symbolic_state(list_disj_mono_slrule(ents));
+}
+)]];
+
+[[tc::function(
+void apply_ent_per_branch_st(const thm_list ents) {
+  size_t n = vector_size(ents);
+  term rest = cst_get_symbolic_state();
+  thm_list results = (thm_list)vector_create();
+  for (size_t i = 0; i < n; i++) {
+    term branch = rest;
+    if (i + 1 < n) {
+      dest_binop_results d = dest_sl_or(rest);
+      branch = d.tm1;
+      rest = d.tm2;
+    }
+    vector_add(&results, local_apply(branch, ents[i]));
+  }
+  cst_set_symbolic_state(list_disj_mono_slrule(results));
+}
+)]];
+
+[[tc::function(
+thm vacuous_imp(const term ant, const term ccl) {
+  return disch_rule(ant, arith_mp(ccl, THM_LIST(assume_rule(ant))));
+}
+)]];
+
+[[tc::function(
+thm fact_to_emp(const term p) {
+  return trans_rule(ap_term_rule(`fact`, eqt_intro_rule(assume_rule(p))),
+                    sl_fact_true_emp());
+}
+)]];

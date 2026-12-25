@@ -1,0 +1,261 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+#include "operational/operational.th"
+#include "userlib_v1/bits.th"
+
+[[tc::global(
+thm is_pow2_def = new_fun_definition(`is_pow2 (n:int) <=> (exists k. n == 2i pow k)`);
+int _e_is_pow2 = cst_add_const_to_header(`is_pow2`);
+
+thm int_dvd_def = new_fun_definition(`int_dvd (d:int) (n:int) <=> (exists q. n == d * q)`);
+int _e_int_dvd = cst_add_const_to_header(`int_dvd`);
+)]];
+
+[[tc::function(
+thm mk_lowbit_ctz_char(void) {
+  conv nred = get_conversion_by_name("NUM_REDUCE_CONV");
+  thm hpos = assume_rule(`0i < (x:int)`);
+  thm hv1 = assume_rule(`(x:int) <= 4294967295i`);
+  thm hv0 = mp_rule(int_arith_rule(`0i < (x:int) ==> 0i <= x`), hpos);
+
+  thm not_eq_x = mp_rule(mp_rule(spec_rule(`x:int`, u32_not_eq), hv0), hv1);
+
+  thm boundA_lo = mp_rule(int_arith_rule(`(x:int) <= 4294967295i ==> 0i <= 4294967295i - x`), hv1);
+  thm boundA_hi = mp_rule(int_arith_rule(`0i <= (x:int) ==> 4294967295i - x <= 4294967295i`), hv0);
+  thm wrap1 = mp_rule(mp_rule(spec_rule(`4294967295i - (x:int)`, u32_wrap_id), boundA_lo), boundA_hi);
+  thm inner_eq = trans_rule(
+      apply_conversion(rewrite_conv(THM_LIST(not_eq_x)), `unsigned_last_nbits (u32_not (x:int)) 32i`),
+      wrap1);
+
+  thm plus1_eq = apply_conversion(rewrite_conv(THM_LIST(inner_eq)),
+      `unsigned_last_nbits (u32_not (x:int)) 32i + 1i`);
+  thm arith_simp = int_arith_rule(`(4294967295i - (x:int)) + 1i == 4294967296i - x`);
+  thm middle_eq = trans_rule(plus1_eq, arith_simp);
+  thm body_eq = apply_conversion(rewrite_conv(THM_LIST(middle_eq)),
+      `u32_and (x:int) (unsigned_last_nbits (u32_not (x:int)) 32i + 1i)`);
+
+  thm boundB_lo = mp_rule(int_arith_rule(`(x:int) <= 4294967295i ==> 0i <= 4294967296i - x`), hv1);
+  thm boundB_hi = mp_rule(int_arith_rule(`0i < (x:int) ==> 4294967296i - x <= 4294967295i`), hpos);
+  thm iword_x_eq = mp_rule(mp_rule(spec_rule(`x:int`, iword_in_range), hv0), hv1);
+  thm iword_B_eq = mp_rule(mp_rule(spec_rule(`4294967296i - (x:int)`, iword_in_range), boundB_lo), boundB_hi);
+  thm and_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_and_def"), iword_x_eq, iword_B_eq)),
+      `u32_and (x:int) (4294967296i - x)`);
+
+  thm_list intf = mk_u32_int_facts(`x:int`);
+  thm_list wf = mk_u32_word_facts(`x:int`);
+  thm f4 = intf[1];
+  thm f5 = intf[2];
+  thm f6 = wf[0];
+
+  thm sub_le = mp_rule(arith_rule(`num_of_int (x:int) < 4294967296 ==> num_of_int x <= 4294967296`), f5);
+  thm isub2 = mp_rule(
+      spec_rule(`(4294967296:num)`, spec_rule(`num_of_int (x:int)`, get_theorem_by_name("INT_OF_NUM_SUB"))),
+      sub_le);
+  thm isub2r = rewrite_rule(THM_LIST(f4), isub2);
+  thm nA_eq = apply_conversion(
+      rewrite_conv(THM_LIST(isub2r, get_theorem_by_name("NUM_OF_INT_OF_NUM"))),
+      `num_of_int (4294967296i - (x:int))`);
+
+  thm h2 = mp_rule(mp_rule(int_arith_rule(
+      `&(num_of_int (x:int)) == x ==> 0i < x ==> 0i < &(num_of_int x)`), f4), hpos);
+  thm h3 = eq_mp_rule(spec_rule(`num_of_int (x:int)`, spec_rule(`0`, get_theorem_by_name("INT_OF_NUM_LT"))), h2);
+  thm h4 = mp_rule(arith_rule(`0 < num_of_int (x:int) ==> ~(num_of_int x == 0)`), h3);
+
+  thm vwnc = ispecl_rule(TERM_LIST(`word (num_of_int (x:int)) : (32)word`),
+      get_theorem_by_name("VAL_WORD_NEG_CASES"));
+  thm vwnc_r = rewrite_rule(THM_LIST(f6), vwnc);
+  thm vwnc_if = rewrite_rule(THM_LIST(h4), vwnc_r);
+  thm vneg_eq = conv_rule(nred, rewrite_rule(THM_LIST(get_theorem_by_name("DIMINDEX_32")), vwnc_if));
+
+  thm nA_eq_vs_val = trans_rule(nA_eq, sym_rule(vneg_eq));
+  thm word_lift = apply_conversion(rewrite_conv(THM_LIST(nA_eq_vs_val)),
+      `word (num_of_int (4294967296i - (x:int))) : (32)word`);
+  thm word_val_w = ispecl_rule(TERM_LIST(`word_neg (word (num_of_int (x:int))) : (32)word`),
+      get_theorem_by_name("WORD_VAL"));
+  thm word_neg_eq = trans_rule(word_lift, word_val_w);
+
+  thm and_full = rewrite_rule(THM_LIST(word_neg_eq), and_unfold);
+  thm r_eq_body = trans_rule(body_eq, and_full);
+  thm wanc = ispecl_rule(TERM_LIST(`word (num_of_int (x:int)) : (32)word`),
+      get_theorem_by_name("WORD_AND_NEG_CTZ"));
+  thm r_eq_wob = rewrite_rule(THM_LIST(wanc), r_eq_body);
+
+  thm val_w_ne_0 = mp_rule(mp_rule(arith_rule(
+      `val (word (num_of_int (x:int)) : (32)word) == num_of_int x
+       ==> ~(num_of_int x == 0) ==> ~(val (word (num_of_int (x:int)) : (32)word) == 0)`), f6), h4);
+  thm val_eq_0_w = ispecl_rule(TERM_LIST(`word (num_of_int (x:int)) : (32)word`),
+      get_theorem_by_name("VAL_EQ_0"));
+  thm w_ne_0 = rewrite_rule(THM_LIST(val_eq_0_w), val_w_ne_0);
+  thm wctz_lt = ispecl_rule(TERM_LIST(`word (num_of_int (x:int)) : (32)word`),
+      get_theorem_by_name("WORD_CTZ_LT_DIMINDEX"));
+  thm ctz_lt_32 = eq_mp_rule(sym_rule(wctz_lt), w_ne_0);
+
+  type ty_32word = type_of(`word 0 : (32)word`);
+  dest_app_type_results dt = dest_app_type(ty_32word);
+  type ty32 = dt.tys[0];
+  type tyN = mk_var_type("N");
+  type_pair_list tps = (type_pair_list)vector_create();
+  vector_add(&tps, ((type_pair){ty32, tyN}));
+  thm vwobs32 = inst_type_rule(tps, get_theorem_by_name("VAL_WORD_OF_BITS_SING"));
+  thm vwobs_at_c = spec_rule(`word_ctz (word (num_of_int (x:int)) : (32)word) : num`, vwobs32);
+  thm vwobs_final = rewrite_rule(THM_LIST(ctz_lt_32), vwobs_at_c);
+
+  thm r_char = rewrite_rule(THM_LIST(vwobs_final), r_eq_wob);
+
+  thm wlcv_a = ispecl_rule(TERM_LIST(`word (num_of_int (x:int)) : (32)word`),
+      get_theorem_by_name("WORD_LE_CTZ_VAL"));
+  thm wlcv_n = spec_rule(`word_ctz (word (num_of_int (x:int)) : (32)word)`, wlcv_a);
+  thm refl_ctz = spec_rule(`word_ctz (word (num_of_int (x:int)) : (32)word)`, get_theorem_by_name("LE_REFL"));
+  thm rhs_conj = eq_mp_rule(wlcv_n, refl_ctz);
+  thm divides_val_w = conjunct2_rule(rhs_conj);
+  thm divides_num = rewrite_rule(THM_LIST(f6), divides_val_w);
+
+  thm bundle = conj_rule(r_char, conj_rule(divides_num, h4));
+  return gen_rule(`x:int`, disch_rule(`0i <= (x:int)`,
+      disch_rule(`0i < (x:int)`, disch_rule(`(x:int) <= 4294967295i`, bundle))));
+}
+)]];;
+
+[[tc::global(
+thm lowbit_ctz_char = mk_lowbit_ctz_char();
+)]];
+
+[[tc::function(
+thm mk_pow2_pos_lemma(void) {
+  thm h_r = assume_rule(`(r:int) == &(2 EXP (c:num))`);
+  thm step1 = mp_rule(arith_rule(`~(2 EXP (c:num) == 0) ==> 0 < 2 EXP c`),
+                      spec_rule(`c:num`, get_theorem_by_name("EXP_2_NE_0")));
+  thm iiff = spec_rule(`2 EXP (c:num)`, spec_rule(`0`, get_theorem_by_name("INT_OF_NUM_LT")));
+  thm step2 = eq_mp_rule(sym_rule(iiff), step1);
+  thm final = rewrite_rule(THM_LIST(sym_rule(h_r)), step2);
+  return gen_rule(`c:num`, gen_rule(`r:int`, disch_rule(`(r:int) == &(2 EXP (c:num))`, final)));
+}
+)]];
+
+[[tc::global(
+thm pow2_pos_lemma = mk_pow2_pos_lemma();
+)]];
+
+[[tc::function(
+thm mk_pow2_le_lemma(void) {
+  thm h_r = assume_rule(`(r:int) == &(2 EXP (c:num))`);
+  thm h_x = assume_rule(`(x:int) == &(n:num)`);
+  thm h_dvd = assume_rule(`(2 EXP (c:num)) divides (n:num)`);
+  thm h_nz = assume_rule(`~((n:num) == 0)`);
+  thm dle = mp_rule(spec_rule(`n:num`, spec_rule(`2 EXP (c:num)`, get_theorem_by_name("DIVIDES_LE"))), h_dvd);
+  thm cle = mp_rule(mp_rule(arith_rule(
+      `((2 EXP (c:num)) <= (n:num) || n == 0) ==> ~(n == 0) ==> 2 EXP c <= n`), dle), h_nz);
+  thm iiff = spec_rule(`n:num`, spec_rule(`2 EXP (c:num)`, get_theorem_by_name("INT_OF_NUM_LE")));
+  thm ile = eq_mp_rule(sym_rule(iiff), cle);
+  thm final = rewrite_rule(THM_LIST(sym_rule(h_r), sym_rule(h_x)), ile);
+  return gen_rule(`n:num`, gen_rule(`c:num`, gen_rule(`x:int`, gen_rule(`r:int`,
+      disch_rule(`(r:int) == &(2 EXP (c:num))`,
+        disch_rule(`(x:int) == &(n:num)`,
+          disch_rule(`(2 EXP (c:num)) divides (n:num)`,
+            disch_rule(`~((n:num) == 0)`, final))))))));
+}
+)]];
+
+[[tc::global(
+thm pow2_le_lemma = mk_pow2_le_lemma();
+)]];
+
+[[tc::function(
+thm mk_pow2_is_pow2_lemma(void) {
+  thm h_r = assume_rule(`(r:int) == &(2 EXP (c:num))`);
+  thm pow_eq = spec_rule(`c:num`, spec_rule(`2`, get_theorem_by_name("INT_OF_NUM_POW")));
+  thm r_eq_pow = trans_rule(h_r, sym_rule(pow_eq));
+  thm ex = exists_rule(`exists k:num. (r:int) == 2i pow k`, `c:num`, r_eq_pow);
+  thm def_r = apply_conversion(rewrite_conv(THM_LIST(is_pow2_def)), `is_pow2 (r:int)`);
+  thm ip_r = eq_mp_rule(sym_rule(def_r), ex);
+  thm final = eqt_intro_rule(ip_r);
+  return gen_rule(`c:num`, gen_rule(`r:int`, disch_rule(`(r:int) == &(2 EXP (c:num))`, final)));
+}
+)]];
+
+[[tc::global(
+thm pow2_is_pow2_lemma = mk_pow2_is_pow2_lemma();
+)]];
+
+[[tc::function(
+thm mk_pow2_dvd_lemma(void) {
+  thm h_r = assume_rule(`(r:int) == &(2 EXP (c:num))`);
+  thm h_x = assume_rule(`(x:int) == &(n:num)`);
+  thm h_dvd = assume_rule(`(2 EXP (c:num)) divides (n:num)`);
+  thm dvd_def = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("divides"))),
+      `(2 EXP (c:num)) divides (n:num)`);
+  thm ex_n = eq_mp_rule(dvd_def, h_dvd);
+  thm asm_m = assume_rule(`(n:num) == 2 EXP (c:num) * (m:num)`);
+  thm n_lift = apply_conversion(rewrite_conv(THM_LIST(asm_m)), `&(n:num)`);
+  thm mul_eq = spec_rule(`m:num`, spec_rule(`2 EXP (c:num)`, get_theorem_by_name("INT_OF_NUM_MUL")));
+  thm n_lift2 = trans_rule(n_lift, sym_rule(mul_eq));
+  thm x_eq = trans_rule(h_x, n_lift2);
+  thm x_eq_r = rewrite_rule(THM_LIST(sym_rule(h_r)), x_eq);
+  thm ex_q = exists_rule(`exists q:int. (x:int) == (r:int) * q`, `&(m:num):int`, x_eq_r);
+  thm def_x = apply_conversion(rewrite_conv(THM_LIST(int_dvd_def)), `int_dvd (r:int) (x:int)`);
+  thm idvd_th = eq_mp_rule(sym_rule(def_x), ex_q);
+  thm final_inner = eqt_intro_rule(idvd_th);
+  thm final = choose_rule(`m:num`, ex_n, final_inner);
+  return gen_rule(`n:num`, gen_rule(`c:num`, gen_rule(`x:int`, gen_rule(`r:int`,
+      disch_rule(`(r:int) == &(2 EXP (c:num))`,
+        disch_rule(`(x:int) == &(n:num)`,
+          disch_rule(`(2 EXP (c:num)) divides (n:num)`, final)))))));
+}
+)]];
+
+[[tc::global(
+thm pow2_dvd_lemma = mk_pow2_dvd_lemma();
+)]];
+
+_Safe unsigned int lowbit(unsigned int x)
+    [[tc::requires(`fact(~(x==0i))`)]]
+    [[tc::ensures(`fact(0i < __return) **
+                   fact(__return <= (x:int)) **
+                   fact(is_pow2 __return <=> true) **
+                   fact(int_dvd __return (x:int) <=> true)`)]]
+{
+  unsigned int r = x & (~x + 1);
+  [[tc::proof(
+    assume_u32_range_st(`x__addr:int`, `x__pre:int`);
+
+    thm hlo = assume_rule(`0i <= (x__pre:int)`);
+    thm hhi = assume_rule(`(x__pre:int) <= 4294967295i`);
+    thm hnz = assume_rule(`~((x__pre:int) == 0i)`);
+    thm hpos = mp_rule(mp_rule(int_arith_rule(
+        `0i <= (x__pre:int) ==> ~(x__pre == 0i) ==> 0i < x__pre`), hlo), hnz);
+
+    thm core = mp_rule(mp_rule(mp_rule(spec_rule(`x__pre:int`, lowbit_ctz_char), hlo), hpos), hhi);
+    thm r_char_x = conjunct1_rule(core);
+    thm rest_x = conjunct2_rule(core);
+    thm divides_x = conjunct1_rule(rest_x);
+    thm nz_x = conjunct2_rule(rest_x);
+
+    thm_list intf_x = mk_u32_int_facts(`x__pre:int`);
+    thm x_eq_N = sym_rule(intf_x[1]);
+
+    thm prop1 = mp_rule(spec_rule(
+        `u32_and (x__pre:int) (unsigned_last_nbits (u32_not (x__pre:int)) 32i + 1i)`,
+        spec_rule(`word_ctz (word (num_of_int (x__pre:int)) : (32)word)`, pow2_pos_lemma)), r_char_x);
+
+    thm prop2 = mp_rule(mp_rule(mp_rule(mp_rule(
+        spec_rule(`u32_and (x__pre:int) (unsigned_last_nbits (u32_not (x__pre:int)) 32i + 1i)`,
+          spec_rule(`x__pre:int`,
+            spec_rule(`word_ctz (word (num_of_int (x__pre:int)) : (32)word)`,
+              spec_rule(`num_of_int (x__pre:int)`, pow2_le_lemma)))),
+        r_char_x), x_eq_N), divides_x), nz_x);
+
+    thm prop3 = mp_rule(spec_rule(
+        `u32_and (x__pre:int) (unsigned_last_nbits (u32_not (x__pre:int)) 32i + 1i)`,
+        spec_rule(`word_ctz (word (num_of_int (x__pre:int)) : (32)word)`, pow2_is_pow2_lemma)), r_char_x);
+
+    thm prop4 = mp_rule(mp_rule(mp_rule(
+        spec_rule(`u32_and (x__pre:int) (unsigned_last_nbits (u32_not (x__pre:int)) 32i + 1i)`,
+          spec_rule(`x__pre:int`,
+            spec_rule(`word_ctz (word (num_of_int (x__pre:int)) : (32)word)`,
+              spec_rule(`num_of_int (x__pre:int)`, pow2_dvd_lemma)))),
+        r_char_x), x_eq_N), divides_x);
+
+    add_facts_st(THM_LIST(prop1, prop2, prop3, prop4));
+  )]];
+  return r;
+}

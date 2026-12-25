@@ -1,0 +1,16 @@
+#include <stdio.h>
+uaf(void* key) {
+
+	event malloc(void* key){}
+	event free(void* key){}
+	event dref(void* key){}
+	event A(void* key){}
+	pattern:  malloc free dref
+
+	@match
+	{
+		printf("[UAF] Use-After-Free detected! malloc -> free -> dref at loc=%s\n", loc);
+		__RESET;
+	}
+
+}

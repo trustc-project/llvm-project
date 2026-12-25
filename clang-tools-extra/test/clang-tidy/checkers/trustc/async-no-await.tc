@@ -1,0 +1,57 @@
+// RUN: %check_clang_tidy %s trustc-asyncnoawait %t
+
+#include <stdlib.h>
+#include "future.th"
+
+_Async int get_value(void) {
+  return 42;
+}
+
+_Async int compute(void) {
+  return 100;
+}
+
+// ===== 违规：调用 _Async 函数但未使用 _Await =====
+
+void call_without_await(void) {
+  get_value();
+  // CHECK-MESSAGES: :[[@LINE-1]]:3: warning: calling '_Async' function without '_Await' may discard the return value [trustc-asyncnoawait]
+}
+
+void multi_call_without_await(void) {
+  get_value();
+  // CHECK-MESSAGES: :[[@LINE-1]]:3: warning: calling '_Async' function without '_Await' may discard the return value [trustc-asyncnoawait]
+  compute();
+  // CHECK-MESSAGES: :[[@LINE-1]]:3: warning: calling '_Async' function without '_Await' may discard the return value [trustc-asyncnoawait]
+}
+
+// ===== 违规：_Async 调用返回值未用 _Await（赋值给变量）=====
+
+void assign_without_await(void) {
+  __typeof__(get_value()) x = get_value();
+  // CHECK-MESSAGES: :[[@LINE-1]]:14: warning: calling '_Async' function without '_Await' may discard the return value [trustc-asyncnoawait]
+  // CHECK-MESSAGES: :[[@LINE-2]]:31: warning: calling '_Async' function without '_Await' may discard the return value [trustc-asyncnoawait]
+  (void)x;
+}
+
+// ===== 正常：_Async 函数调用使用了 _Await =====
+
+_Async void proper_await(void) {
+  int x = _Await get_value();
+  (void)x;
+}
+
+// ===== 正常：调用非 _Async 函数无需 _Await =====
+
+int normal_func(void) { return 1; }
+void normal_call(void) {
+  int x = normal_func();
+  (void)x;
+}
+
+// Dependent calls and TrustC builtins in an uninstantiated template must not
+// be mistaken for async calls or dereferenced as concrete function types.
+T *take_pointer<T>(T *p) { return __take_from_raw(p); }
+T generic_call<T>(T (*fn)(T), T value) { return fn(value); }
+int plus_one(int value) { return value + 1; }
+int instantiate_generic(void) { return generic_call<int>(plus_one, 1); }

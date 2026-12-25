@@ -1,0 +1,54 @@
+// RUN: split-file %s %t
+// RUN: %clang_cc1 -x tc -triple x86_64-unknown-unknown -fsyntax-only -verify %t/use.tc
+// RUN: %clang_cc1 -x tc -triple x86_64-unknown-unknown -ast-dump-all %t/use.tc | FileCheck %s
+// RUN: %clang_cc1 -x tc -triple x86_64-unknown-unknown -emit-pch -o %t/methods.pch %t/methods.th
+// RUN: %clang_cc1 -x tc -triple x86_64-unknown-unknown -include-pch %t/methods.pch -fsyntax-only -verify %t/use.tc
+// RUN: %clang_cc1 -x tc -triple x86_64-unknown-unknown -include-pch %t/methods.pch -ast-dump-all %t/use.tc | FileCheck %s
+// REQUIRES: tc
+
+// CHECK: TCMethodDecl {{.*}} get 'int (void)'
+// CHECK: TCMethodDecl {{.*}} add 'int (int, int)'
+// CHECK: ParmVarDecl {{.*}} lhs 'int'
+// CHECK: ParmVarDecl {{.*}} rhs 'int'
+// CHECK: TCMethodDecl {{.*}} read 'int ({{.*}}AgStats *)'
+// CHECK: ParmVarDecl {{.*}} this '{{.*}}AgStats *'
+// CHECK: CompoundStmt
+// CHECK: ReturnStmt
+// CHECK: MemberExpr {{.*}} ->value
+// CHECK: TCMethodDecl {{.*}} scale 'int ({{.*}}AgStats *, int, int)'
+// CHECK: ParmVarDecl {{.*}} this '{{.*}}AgStats *'
+// CHECK: ParmVarDecl {{.*}} factor 'int'
+// CHECK: ParmVarDecl {{.*}} offset 'int'
+// CHECK: CompoundStmt
+// CHECK: ReturnStmt
+// CHECK: BinaryOperator {{.*}} '+'
+// CHECK: BinaryOperator {{.*}} '*'
+
+//--- methods.th
+#ifndef METHODS_HBS
+#define METHODS_HBS
+
+_Owned struct AgStats {
+_Public:
+  int value;
+  int get(void);
+  int add(int lhs, int rhs);
+  int read(AgStats *this) { return this->value; }
+  int scale(AgStats *this, int factor, int offset) {
+    return this->value * factor + offset;
+  }
+};
+
+#endif
+
+//--- use.tc
+// expected-no-diagnostics
+#include "methods.th"
+
+int use_methods(AgStats *stats) {
+  int (*get)(void) = AgStats::get;
+  int (*add)(int, int) = AgStats::add;
+  int (*scale)(AgStats *, int, int) = AgStats::scale;
+  return get() + add(2, 3) + scale(stats, 2, 3) +
+         AgStats::read(stats) + stats->read() + stats->scale(2, 3);
+}

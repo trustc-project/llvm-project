@@ -1,0 +1,52 @@
+// verify_all: expect-error=Cannot derive the precondition of function thread_create
+// Source: Juliet CWE366_Race_Condition_Within_Thread__int_byref -- BAD sink, ported FAITHFULLY (no lock).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/thread.th"
+
+[[tc::global(
+thm bpre_def = cst_new_fun_definition(
+    "bpre", `bpre (y:addr) -|- data_at y Tint 0i`, `:addr->hprop`);
+
+thm bpost_def = cst_new_fun_definition(
+    "bpost", `bpost (y:addr) -|- data_at y Tint (0i + 1i)`, `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm bpre_at(const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){y, `y:addr`}), bpre_def);
+}
+)]];
+
+[[tc::function(
+thm bpost_at(const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){y, `y:addr`}), bpost_def);
+}
+)]];
+
+_Unsafe int helper_bad(int *x)
+  [[tc::requires(`bpre x`)]]
+  [[tc::ensures(`bpost x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(bpre_at(`x__pre:addr`)));)]];
+    *x = *x + 1;
+    [[tc::proof(apply_hconv_st(eq2ent(sym_rule(bpost_at(`x__pre:addr`))));)]];
+    return 0;
+}
+
+_Unsafe void race_bad(int *t1, int *t2, int *a)
+  [[tc::requires(`bpre a`)]]
+  [[tc::ensures(`bpost a`)]]
+{
+    [[tc::where(`P:addr->hprop`, `bpre`)]]
+    [[tc::where(`Q:addr->hprop`, `bpost`)]]
+    int r1 = thread_create(t1, helper_bad, a);
+
+    [[tc::where(`P:addr->hprop`, `bpre`)]]
+    [[tc::where(`Q:addr->hprop`, `bpost`)]]
+    int r2 = thread_create(t2, helper_bad, a);
+
+    thread_join(t1);
+    thread_join(t2);
+    return;
+}

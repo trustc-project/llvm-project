@@ -1,0 +1,45 @@
+// RUN: %check_clang_tidy %s trustc-thisparamname %t
+
+// MF-02: 若 TC 方法的第一个参数类型与扩展类型匹配，应将参数命名为 this
+
+struct Data { int x; };
+
+// ===== 违规：第一个参数类型匹配扩展类型，但未命名为 this =====
+
+void struct Data::update(struct Data* self) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:19: warning: first parameter type matches the extended type; consider naming it 'this' to make it an instance method [trustc-thisparamname]
+  self->x = 1;
+}
+
+void struct Data::read(const struct Data* dat) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:19: warning: first parameter type matches the extended type; consider naming it 'this' to make it an instance method [trustc-thisparamname]
+  (void)dat;
+}
+
+void int::negate(int* me) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:11: warning: first parameter type matches the extended type; consider naming it 'this' to make it an instance method [trustc-thisparamname]
+  *me = -(*me);
+}
+
+// ===== 违规：使用 This 类型但未命名为 this =====
+
+void struct Data::inspect(This const* self) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:19: warning: first parameter type matches the extended type; consider naming it 'this' to make it an instance method [trustc-thisparamname]
+  (void)self;
+}
+
+// ===== 正常：实例方法，named this =====
+
+void struct Data::print(const struct Data* this) {
+  (void)this;
+}
+
+void int::double_it(int* this) {
+  *this = *this * 2;
+}
+
+// ===== 正常：静态成员函数（无参数匹配扩展类型）=====
+
+void struct Data::helper(void) {
+  // 静态方法，无参数，不需要 this
+}

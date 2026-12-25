@@ -1,0 +1,57 @@
+// RUN: %check_clang_tidy %s trustc-multiborrow %t
+
+// ===== 违规：函数参数为多级 _Borrow =====
+
+void multi_borrow_param(int *_Borrow *_Borrow pp) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:47: warning: multi-level '_Borrow' pointer is not allowed [trustc-multiborrow]
+  (void)pp;
+}
+
+void triple_borrow_param(int *_Borrow *_Borrow *_Borrow ppp) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:57: warning: multi-level '_Borrow' pointer is not allowed [trustc-multiborrow]
+  (void)ppp;
+}
+
+// ===== 违规：函数返回值为多级 _Borrow =====
+
+int *_Borrow *_Borrow multi_borrow_return(int *_Borrow *_Borrow pp) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:65: warning: multi-level '_Borrow' pointer is not allowed [trustc-multiborrow]
+  return pp;
+}
+
+// ===== 违规：_Safe 上下文中多级 _Borrow =====
+
+_Safe void safe_multi_borrow(int *_Borrow *_Borrow pp) {
+  // CHECK-MESSAGES: :[[@LINE-1]]:52: warning: multi-level '_Borrow' pointer is not allowed [trustc-multiborrow]
+  (void)pp;
+}
+
+// ===== 正常：单级 _Borrow =====
+
+void single_borrow(int *_Borrow p) {
+  (void)p;
+}
+
+_Safe void safe_single_borrow(int *_Borrow p) {
+  (void)p;
+}
+
+int *_Borrow single_borrow_return(int *_Borrow p) {
+  return p;
+}
+
+// ===== 正常：不含 _Borrow 的裸指针 =====
+
+void raw_pointer(int *p) {
+  (void)p;
+}
+
+void multi_raw(int **pp) {
+  (void)pp;
+}
+
+// ===== 正常：const _Borrow =====
+
+void const_borrow(const int *_Borrow p) {
+  (void)p;
+}

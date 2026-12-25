@@ -1,0 +1,6 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Trait TR {};
+
+_Impl _Trait TR for int _Borrow; // expected-error {{cannot implement _Trait for '_Borrow' qualified type}}
+_Impl _Trait TR for int * _Borrow; // expected-error {{cannot implement _Trait for '_Borrow' qualified type}}

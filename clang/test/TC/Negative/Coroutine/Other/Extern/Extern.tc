@@ -1,0 +1,18 @@
+// RUN: %clang %s %S/Inputs/extern-file.tc -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-tc %S/../../../../../../lib/Headers/tc_include/future.th -o %T/future.h
+// RUN: %clang -rewrite-tc %s -o %t-rw.c
+// RUN: %clang -rewrite-tc %S/Inputs/extern-file.tc -o %T/extern-file.tc.tmp-rw.c
+// RUN: %clang %T/extern-file.tc.tmp-rw.c %t-rw.c -o %T/rw.output
+// RUN: %T/rw.output
+
+#include "future.th"
+
+extern _Async int f(int n);
+
+int main() {
+  _Trait Future<int>* this = f(5);
+  this->poll();
+  this->free();
+  return 0;
+}

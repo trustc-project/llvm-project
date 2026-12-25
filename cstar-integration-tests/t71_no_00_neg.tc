@@ -1,0 +1,21 @@
+// verify_all: expect-vcs=1
+#include "temporal/tick.th"
+
+_Safe int no_00(void)
+  [[tc::requires(`tk_fuel 100i`)]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`), TERM_LIST(`tk_fuel m`)))]]
+{
+  int i = 0;
+
+  while (i < 100)
+      [[tc::invariant(`exists k i_v.
+        tk_fuel k **
+        data_at i__addr Tint i_v **
+        fact(i_v == 0i)`)]]
+  {
+    tk_tick();
+    i = i + 0;
+  }
+
+  return 0;
+}

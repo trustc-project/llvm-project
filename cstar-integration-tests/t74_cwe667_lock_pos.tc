@@ -1,0 +1,25 @@
+// verify_all: expect-vcs=0
+#include "temporal/evtrace.th"
+
+_Safe int tp_lock_create(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(~(__return == 0i))`)))]]
+;
+
+_Safe void tp_lock_destroy(int lk)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Safe void cwe667_lock_good(void)
+  [[tc::params(`tr:(tp_event)list`)]]
+  [[tc::requires(`tp_trace tr`)]]
+  [[tc::ensures(`tp_trace ((tr ++ [TpAcq]) ++ [TpRel])`)]]
+{
+  int lk = tp_lock_create();
+
+  tp_acquire();
+
+  tp_release();
+  tp_lock_destroy(lk);
+}

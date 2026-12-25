@@ -1,0 +1,29 @@
+// RUN: %clang_cc1 -verify %s
+
+#define NO_TSA __attribute__((no_thread_safety_analysis))
+
+_Safe void safe_declaration(void) NO_TSA; // expected-error {{'no_thread_safety_analysis' is not allowed on a _Safe function}}
+
+_Safe void safe_definition(void) NO_TSA { // expected-error {{'no_thread_safety_analysis' is not allowed on a _Safe function}}
+}
+
+_Owned struct Worker {
+_Public:
+  int state;
+  _Safe void run(const This *_Borrow this) NO_TSA; // expected-error {{'no_thread_safety_analysis' is not allowed on a _Safe function}}
+};
+
+// Explicitly unsafe functions remain a valid boundary for trusted lock
+// primitives and other code that TSA cannot model.
+_Unsafe void unsafe_definition(void) NO_TSA {
+}
+
+void implicit_unsafe_definition(void) NO_TSA {
+}
+
+void nested_safe_region(void) NO_TSA { // expected-error {{'no_thread_safety_analysis' is not allowed on a function containing _Safe code}}
+  _Safe {
+    int value = 0;
+    (void)value;
+  }
+}

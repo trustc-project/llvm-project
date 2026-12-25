@@ -1,0 +1,28 @@
+// RUN: %clang %s -g -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-tc %S/../../../../../../lib/Headers/tc_include/tc_conditional.th -o %T/tc_conditional.h
+// RUN: %clang -rewrite-tc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include "tc_conditional.th"
+struct S {
+    int x;
+};
+
+constexpr int g_a = 0;
+
+int foo(int a) {
+    conditional<g_a, struct S, int> b = a;
+    return b;
+}
+
+int main() {
+    int a = {1};
+    int b = foo(a);
+    if (a == b) {
+        return 0;
+    }
+    return 1;
+}

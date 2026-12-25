@@ -1,0 +1,14 @@
+#include <stdio.h>
+Stack() {
+   event push()  {}
+   event pop() {}
+
+   cfg :
+        S -> push S pop | S S | push S | epsilon
+
+    @fail
+    {
+        printf("Stack hava errs!\n");
+    }
+
+}

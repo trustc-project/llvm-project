@@ -1,0 +1,20 @@
+// RUN: cp %s %t.tc
+// RUN: not clangd --check=%t.tc 2>&1 | FileCheck %s
+
+_Trait TR {
+  void print(This *_Borrow this);
+};
+
+void int::print(int *_Borrow this) {}
+
+_Impl _Trait TR for int;
+
+void test() {
+  int x = 10;
+  int *_Borrow r = &_Mut x;
+  _Trait TR *_Borrow p = r;
+  int *_Borrow px = (int *_Borrow)p;
+}
+
+// CHECK: [borrow_qualcheck_incompatible] Line {{[0-9]+}}: incompatible _Borrow types, cannot cast '_Trait TR *' to 'int *_Borrow'
+// CHECK: All checks completed, 1 errors

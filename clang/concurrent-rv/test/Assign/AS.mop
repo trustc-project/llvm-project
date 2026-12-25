@@ -1,0 +1,19 @@
+#include <stdio.h>
+
+
+AS(void* key){
+    
+     event Assignx after(void* key) :assign(x){}
+
+     event Assigny after(void* key):assign(y){}
+     
+     event endProg before() : endProgram(){}
+    
+     
+	 ere : (Assignx Assigny)* endProg
+
+        @ fail {
+          printf("The number of assignments to x and y does not match\n");
+          __RESET;
+        }
+}

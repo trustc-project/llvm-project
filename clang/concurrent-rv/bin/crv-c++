@@ -1,0 +1,12 @@
+#!/bin/bash
+# crv-c++: C++ entry point for the transparent crv compiler wrapper.
+# The real logic lives in crv-cc; this only selects the C++ driver and link
+# conventions (no extra -lstdc++).
+set -uo pipefail
+self=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
+d=$(cd "$(dirname -- "$self")" && pwd)
+if [ -x "$d/crv-cc" ]; then
+  CRV_CXX=1 exec "$d/crv-cc" "$@"
+fi
+res=${CRV_RESOURCE_DIR:-$(clang --print-resource-dir 2>/dev/null)}
+CRV_CXX=1 exec "$res/bin/crv-cc" "$@"

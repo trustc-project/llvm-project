@@ -1,0 +1,243 @@
+// verify_all: expect-vcs=0
+#include "avl.th"
+
+_Unsafe void insert(struct tree **root, int k)
+    [[tc::params(`t:tree`)]]
+    [[tc::requires(`exists pv.
+                      data_at root Tptr pv **
+                      store_tree pv t **
+                      fact(theight t <= 2147483646i)`)]]
+    [[tc::ensures(`exists qv.
+                     data_at root Tptr qv **
+                     store_tree qv (avl_insert k t) **
+                     fact(theight (avl_insert k t) <= theight t + 1i)`)]]
+{
+  struct tree *nd;
+  struct tree *lc;
+  struct tree *rc;
+  struct tree *p;
+  int hl;
+  int hr;
+  int hm;
+  int hh;
+
+  nd = *root;
+  if (nd == 0) {
+    [[tc::proof(
+      apply_ent(mp_rule(specl_rule(TERM_LIST(`pv:addr`, `t:tree`), store_tree_null),
+                         assume_rule(`(pv:addr) == 0i`)));
+    )]];
+    malloc_node(&p);
+    p->key = k;
+    p->height = 1;
+    p->left = 0;
+    p->right = 0;
+    [[tc::proof(
+      thm sl0 = mp_rule(specl_rule(TERM_LIST(`0i:addr`), store_tree_leaf), refl_rule(`0i:addr`));
+      apply_ent(sl0);
+      apply_ent(sl0);
+      thm h1 = arith_mp(`theight (Node (Leaf:tree) (k__pre:int) (Leaf:tree)) == 1i`,
+          THM_LIST(th_node(`Leaf:tree`, `k__pre:int`, `Leaf:tree`),
+                   apply_conversion(rewrite_conv(THM_LIST(theight_def)), `theight (Leaf:tree)`),
+                   imax_f(`theight (Leaf:tree)`, `theight (Leaf:tree)`)));
+      rw_chunk(`data_at (field_addr (nq:addr) Ttree Fheight) Tint 1i`, THM_LIST(sym_rule(h1)));
+      apply_ent(specl_rule(
+          TERM_LIST(`nq:addr`, `k__pre:int`, `Leaf:tree`, `Leaf:tree`, `0i:addr`, `0i:addr`),
+          store_tree_fold));
+      thm t_eq = assume_rule(`(t:tree) == Leaf`);
+      thm ai_eq = apply_conversion(
+          rewrite_conv(THM_LIST(avl_insert_def, t_eq)), `avl_insert (k__pre:int) (t:tree)`);
+      refold_chunk(`store_tree (nq:addr) (avl_insert (k__pre:int) (t:tree))`, THM_LIST(ai_eq));
+      thm t_height = apply_conversion(rewrite_conv(THM_LIST(theight_def, t_eq)), `theight (t:tree)`);
+      add_fact(arith_mp(`theight (avl_insert (k__pre:int) (t:tree)) <= theight (t:tree) + 1i`,
+          THM_LIST(ap_term_rule(`theight`, ai_eq), h1, t_height)));
+      rw_chunk(`store_tree (pv:addr) (t:tree)`, THM_LIST(t_eq, store_tree_def));
+    )]];
+    *root = p;
+    return;
+  };
+  [[tc::proof(
+    apply_ent(specl_rule(TERM_LIST(`pv:addr`, `t:tree`), store_tree_unfold));
+  )]];
+  lc = nd->left;
+  rc = nd->right;
+  if (k < nd->key) {
+    [[tc::proof(
+      thm t_eq = assume_rule(`(t:tree) == Node l_ x_ r_`);
+      add_fact(arith_mp(`theight (l_:tree) <= 2147483646i`,
+          THM_LIST(assume_rule(`theight (t:tree) <= 2147483646i`),
+                   ap_term_rule(`theight`, t_eq), th_node(`l_:tree`, `x_:int`, `r_:tree`),
+                   imax_f(`theight (l_:tree)`, `theight (r_:tree)`))));
+      add_fact(arith_mp(`imax (theight (l_:tree)) (theight (r_:tree)) <= 2147483645i`,
+          THM_LIST(assume_rule(`theight (t:tree) <= 2147483646i`),
+                   ap_term_rule(`theight`, t_eq), th_node(`l_:tree`, `x_:int`, `r_:tree`))));
+    )]];
+    insert(&lc, k);
+    nd->left = lc;
+    node_height_p((struct tree *_Borrow)lc, &_Mut hl);
+    node_height_p((struct tree *_Borrow)rc, &_Mut hr);
+    imax_p(hl, hr, &_Mut hm);
+    [[tc::proof(
+      thm il_bound = arith_mp(`theight (avl_insert (k__pre:int) (l_:tree)) <= 2147483646i`,
+          THM_LIST(assume_rule(`theight (avl_insert (k__pre:int) (l_:tree)) <= theight (l_:tree) + 1i`),
+                   assume_rule(`imax (theight (l_:tree)) (theight (r_:tree)) <= 2147483645i`),
+                   imax_f(`theight (l_:tree)`, `theight (r_:tree)`)));
+      thm r_bound = arith_mp(`theight (r_:tree) <= 2147483645i`,
+          THM_LIST(assume_rule(`imax (theight (l_:tree)) (theight (r_:tree)) <= 2147483645i`),
+                   imax_f(`theight (l_:tree)`, `theight (r_:tree)`)));
+      add_fact(arith_mp(
+          `imax (theight (avl_insert (k__pre:int) (l_:tree))) (theight (r_:tree)) + 1i <=
+           2147483647i`,
+          THM_LIST(il_bound, r_bound,
+                   imax_f(`theight (avl_insert (k__pre:int) (l_:tree))`, `theight (r_:tree)`))));
+      add_fact(arith_mp(
+          `-- 2147483648i <=
+           imax (theight (avl_insert (k__pre:int) (l_:tree))) (theight (r_:tree)) + 1i`,
+          THM_LIST(specl_rule(TERM_LIST(`r_:tree`), theight_pos),
+                   imax_f(`theight (avl_insert (k__pre:int) (l_:tree))`, `theight (r_:tree)`))));
+      add_fact(arith_mp(
+          `theight (Node (avl_insert (k__pre:int) (l_:tree)) (x_:int) (r_:tree)) <= 2147483647i`,
+          THM_LIST(assume_rule(
+              `imax (theight (avl_insert (k__pre:int) (l_:tree))) (theight (r_:tree)) + 1i <=
+               2147483647i`),
+              th_node(`avl_insert (k__pre:int) (l_:tree)`, `x_:int`, `r_:tree`))));
+    )]];
+    hh = hm + 1;
+    nd->height = hh;
+    [[tc::proof(
+      thm bridge = th_node(`avl_insert (k__pre:int) (l_:tree)`, `x_:int`, `r_:tree`);
+      thm comm = int_arith_rule(
+          `1i + imax (theight (avl_insert (k__pre:int) (l_:tree))) (theight (r_:tree)) ==
+           imax (theight (avl_insert (k__pre:int) (l_:tree))) (theight (r_:tree)) + 1i`);
+      thm bridge2 = trans_rule(bridge, comm);
+      refold_chunk(`data_at (field_addr (pv:addr) Ttree Fheight) Tint
+                      (theight (Node (avl_insert (k__pre:int) (l_:tree)) (x_:int) (r_:tree)))`,
+                   THM_LIST(bridge2));
+      apply_ent(specl_rule(
+          TERM_LIST(`pv:addr`, `x_:int`, `avl_insert (k__pre:int) (l_:tree)`, `r_:tree`, `qv:addr`, `rp_:addr`),
+          store_tree_fold));
+    )]];
+    balance(root);
+    [[tc::proof(
+      thm t_eq = assume_rule(`(t:tree) == Node l_ x_ r_`);
+      thm klt = assume_rule(`(k__pre:int) < (x_:int)`);
+      thm ai_eq2 = apply_conversion(
+          rewrite_conv(THM_LIST(avl_insert_def, t_eq, eqt_intro_rule(klt))),
+          `avl_insert (k__pre:int) (t:tree)`);
+      refold_chunk(`store_tree (bv:addr) (avl_insert (k__pre:int) (t:tree))`, THM_LIST(ai_eq2));
+      thm hbound0 = assume_rule(
+          `theight (bal (avl_insert (k__pre:int) (l_:tree)) (x_:int) (r_:tree)) <=
+           theight (Node (avl_insert (k__pre:int) (l_:tree)) (x_:int) (r_:tree))`);
+      thm hbound1 = rewrite_rule(THM_LIST(sym_rule(ai_eq2)), hbound0);
+      add_fact(arith_mp(
+          `theight (avl_insert (k__pre:int) (t:tree)) <= theight (t:tree) + 1i`,
+          THM_LIST(hbound1,
+                   assume_rule(`theight (avl_insert (k__pre:int) (l_:tree)) <=
+                                theight (l_:tree) + 1i`),
+                   ap_term_rule(`theight`, t_eq),
+                   th_node(`avl_insert (k__pre:int) (l_:tree)`, `x_:int`, `r_:tree`),
+                   th_node(`l_:tree`, `x_:int`, `r_:tree`),
+                   imax_f(`theight (avl_insert (k__pre:int) (l_:tree))`, `theight (r_:tree)`),
+                   imax_f(`theight (l_:tree)`, `theight (r_:tree)`))));
+    )]];
+  } else if (nd->key < k) {
+    [[tc::proof(
+      thm t_eq = assume_rule(`(t:tree) == Node l_ x_ r_`);
+      add_fact(arith_mp(`theight (r_:tree) <= 2147483646i`,
+          THM_LIST(assume_rule(`theight (t:tree) <= 2147483646i`),
+                   ap_term_rule(`theight`, t_eq), th_node(`l_:tree`, `x_:int`, `r_:tree`),
+                   imax_f(`theight (l_:tree)`, `theight (r_:tree)`))));
+      add_fact(arith_mp(`imax (theight (l_:tree)) (theight (r_:tree)) <= 2147483645i`,
+          THM_LIST(assume_rule(`theight (t:tree) <= 2147483646i`),
+                   ap_term_rule(`theight`, t_eq), th_node(`l_:tree`, `x_:int`, `r_:tree`))));
+    )]];
+    insert(&rc, k);
+    nd->right = rc;
+    node_height_p((struct tree *_Borrow)lc, &_Mut hl);
+    node_height_p((struct tree *_Borrow)rc, &_Mut hr);
+    imax_p(hl, hr, &_Mut hm);
+    [[tc::proof(
+      thm ir_bound = arith_mp(`theight (avl_insert (k__pre:int) (r_:tree)) <= 2147483646i`,
+          THM_LIST(assume_rule(`theight (avl_insert (k__pre:int) (r_:tree)) <= theight (r_:tree) + 1i`),
+                   assume_rule(`imax (theight (l_:tree)) (theight (r_:tree)) <= 2147483645i`),
+                   imax_f(`theight (l_:tree)`, `theight (r_:tree)`)));
+      thm l_bound2 = arith_mp(`theight (l_:tree) <= 2147483645i`,
+          THM_LIST(assume_rule(`imax (theight (l_:tree)) (theight (r_:tree)) <= 2147483645i`),
+                   imax_f(`theight (l_:tree)`, `theight (r_:tree)`)));
+      add_fact(arith_mp(
+          `imax (theight (l_:tree)) (theight (avl_insert (k__pre:int) (r_:tree))) + 1i <=
+           2147483647i`,
+          THM_LIST(ir_bound, l_bound2,
+                   imax_f(`theight (l_:tree)`, `theight (avl_insert (k__pre:int) (r_:tree))`))));
+      add_fact(arith_mp(
+          `-- 2147483648i <=
+           imax (theight (l_:tree)) (theight (avl_insert (k__pre:int) (r_:tree))) + 1i`,
+          THM_LIST(specl_rule(TERM_LIST(`l_:tree`), theight_pos),
+                   imax_f(`theight (l_:tree)`, `theight (avl_insert (k__pre:int) (r_:tree))`))));
+      add_fact(arith_mp(
+          `theight (Node (l_:tree) (x_:int) (avl_insert (k__pre:int) (r_:tree))) <= 2147483647i`,
+          THM_LIST(assume_rule(
+              `imax (theight (l_:tree)) (theight (avl_insert (k__pre:int) (r_:tree))) + 1i <=
+               2147483647i`),
+              th_node(`l_:tree`, `x_:int`, `avl_insert (k__pre:int) (r_:tree)`))));
+    )]];
+    hh = hm + 1;
+    nd->height = hh;
+    [[tc::proof(
+      thm bridge = th_node(`l_:tree`, `x_:int`, `avl_insert (k__pre:int) (r_:tree)`);
+      thm comm = int_arith_rule(
+          `1i + imax (theight (l_:tree)) (theight (avl_insert (k__pre:int) (r_:tree))) ==
+           imax (theight (l_:tree)) (theight (avl_insert (k__pre:int) (r_:tree))) + 1i`);
+      thm bridge2 = trans_rule(bridge, comm);
+      refold_chunk(`data_at (field_addr (pv:addr) Ttree Fheight) Tint
+                      (theight (Node (l_:tree) (x_:int) (avl_insert (k__pre:int) (r_:tree))))`,
+                   THM_LIST(bridge2));
+      apply_ent(specl_rule(
+          TERM_LIST(`pv:addr`, `x_:int`, `l_:tree`, `avl_insert (k__pre:int) (r_:tree)`,
+                     `lp_:addr`, `qv:addr`),
+          store_tree_fold));
+    )]];
+    balance(root);
+    [[tc::proof(
+      thm t_eq = assume_rule(`(t:tree) == Node l_ x_ r_`);
+      thm kgt = assume_rule(`(x_:int) < (k__pre:int)`);
+      thm not_klt = arith_mp(`~((k__pre:int) < (x_:int))`,
+          THM_LIST(assume_rule(`(k__pre:int) >= (x_:int)`)));
+      thm ai_eq2 = apply_conversion(
+          rewrite_conv(THM_LIST(avl_insert_def, t_eq, eqf_intro_rule(not_klt), eqt_intro_rule(kgt))),
+          `avl_insert (k__pre:int) (t:tree)`);
+      refold_chunk(`store_tree (bv:addr) (avl_insert (k__pre:int) (t:tree))`, THM_LIST(ai_eq2));
+      thm hbound0 = assume_rule(
+          `theight (bal (l_:tree) (x_:int) (avl_insert (k__pre:int) (r_:tree))) <=
+           theight (Node (l_:tree) (x_:int) (avl_insert (k__pre:int) (r_:tree)))`);
+      thm hbound1 = rewrite_rule(THM_LIST(sym_rule(ai_eq2)), hbound0);
+      add_fact(arith_mp(
+          `theight (avl_insert (k__pre:int) (t:tree)) <= theight (t:tree) + 1i`,
+          THM_LIST(hbound1,
+                   assume_rule(`theight (avl_insert (k__pre:int) (r_:tree)) <=
+                                theight (r_:tree) + 1i`),
+                   ap_term_rule(`theight`, t_eq),
+                   th_node(`l_:tree`, `x_:int`, `avl_insert (k__pre:int) (r_:tree)`),
+                   th_node(`l_:tree`, `x_:int`, `r_:tree`),
+                   imax_f(`theight (l_:tree)`, `theight (avl_insert (k__pre:int) (r_:tree))`),
+                   imax_f(`theight (l_:tree)`, `theight (r_:tree)`))));
+    )]];
+  } else {
+    [[tc::proof(
+      thm t_eq = assume_rule(`(t:tree) == Node l_ x_ r_`);
+      apply_ent(specl_rule(TERM_LIST(`pv:addr`, `x_:int`, `l_:tree`, `r_:tree`, `lp_:addr`, `rp_:addr`),
+                            store_tree_fold));
+      thm not_klt = arith_mp(`~((k__pre:int) < (x_:int))`,
+          THM_LIST(assume_rule(`(k__pre:int) >= (x_:int)`)));
+      thm not_xltk = arith_mp(`~((x_:int) < (k__pre:int))`,
+          THM_LIST(assume_rule(`(x_:int) >= (k__pre:int)`)));
+      thm ai_eq3 = apply_conversion(
+          rewrite_conv(THM_LIST(avl_insert_def, t_eq, eqf_intro_rule(not_klt), eqf_intro_rule(not_xltk))),
+          `avl_insert (k__pre:int) (t:tree)`);
+      refold_chunk(`store_tree (pv:addr) (avl_insert (k__pre:int) (t:tree))`, THM_LIST(ai_eq3));
+      add_fact(arith_mp(`theight (avl_insert (k__pre:int) (t:tree)) <= theight (t:tree) + 1i`,
+          THM_LIST(ap_term_rule(`theight`, ai_eq3), ap_term_rule(`theight`, t_eq),
+                   specl_rule(TERM_LIST(`t:tree`), theight_pos))));
+    )]];
+  }
+}

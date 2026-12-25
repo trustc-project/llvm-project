@@ -1,0 +1,21 @@
+// RUN: %clang_cc1 -fverify-acsl -fsyntax-only -verify -x tc %s
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -o - -x tc %s | FileCheck %s
+
+// expected-no-diagnostics
+#define POS(v) ((v) > 0)
+#define LIMIT 100
+
+// Macros in clause expressions expand like in ordinary code, both object-like
+// (LIMIT) and function-like (POS).
+// CHECK: define {{.*}} @f(
+// CHECK: icmp sgt i32
+// CHECK: icmp slt i32
+// CHECK: br i1 {{.*}} label %acsl.assume.end
+/*@ requires POS(a) && a < LIMIT;
+    ensures \result > 0; */
+int f(int a) { return a; }
+
+int check_caller(int x) {
+  //@ assert POS(x);
+  return f(x);
+}

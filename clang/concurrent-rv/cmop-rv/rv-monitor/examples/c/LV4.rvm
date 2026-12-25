@@ -1,0 +1,14 @@
+LV4() {
+	event create(char* loc){}
+	event setupRq(char* loc){}
+	event ValidMediaSource(char* loc){}
+	event InValidMediaSource(char* loc){}
+	ltl:  [](create=>(o(setupRq =>(o(ValidMediaSource)))))
+
+	@violation
+	{
+		std::cout<<"error occurs!"<<std::endl;
+
+	}
+
+}

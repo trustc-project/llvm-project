@@ -1,0 +1,329 @@
+// verify_all: expect-vcs=0
+// Source: SVCOMP goblint-regression/09-regions_06-ptra_nr (NoDataRace-Main: no-data-race, TRUE; also valid-memsafety TRUE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+struct ps {
+    struct ps *next;
+    int datum;
+};
+
+[[tc::global(
+static int _Tps = (new_const("Tps", `:struct_name`), 0);
+static int _Fnext = (new_const("Fnext", `:field`), 0);
+static int _Fdatum = (new_const("Fdatum", `:field`), 0);
+)]];
+
+int gA_mutex;
+int gB_mutex;
+
+#define ps_entry(p) \
+    ((struct ps *)((char *)(p) - (char *)&((struct ps *)0)->datum))
+
+_Unsafe struct ps *malloc_ps_node(void)
+    [[tc::requires(`emp`)]]
+    [[tc::ensures(`fact(~(__return == 0i)) **
+            undef_data_at (field_addr __return Tps Fnext) Tptr **
+            undef_data_at (field_addr __return Tps Fdatum) Tint`)]]
+;
+
+[[tc::function(
+static thm mk_ps_container_of(void) {
+    thm eq = apply_conversion(
+        rewrite_conv(THM_LIST(get_theorem_by_name("field_addr_prop"),
+                              get_sizeof_def(),
+                              get_theorem_by_name("INT_ADD_LID"),
+                              get_theorem_by_name("INT_DIV_1"))),
+        `(field_addr (a:addr) Tps Fdatum - field_addr 0i Tps Fdatum)
+           / sizeof Tchar`);
+    thm ar = int_arith_rule(
+        `((a:int) + field_offset Tps Fdatum) - field_offset Tps Fdatum
+         == (a:int)`);
+    return gen_rule(`a:addr`, trans_rule(eq, ar));
+}
+)]];
+
+[[tc::global(
+thm PS_CONTAINER_OF = mk_ps_container_of();
+)]];
+
+[[tc::function(
+thm ps_recover_at(const term a) {
+    return ispec_rule(a, PS_CONTAINER_OF);
+}
+)]];
+
+[[tc::global(
+thm ps_sll_def = cst_new_rec_definition(
+    "ps_sll",
+    get_theorem_by_name("list_RECURSION"),
+    `
+      (ps_sll p ([]:(int)list) = fact(p == 0i)) &&
+      (ps_sll p (h :: t) =
+        (fact(~(p == 0i)) ** exists q.
+           data_at (field_addr p Tps Fnext) Tptr q **
+           ps_sll q t))
+    `,
+    `:addr->(int)list->hprop`);
+)]];
+
+[[tc::function(
+thm ps_fold_sll_null_proof(const term goal_tm) {
+    gnode root = gnode_new_with_ccl(goal_tm);
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(ps_sll_def)));
+    AUTO_INIT_SLTAC(g);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(ps_fold_sll_null,
+    term_list_n(0),
+    TERM_LIST(`emp`),
+    term_list_n(0),
+    `ps_sll 0i ([]:(int)list)`
+);
+)]];
+
+[[tc::function(
+thm ps_fold_sll_cons_proof(const term goal_tm) {
+    gnode root = gnode_new_with_ccl(goal_tm);
+    gnode g = AUTO_INIT_SLTAC(root)[0];
+    g = CONV_WITH_ASMP_SLTAC(g, rewrite_conv, THM_LIST(ps_sll_def));
+    g = CLEAN_SLTAC(g);
+    g = EXISTS_SLTAC(g, `q:addr`);
+    g = AUTO_FRAME_SLTAC(g);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(ps_fold_sll_cons,
+    TERM_LIST(`p:addr`),
+    TERM_LIST(
+      `data_at (field_addr (KEY p) Tps Fnext) Tptr (CAPTURE (q:addr))`,
+      `ps_sll (KEY q) (CAPTURE (t:(int)list))`),
+    TERM_LIST(`~(p == 0i)`),
+    `ps_sll p (0i :: t)`
+);
+)]];
+
+[[tc::global(
+thm ps_inv_def = cst_new_fun_definition(
+    "ps_inv",
+    `ps_inv (a:addr) -|-
+        exists (q:addr) (ns:(int)list).
+            data_at (field_addr a Tps Fnext) Tptr q ** ps_sll q ns`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm ps_inv_at(const term a) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`}), ps_inv_def);
+}
+)]];
+
+[[tc::function(
+thm ps_inv_fold_at(const term a, const term wq, const term wns) {
+    thm ent = refl_slrule(
+        `data_at (field_addr ${a:addr} Tps Fnext) Tptr ${wq:addr} **
+         ps_sll ${wq:addr} ${wns:(int)list}`);
+    ent = exists_slrule(
+        `exists (ns:(int)list).
+            data_at (field_addr ${a:addr} Tps Fnext) Tptr ${wq:addr} **
+            ps_sll ${wq:addr} ns`,
+        wns, ent);
+    ent = exists_slrule(
+        `exists (q:addr) (ns:(int)list).
+            data_at (field_addr ${a:addr} Tps Fnext) Tptr q ** ps_sll q ns`,
+        wq, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(ps_inv_at(a))));
+}
+)]];
+
+[[tc::global(
+thm ps_unit_def = cst_new_fun_definition(
+    "ps_unit", `ps_unit -|- fact(0i <= 0i)`, `:hprop`);
+thm pspre_def = cst_new_fun_definition(
+    "pspre", `pspre (l:addr) (y:addr) -|- is_lock l (ps_inv y)`,
+    `:addr->addr->hprop`);
+thm pspost_def = cst_new_fun_definition(
+    "pspost",
+    `pspost (l:addr) (y:addr) -|-
+        is_lock_frozen l (ps_inv y) **
+        (exists (dv:addr). data_at (field_addr dv Tps Fdatum) Tint 7i)`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+static thm mk_ps_post_intro(void) {
+    thm ex = exists_slrule(
+        `exists (dv:addr). data_at (field_addr dv Tps Fdatum) Tint 7i`,
+        `dv:addr`,
+        refl_slrule(`data_at (field_addr (dv:addr) Tps Fdatum) Tint 7i`));
+    thm framed = frame_left_slrule(
+        `is_lock_frozen (l:addr) (ps_inv (y:addr))`, ex);
+    thm fold = eq2ent(sym_rule(inst_rule(
+        TERM_PAIR_LIST((term_pair){`l:addr`, `l:addr`},
+                       (term_pair){`y:addr`, `y:addr`}), pspost_def)));
+    thm result = trans_slrule(framed, fold);
+    result = gen_rule(`dv:addr`, result);
+    result = gen_rule(`y:addr`, result);
+    return gen_rule(`l:addr`, result);
+}
+)]];
+
+[[tc::global(
+thm PS_POST_INTRO = mk_ps_post_intro();
+)]];
+
+[[tc::function(
+thm psfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){`gA_mutex__addr:addr`,
+                                                `l:addr`},
+                                    (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int ps_init(struct ps *p, int x)
+    [[tc::requires(Hconj(TERM_LIST(`fact(~(p == 0i))`,
+            `undef_data_at (field_addr p Tps Fnext) Tptr`,
+            `undef_data_at (field_addr p Tps Fdatum) Tint`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`data_at (field_addr p__pre Tps Fnext) Tptr 0i`,
+           `data_at (field_addr p__pre Tps Fdatum) Tint x__pre`,
+           `fact(__return == 0i)`)))]]
+{
+    p->datum = x;
+    p->next = (void *)0;
+    return 0;
+}
+
+_Unsafe int ps_publish(struct ps *p, struct ps *a)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock gA_mutex__addr (ps_inv a)`,
+            `fact(~(p == 0i))`,
+            `data_at (field_addr p Tps Fnext) Tptr 0i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock gA_mutex__addr (ps_inv a__pre)`,
+           `fact(__return == 0i)`)))]]
+{
+    int *ip = &p->datum;
+    struct ps *sp = ps_entry(ip);
+    [[tc::proof(substitute_st(ps_recover_at(`p__pre:addr`));)]];
+
+    spinlock_lock(&_Mut gA_mutex);
+    [[tc::proof(apply_hconv_st(eq2ent(ps_inv_at(`a__pre:addr`)));)]];
+
+    struct ps *nxt = a->next;
+    a->next = sp;
+    sp->next = nxt;
+
+    [[tc::proof(
+        apply_operation_st(ps_fold_sll_cons, TERM_LIST(`p__pre:addr`));
+        apply_hconv_st(ps_inv_fold_at(`a__pre:addr`, `p__pre:addr`,
+                                      `(0i:int) :: (ns:(int)list)`));
+    )]];
+    [[tc::where(`RI:hprop`, `ps_inv a__pre`)]]
+    spinlock_unlock(&_Mut gA_mutex);
+    return 0;
+}
+
+_Unsafe int ps_read(struct ps *a)
+    [[tc::requires(`is_lock gA_mutex__addr (ps_inv a)`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock gA_mutex__addr (ps_inv a__pre)`, `fact(__return == 0i)`)))]]
+{
+    spinlock_lock(&_Mut gA_mutex);
+    [[tc::proof(apply_hconv_st(eq2ent(ps_inv_at(`a__pre:addr`)));)]];
+
+    struct ps *sp = a->next;
+
+    [[tc::proof(apply_hconv_st(ps_inv_fold_at(`a__pre:addr`, `q:addr`,
+                                      `ns:(int)list`));)]];
+    [[tc::where(`RI:hprop`, `ps_inv a__pre`)]]
+    spinlock_unlock(&_Mut gA_mutex);
+    return 0;
+}
+
+_Unsafe int ps_tfun(int *x)
+    [[tc::requires(`pspre gA_mutex__addr x`)]]
+    [[tc::ensures(`pspost gA_mutex__addr x__pre ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(psfam_at(pspre_def, `x__pre:addr`)));)]];
+
+    struct ps *p = malloc_ps_node();
+    ps_init(p, 7);
+    ps_publish(p, (struct ps *)x);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gA_mutex__addr:addr`, `ps_inv x__pre`))));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gA_mutex__addr:addr`, `x__pre:addr`, `retval:addr`),
+            PS_POST_INTRO));
+    )]];
+    return 0;
+}
+
+_Unsafe int ps_main(struct ps *a, struct ps *p, struct ps *b, int *t1)
+    [[tc::requires(Hconj(TERM_LIST(`fact(~(a == 0i))`, `fact(~(p == 0i))`, `fact(~(b == 0i))`,
+            `undef_data_at (field_addr a Tps Fnext) Tptr`,
+            `undef_data_at (field_addr a Tps Fdatum) Tint`,
+            `undef_data_at (field_addr p Tps Fnext) Tptr`,
+            `undef_data_at (field_addr p Tps Fdatum) Tint`,
+            `undef_data_at (field_addr b Tps Fnext) Tptr`,
+            `undef_data_at (field_addr b Tps Fdatum) Tint`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock gA_mutex__addr (ps_inv a__pre)`,
+           `is_lock gB_mutex__addr ps_unit`,
+           `pspost gA_mutex__addr a__pre`,
+           `data_at (field_addr a__pre Tps Fdatum) Tint 3i`,
+           `data_at (field_addr p__pre Tps Fdatum) Tint 9i`,
+           `data_at (field_addr b__pre Tps Fnext) Tptr 0i`,
+           `data_at (field_addr b__pre Tps Fdatum) Tint 5i`,
+           `fact(__return == 0i)`)))]]
+{
+    ps_init(p, 9);
+    ps_init(a, 3);
+
+    a->next = p;
+
+    ps_init(b, 5);
+
+    [[tc::proof(
+        apply_operation_st(ps_fold_sll_null, term_list_n(0));
+        apply_operation_st(ps_fold_sll_cons, TERM_LIST(`p__pre:addr`));
+        apply_hconv_st(ps_inv_fold_at(`a__pre:addr`, `p__pre:addr`,
+                                      `[(0i:int)]`));
+    )]];
+    [[tc::where(`RI:hprop`, `ps_inv a__pre`)]]
+    spinlock_create(&_Mut gA_mutex);
+
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        apply_hconv_st(eq2ent(sym_rule(ps_unit_def)));
+    )]];
+    [[tc::where(`RI:hprop`, `ps_unit`)]]
+    spinlock_create(&_Mut gB_mutex);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gA_mutex__addr:addr`, `ps_inv a__pre`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(psfam_at(pspre_def, `a__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `pspre gA_mutex__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `pspost gA_mutex__addr`)]]
+    int c1 = thread_create(t1, ps_tfun, (int *)a);
+
+    [[tc::proof(apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gA_mutex__addr:addr`, `ps_inv a__pre`)));)]];
+
+    int *ip = &p->datum;
+    struct ps *sp = ps_entry(ip);
+    [[tc::proof(substitute_st(ps_recover_at(`p__pre:addr`));)]];
+
+    ps_read(a);
+
+    int v = p->datum;
+
+    thread_join(t1);
+    return 0;
+}

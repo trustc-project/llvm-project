@@ -1,0 +1,56 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include "arc.th"
+#include "option.th"
+#include <assert.h>
+#include <stdio.h>
+
+_Safe void test_arc_new_and_deref(void) {
+    Arc<int> a = Arc<int>::new(42);
+    _Unsafe { assert(a.strong_ref_count() == 1); }
+    _Unsafe { assert(*a.deref() == 42); }
+    _Unsafe { printf("test_arc_new_and_deref passed\n"); }
+}
+
+_Safe void test_arc_clone(void) {
+    Arc<int> a = Arc<int>::new(10);
+    Arc<int> b = a.clone();
+    _Unsafe { assert(a.strong_ref_count() == 2); }
+    _Unsafe { assert(b.strong_ref_count() == 2); }
+    _Unsafe { assert(*a.deref() == 10); }
+    _Unsafe { assert(*b.deref() == 10); }
+    _Unsafe { printf("test_arc_clone passed\n"); }
+}
+
+_Safe void test_arc_drop_decrements(void) {
+    Arc<int> a = Arc<int>::new(99);
+    {
+        Arc<int> b = a.clone();
+        _Unsafe { assert(a.strong_ref_count() == 2); }
+    }
+    _Unsafe { assert(a.strong_ref_count() == 1); }
+    _Unsafe { printf("test_arc_drop_decrements passed\n"); }
+}
+
+_Safe void test_arc_option(void) {
+    // 可空用 Option<Arc<T>> 表达:None 未 unwrap 拿不到可 deref 的 Arc
+    Option<Arc<int>> none = Option<Arc<int>>::None();
+    _Unsafe { assert(!none.is_some()); }
+    Option<Arc<int>> some = Option<Arc<int>>::Some(Arc<int>::new(7));
+    _Unsafe { assert(some.is_some()); }
+    Arc<int> a = option_unwrap<Arc<int>>(some);
+    const int *_Borrow p = a.deref();
+    _Unsafe { assert(*p == 7); }
+    _Unsafe { printf("test_arc_option passed\n"); }
+}
+
+_Safe int main(void) {
+    test_arc_new_and_deref();
+    test_arc_clone();
+    test_arc_drop_decrements();
+    test_arc_option();
+    _Unsafe { printf("All arc_basic tests passed\n"); }
+    return 0;
+}

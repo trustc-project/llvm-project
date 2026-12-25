@@ -1,0 +1,52 @@
+// RUN: %clang_cc1 -verify %s
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+
+struct Lock {} __attribute__((capability("mutex")));
+struct Lock LOCK;
+
+_Owned struct Item {
+_Public:
+  int value;
+};
+
+_Owned struct GlobalState {
+_Public:
+  Item item;
+  int plain;
+  int values[2];
+  int protected_value GUARDED_BY(LOCK);
+  _Atomic(int) atomic_value;
+};
+
+GlobalState GLOBAL_STATE;
+
+_Safe void consume(Item value) {}
+
+_Safe void Item::set(This *_Borrow this, int value) {
+  this->value = value;
+}
+
+_Safe void move_escapes(_Bool choose) {
+  Item local = { .value = 1 };
+  consume(choose ? GLOBAL_STATE.item : local); // expected-error {{cannot move out of program-owned global object `GLOBAL_STATE`}}
+  consume((0, GLOBAL_STATE.item)); // expected-error {{cannot move out of program-owned global object `GLOBAL_STATE`}} expected-warning {{left operand of comma operator has no effect}}
+}
+
+_Safe void mutation_escapes(void) {
+  GLOBAL_STATE.plain = 1; // expected-error {{cannot directly mutate program-owned global object `GLOBAL_STATE`}}
+  GLOBAL_STATE.plain += 1; // expected-error {{cannot directly mutate program-owned global object `GLOBAL_STATE`}}
+  GLOBAL_STATE.plain++; // expected-error {{cannot directly mutate program-owned global object `GLOBAL_STATE`}}
+  GLOBAL_STATE.item.set(2); // expected-error {{cannot mutably borrow an unguarded global or static variable within the safe zone}}
+  int *_Borrow p = &_Mut GLOBAL_STATE.plain; // expected-error {{cannot mutably borrow an unguarded global or static variable within the safe zone}}
+  GLOBAL_STATE.values[0] = 1; // expected-error {{cannot directly mutate program-owned global object `GLOBAL_STATE`}}
+  int *_Borrow q = &_Mut GLOBAL_STATE.values[0]; // expected-error {{cannot mutably borrow an unguarded global or static variable within the safe zone}}
+  (void)p;
+  (void)q;
+}
+
+// These writes have an explicit synchronization mechanism and are not blocked
+// by the program-owned mutation rule. TSA/atomic semantics validate them.
+_Safe void synchronized_mutations(void) {
+  GLOBAL_STATE.atomic_value = 1;
+}

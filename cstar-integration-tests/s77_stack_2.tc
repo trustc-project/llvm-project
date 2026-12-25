@@ -1,0 +1,598 @@
+// verify_all: expect-error=Cannot derive the precondition of function reach_error
+// Source: SVCOMP pthread/stack-2 (unreach-call, expected verdict FALSE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+#include "concur/ghostbit.th"
+#include "userlib_v3/array.th"
+
+int gTop;
+int gMutex;
+int gR1;
+int gFlag;
+
+_Safe void reach_error(void)
+  [[tc::requires(`fact(0i == 1i)`)]]
+  [[tc::ensures(`fact(0i == 1i)`)]]
+;
+
+_Safe int __VERIFIER_nondet_int(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+[[tc::global(
+static int _STK_ARRAY_QCP = install_array_qcp_interface();
+
+thm stk_cell_def = cst_new_fun_definition(
+    "stk_cell",
+    `stk_cell (c:addr) (k:num) (v:int) -|-
+        data_at (c + &k * sizeof Tint) Tint v **
+        fact(0i <= v) ** fact(v < 5i)`,
+    `:addr->num->int->hprop`);
+
+thm stk_arr_def = cst_new_fun_definition(
+    "stk_arr",
+    `stk_arr (c:addr) (xs:(int)list) -|- array_seg (stk_cell c) 0 xs`,
+    `:addr->(int)list->hprop`);
+)]];
+
+[[tc::function(
+thm stk_arr_at(const term c, const term xs) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`},
+                                    (term_pair){xs, `xs:(int)list`}),
+                     stk_arr_def);
+}
+)]];
+
+[[tc::global(
+thm stk_focus_def = cst_new_fun_definition(
+    "stk_focus",
+    `stk_focus (c:addr) (xs:(int)list) (k:num) -|-
+        array_focus (stk_cell c) 0 xs k`,
+    `:addr->(int)list->num->hprop`);
+)]];
+
+[[tc::function(
+thm stk_focus_at(const term c, const term xs, const term k) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`},
+                                    (term_pair){xs, `xs:(int)list`},
+                                    (term_pair){k, `k:num`}),
+                     stk_focus_def);
+}
+)]];
+
+[[tc::function(
+static thm prove_stk_cell_address(void) {
+    term p = `p:int`;
+    term step = `step:int`;
+    term i = `i:int`;
+    term nonnegative = `0i <= i`;
+    thm roundtrip = int_of_num_of_int_rule(i, assume_rule(nonnegative));
+    thm result = beta_rule(ap_term_rule(`\z:int. p + z * step`, roundtrip));
+    result = disch_rule(nonnegative, result);
+    result = gen_rule(i, result);
+    result = gen_rule(step, result);
+    return gen_rule(p, result);
+}
+)]];
+
+[[tc::global(
+static thm STK_CELL_ADDRESS = prove_stk_cell_address();
+)]];
+
+[[tc::function(
+static thm prove_stk_open(void) {
+    gnode root = gnode_new_with_ccl(`
+        forall c:addr. forall xs:(int)list. forall i:int.
+            0i <= i ==> i < &(LENGTH xs) ==>
+            (array_seg (stk_cell c) 0 xs -|-
+                (data_at (c + i * sizeof Tint) Tint (EL (num_of_int i) xs) **
+                 fact(0i <= EL (num_of_int i) xs) **
+                 fact(EL (num_of_int i) xs < 5i)) **
+                array_focus (stk_cell c) 0 xs (num_of_int i))
+    `);
+    gnode g = AUTO_INTROS_TAC(root);
+    thm nonnegative = assume_rule(`0i <= i`);
+    thm upper = assume_rule(`i < &(LENGTH (xs:(int)list))`);
+    thm index_bound = num_of_int_lt_length_rule(
+        `i:int`, `xs:(int)list`, nonnegative, upper);
+    thm opened = ispecl_rule(
+        TERM_LIST(`stk_cell c`, `0:num`, `xs:(int)list`, `num_of_int i`),
+        ARRAY_SEG_OPEN);
+    opened = mp_rule(opened, index_bound);
+    thm cell_address = ispecl_rule(
+        TERM_LIST(`c:addr`, `sizeof Tint`, `i:int`), STK_CELL_ADDRESS);
+    cell_address = mp_rule(cell_address, nonnegative);
+    opened = conv_rule(rewrite_conv(THM_LIST(
+        stk_cell_def, cell_address,
+        get_theorem_by_name("ADD_CLAUSES"))), opened);
+    ACCEPT_TAC(g, opened);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm STK_OPEN_EQ = prove_stk_open();
+)]];
+
+[[tc::function(
+static thm prove_stk_open_close(void) {
+    term c = `c:addr`;
+    term xs = `xs:(int)list`;
+    term i = `i:int`;
+    thm opened = ispecl_rule(TERM_LIST(c, xs, i), STK_OPEN_EQ);
+    opened = mp_rule(mp_rule(opened, assume_rule(`0i <= i`)),
+                     assume_rule(`i < &(LENGTH (xs:(int)list))`));
+    thm step1 = trans_rule(stk_arr_at(c, xs), opened);
+    thm lift = beta_rule(ap_term_rule(
+        `\h:hprop.
+            (data_at (c + i * sizeof Tint) Tint (EL (num_of_int i) xs) **
+             fact(0i <= EL (num_of_int i) xs) **
+             fact(EL (num_of_int i) xs < 5i)) ** h`,
+        sym_rule(stk_focus_at(c, xs, `num_of_int i`))));
+    thm result = trans_rule(step1, lift);
+    result = disch_rule(`i < &(LENGTH (xs:(int)list))`, result);
+    result = disch_rule(`0i <= i`, result);
+    result = gen_rule(i, result);
+    result = gen_rule(xs, result);
+    return gen_rule(c, result);
+}
+)]];
+
+[[tc::global(
+thm STK_OPEN_CLOSE = prove_stk_open_close();
+)]];
+
+[[tc::function(
+static thm prove_stk_close_write(void) {
+    term c = `c:addr`;
+    term xs = `xs:(int)list`;
+    term i = `i:int`;
+    term v = `v:int`;
+    thm nonnegative = assume_rule(`0i <= i`);
+    thm upper = assume_rule(`i < &(LENGTH (xs:(int)list))`);
+    thm index_bound = num_of_int_lt_length_rule(
+        `i:int`, `xs:(int)list`, nonnegative, upper);
+    thm closed = ispecl_rule(
+        TERM_LIST(`stk_cell c`, `0:num`, xs, `num_of_int i`, v),
+        ARRAY_SEG_CLOSE_WRITE);
+    closed = mp_rule(closed, index_bound);
+    thm cell_address = ispecl_rule(
+        TERM_LIST(`c:addr`, `sizeof Tint`, `i:int`), STK_CELL_ADDRESS);
+    cell_address = mp_rule(cell_address, nonnegative);
+    closed = conv_rule(rewrite_conv(THM_LIST(
+        stk_cell_def, cell_address,
+        get_theorem_by_name("ADD_CLAUSES"))), closed);
+    thm lhs = beta_rule(ap_term_rule(
+        `\h:hprop.
+            (data_at (c + i * sizeof Tint) Tint v **
+             fact(0i <= v) ** fact(v < 5i)) ** h`,
+        sym_rule(stk_focus_at(c, xs, `num_of_int i`))));
+    thm step = trans_rule(sym_rule(lhs), closed);
+    thm result = trans_rule(step,
+        sym_rule(stk_arr_at(c, `list_update (num_of_int i) (v:int) (xs:(int)list)`)));
+    result = disch_rule(`i < &(LENGTH (xs:(int)list))`, result);
+    result = disch_rule(`0i <= i`, result);
+    result = gen_rule(v, result);
+    result = gen_rule(i, result);
+    result = gen_rule(xs, result);
+    return gen_rule(c, result);
+}
+)]];
+
+[[tc::global(
+thm STK_CLOSE_WRITE = prove_stk_close_write();
+)]];
+
+[[tc::function(
+thm stk_len_eq(const term xs) {
+    thm len5 = assume_rule(`LENGTH ${xs:(int)list} = num_of_int 5i`);
+    thm lifted = ap_term_rule(`&`, len5);
+    return trans_rule(lifted,
+        int_of_num_of_int_rule(`5i:int`, int_arith_rule(`0i <= 5i`)));
+}
+)]];
+
+[[tc::global(
+thm stk_inv_def = cst_new_fun_definition(
+    "stk_inv",
+    `stk_inv (c:addr) (t:addr) (g:addr) (f:addr) -|-
+        exists (n:int) (xs:(int)list) (r:int) (fv:int).
+            data_at t Tint n ** stk_arr c xs ** greg g r **
+            data_at f Tint fv **
+            fact(LENGTH xs = num_of_int 5i) **
+            fact(0i <= n) ** fact(n <= 5i) ** fact(n <= r)`,
+    `:addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm stk_inv_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`},
+                                    (term_pair){`gTop__addr:addr`, `t:addr`},
+                                    (term_pair){`gR1__addr:addr`, `g:addr`},
+                                    (term_pair){`gFlag__addr:addr`, `f:addr`}),
+                     stk_inv_def);
+}
+)]];
+
+[[tc::function(
+thm stk_inv_fold(const term c, const term wn, const term wxs,
+                       const term wr, const term wfv) {
+    thm ent = refl_slrule(
+        `data_at gTop__addr Tint ${wn:int} ** stk_arr ${c:addr} ${wxs:(int)list} **
+         greg gR1__addr ${wr:int} ** data_at gFlag__addr Tint ${wfv:int} **
+         fact(LENGTH ${wxs:(int)list} = num_of_int 5i) **
+         fact(0i <= ${wn:int}) ** fact(${wn:int} <= 5i) **
+         fact(${wn:int} <= ${wr:int})`);
+    ent = exists_slrule(
+        `exists (fv:int).
+            data_at gTop__addr Tint ${wn:int} ** stk_arr ${c:addr} ${wxs:(int)list} **
+            greg gR1__addr ${wr:int} ** data_at gFlag__addr Tint fv **
+            fact(LENGTH ${wxs:(int)list} = num_of_int 5i) **
+            fact(0i <= ${wn:int}) ** fact(${wn:int} <= 5i) **
+            fact(${wn:int} <= ${wr:int})`,
+        wfv, ent);
+    ent = exists_slrule(
+        `exists (r:int) (fv:int).
+            data_at gTop__addr Tint ${wn:int} ** stk_arr ${c:addr} ${wxs:(int)list} **
+            greg gR1__addr r ** data_at gFlag__addr Tint fv **
+            fact(LENGTH ${wxs:(int)list} = num_of_int 5i) **
+            fact(0i <= ${wn:int}) ** fact(${wn:int} <= 5i) **
+            fact(${wn:int} <= r)`,
+        wr, ent);
+    ent = exists_slrule(
+        `exists (xs:(int)list) (r:int) (fv:int).
+            data_at gTop__addr Tint ${wn:int} ** stk_arr ${c:addr} xs **
+            greg gR1__addr r ** data_at gFlag__addr Tint fv **
+            fact(LENGTH xs = num_of_int 5i) **
+            fact(0i <= ${wn:int}) ** fact(${wn:int} <= 5i) **
+            fact(${wn:int} <= r)`,
+        wxs, ent);
+    ent = exists_slrule(
+        `exists (n:int) (xs:(int)list) (r:int) (fv:int).
+            data_at gTop__addr Tint n ** stk_arr ${c:addr} xs **
+            greg gR1__addr r ** data_at gFlag__addr Tint fv **
+            fact(LENGTH xs = num_of_int 5i) **
+            fact(0i <= n) ** fact(n <= 5i) ** fact(n <= r)`,
+        wn, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(stk_inv_at(c))));
+}
+)]];
+
+[[tc::global(
+thm s1pre_def = cst_new_fun_definition(
+    "s1pre",
+    `s1pre (l:addr) (t:addr) (g:addr) (f:addr) (y:addr) -|-
+        is_lock l (stk_inv y t g f) ** greg_tok g 0i`,
+    `:addr->addr->addr->addr->addr->hprop`);
+thm s1post_def = cst_new_fun_definition(
+    "s1post",
+    `s1post (l:addr) (t:addr) (g:addr) (f:addr) (y:addr) -|-
+        is_lock_frozen l (stk_inv y t g f) ** greg_tok g 5i`,
+    `:addr->addr->addr->addr->addr->hprop`);
+thm s2pre_def = cst_new_fun_definition(
+    "s2pre",
+    `s2pre (l:addr) (t:addr) (g:addr) (f:addr) (y:addr) -|- is_lock l (stk_inv y t g f)`,
+    `:addr->addr->addr->addr->addr->hprop`);
+thm s2post_def = cst_new_fun_definition(
+    "s2post",
+    `s2post (l:addr) (t:addr) (g:addr) (f:addr) (y:addr) -|-
+        is_lock_frozen l (stk_inv y t g f)`,
+    `:addr->addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm sfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){`gMutex__addr:addr`, `l:addr`},
+                                    (term_pair){`gTop__addr:addr`, `t:addr`},
+                                    (term_pair){`gR1__addr:addr`, `g:addr`},
+                                    (term_pair){`gFlag__addr:addr`, `f:addr`},
+                                    (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+[[tc::global(
+thm ABS_5 = int_arith_rule(`abs 5i = 5i`);
+)]];
+
+[[tc::function(
+thm mod5_bounds(const term v) {
+    return mp_rule(
+        ispecl_rule(TERM_LIST(v, `5i`), get_theorem_by_name("INT_DIVISION")),
+        int_arith_rule(`~(5i == 0i)`));
+}
+)]];
+
+[[tc::function(
+thm mod5_nn(const term v) {
+    return conjunct1_rule(conjunct2_rule(mod5_bounds(v)));
+}
+)]];
+
+[[tc::function(
+thm mod5_lt(const term v) {
+    return conv_rule(rewrite_conv(THM_LIST(ABS_5)),
+                     conjunct2_rule(conjunct2_rule(mod5_bounds(v))));
+}
+)]];
+
+_Unsafe void stk_newlock(int *lk, int *c)
+  [[tc::params(`xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`stk_arr c xs`, `fact(LENGTH (xs:(int)list) = num_of_int 5i)`,
+          `data_at gTop__addr Tint 0i`, `data_at gFlag__addr Tint 0i`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock lk (stk_inv c__pre gTop__addr gR1__addr gFlag__addr)`,
+         `greg_tok gR1__addr 0i`)))]]
+;
+
+_Unsafe int stk_val(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`fact(0i <= __return)`, `fact(__return < 5i)`)))]]
+{
+    int nd = __VERIFIER_nondet_int();
+    int v = nd % 5;
+    [[tc::proof(
+        add_fact_st(mod5_nn(`retval:int`));
+        add_fact_st(mod5_lt(`retval:int`));
+    )]];
+    return v;
+}
+
+_Unsafe int stk_do_push(int *c, int x, int k)
+  [[tc::requires(Hconj(TERM_LIST(`stk_inv c gTop__addr gR1__addr gFlag__addr`,
+          `greg_tok gR1__addr k`,
+          `fact(0i <= k)`, `fact(k <= 4i)`,
+          `fact(0i <= x)`, `fact(x < 5i)`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`stk_inv c__pre gTop__addr gR1__addr gFlag__addr`,
+         `greg_tok gR1__addr (k__pre + 1i)`,
+         `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(stk_inv_at(`c__pre:addr`)));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gR1__addr:addr`, `r:int`, `k__pre:int`), greg_agree));
+        add_fact_st(int_arith_rule(
+            `n <= r ==> r == k__pre ==> k__pre <= 4i ==> n <= 4i`));
+        add_fact_st(int_arith_rule(
+            `n <= r ==> r == k__pre ==> k__pre <= 4i ==> n < 5i`));
+    )]];
+
+    int tp = gTop;
+    if (tp == 5) {
+        reach_error();
+    } else {
+        [[tc::proof(
+            thm open = ispecl_rule(
+                TERM_LIST(`c__pre:addr`, `xs:(int)list`, `n:int`),
+                STK_OPEN_CLOSE);
+            open = mp_rule(mp_rule(open, assume_rule(`0i <= n`)),
+                           eq_mp_rule(beta_rule(ap_term_rule(
+                               `\z:int. n < z`,
+                               sym_rule(stk_len_eq(`xs:(int)list`)))),
+                               assume_rule(`n < 5i`)));
+            apply_hconv_st(eq2ent(open));
+        )]];
+
+        c[tp] = x;
+        gTop = tp + 1;
+        gFlag = 1;
+
+        [[tc::proof(
+            thm close = ispecl_rule(
+                TERM_LIST(`c__pre:addr`, `xs:(int)list`, `n:int`, `x__pre:int`),
+                STK_CLOSE_WRITE);
+            close = mp_rule(mp_rule(close, assume_rule(`0i <= n`)),
+                            eq_mp_rule(beta_rule(ap_term_rule(
+                                `\z:int. n < z`,
+                                sym_rule(stk_len_eq(`xs:(int)list`)))),
+                                assume_rule(`n < 5i`)));
+            apply_hconv_st(eq2ent(close));
+            add_fact_st(eq_mp_rule(
+                beta_rule(ap_term_rule(
+                    `\z:num. z = num_of_int 5i`,
+                    sym_rule(ispecl_rule(
+                        TERM_LIST(`num_of_int n`, `x__pre:int`, `xs:(int)list`),
+                        LENGTH_LIST_UPDATE)))),
+                assume_rule(`LENGTH (xs:(int)list) = num_of_int 5i`)));
+            apply_hconv_st(ispecl_rule(
+                TERM_LIST(`gR1__addr:addr`, `r:int`, `k__pre:int`,
+                          `k__pre + 1i`),
+                greg_set));
+            add_fact_st(int_arith_rule(`0i <= n ==> 0i <= n + 1i`));
+            add_fact_st(int_arith_rule(`n <= 4i ==> n + 1i <= 5i`));
+            add_fact_st(int_arith_rule(
+                `n <= r ==> r == k__pre ==> n + 1i <= k__pre + 1i`));
+            apply_hconv_st(stk_inv_fold(
+                `c__pre:addr`, `n + 1i`,
+                `list_update (num_of_int n) (x__pre:int) xs`, `k__pre + 1i`,
+                `1i`));
+        )]];
+    }
+    return 0;
+}
+
+_Unsafe int stk_t1(int *c)
+  [[tc::requires(`s1pre gMutex__addr gTop__addr gR1__addr gFlag__addr c`)]]
+  [[tc::ensures(`s1post gMutex__addr gTop__addr gR1__addr gFlag__addr c ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(sfam_at(s1pre_def, `c__pre:addr`)));)]];
+
+    int i = 0;
+
+    while (i < 5)
+        [[tc::invariant(`exists iv.
+        is_lock gMutex__addr (stk_inv c__pre gTop__addr gR1__addr gFlag__addr) **
+        greg_tok gR1__addr iv **
+        data_at c__addr Tptr c__pre **
+        data_at i__addr Tint iv **
+        fact(0i <= iv) ** fact(iv <= 5i)`)]]
+    {
+        int tmp = stk_val();
+
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`iv < 5i ==> iv <= 4i`));
+        )]];
+
+        spinlock_lock(&_Mut gMutex);
+        stk_do_push(c, tmp, i);
+        [[tc::where(`RI:hprop`, `stk_inv c__pre gTop__addr gR1__addr gFlag__addr`)]]
+        spinlock_unlock(&_Mut gMutex);
+
+        [[tc::proof(
+            add_fact_st(int_arith_rule(
+                `0i <= iv ==> iv < 5i ==> 0i <= iv + 1i && iv + 1i <= 5i`));
+        )]];
+
+        i++;
+    }
+
+    [[tc::proof(
+        substitute_st(int_arith_rule(`iv >= 5i ==> iv <= 5i ==> iv = 5i`));
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `gMutex__addr:addr`, `stk_inv c__pre gTop__addr gR1__addr gFlag__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(sfam_at(s1post_def, `c__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int stk_do_pop(int *c)
+  [[tc::requires(`stk_inv c gTop__addr gR1__addr gFlag__addr`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`stk_inv c__pre gTop__addr gR1__addr gFlag__addr`,
+         `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(stk_inv_at(`c__pre:addr`)));)]];
+
+    int fl = gFlag;
+    if (fl != 0) {
+        int tp = gTop;
+        if (tp == 0) {
+            reach_error();
+        } else {
+            [[tc::proof(
+                add_fact_st(int_arith_rule(`~(n == 0i) ==> 0i <= n ==> 0i <= n - 1i`));
+                add_fact_st(int_arith_rule(`n <= 5i ==> n - 1i < 5i`));
+                thm open = ispecl_rule(
+                    TERM_LIST(`c__pre:addr`, `xs:(int)list`, `n - 1i`),
+                    STK_OPEN_CLOSE);
+                open = mp_rule(mp_rule(open,
+                    assume_rule(`0i <= n - 1i`)),
+                    eq_mp_rule(beta_rule(ap_term_rule(
+                        `\z:int. n - 1i < z`,
+                        sym_rule(stk_len_eq(`xs:(int)list`)))),
+                        assume_rule(`n - 1i < 5i`)));
+                apply_hconv_st(eq2ent(open));
+            )]];
+
+            gTop = tp - 1;
+            int v = c[tp - 1];
+
+            if (v == -2) {
+                reach_error();
+            } else {
+                [[tc::proof(
+                    thm close = ispecl_rule(
+                        TERM_LIST(`c__pre:addr`, `xs:(int)list`, `n - 1i`),
+                        STK_OPEN_CLOSE);
+                    close = mp_rule(mp_rule(close,
+                        assume_rule(`0i <= n - 1i`)),
+                        eq_mp_rule(beta_rule(ap_term_rule(
+                            `\z:int. n - 1i < z`,
+                            sym_rule(stk_len_eq(`xs:(int)list`)))),
+                            assume_rule(`n - 1i < 5i`)));
+                    apply_hconv_st(eq2ent(sym_rule(close)));
+                    add_fact_st(int_arith_rule(`n <= 5i ==> n - 1i <= 5i`));
+                    add_fact_st(int_arith_rule(`n <= r ==> n - 1i <= r`));
+                    apply_hconv_st(stk_inv_fold(`c__pre:addr`, `n - 1i`,
+                                                `xs:(int)list`, `r:int`,
+                                                `fv:int`));
+                )]];
+            }
+        }
+    } else {
+        [[tc::proof(
+            apply_hconv_st(stk_inv_fold(`c__pre:addr`, `n:int`,
+                                        `xs:(int)list`, `r:int`, `fv:int`));
+        )]];
+    }
+    return 0;
+}
+
+_Unsafe int stk_t2(int *c)
+  [[tc::requires(`s2pre gMutex__addr gTop__addr gR1__addr gFlag__addr c`)]]
+  [[tc::ensures(`s2post gMutex__addr gTop__addr gR1__addr gFlag__addr c ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(sfam_at(s2pre_def, `c__pre:addr`)));)]];
+
+    int i = 0;
+
+    while (i < 5)
+        [[tc::invariant(`exists iv.
+        is_lock gMutex__addr (stk_inv c__pre gTop__addr gR1__addr gFlag__addr) **
+        data_at c__addr Tptr c__pre **
+        data_at i__addr Tint iv **
+        fact(0i <= iv) ** fact(iv <= 5i)`)]]
+    {
+        spinlock_lock(&_Mut gMutex);
+        stk_do_pop(c);
+        [[tc::where(`RI:hprop`, `stk_inv c__pre gTop__addr gR1__addr gFlag__addr`)]]
+        spinlock_unlock(&_Mut gMutex);
+
+        [[tc::proof(
+            add_fact_st(int_arith_rule(
+                `0i <= iv ==> iv < 5i ==> 0i <= iv + 1i && iv + 1i <= 5i`));
+        )]];
+
+        i++;
+    }
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `gMutex__addr:addr`, `stk_inv c__pre gTop__addr gR1__addr gFlag__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(sfam_at(s2post_def, `c__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int stk_main(int *c, int *h1, int *h2)
+  [[tc::params(`xs0:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`stk_arr c xs0`, `fact(LENGTH (xs0:(int)list) = num_of_int 5i)`,
+          `data_at gTop__addr Tint 0i`, `data_at gFlag__addr Tint 0i`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock gMutex__addr (stk_inv c__pre gTop__addr gR1__addr gFlag__addr)`,
+         `s1post gMutex__addr gTop__addr gR1__addr gFlag__addr c__pre`,
+         `s2post gMutex__addr gTop__addr gR1__addr gFlag__addr c__pre`,
+         `fact(__return == 0i)`)))]]
+{
+    stk_newlock(&gMutex, c);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`,
+                      `stk_inv c__pre gTop__addr gR1__addr gFlag__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(sfam_at(s1pre_def, `c__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `s1pre gMutex__addr gTop__addr gR1__addr gFlag__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `s1post gMutex__addr gTop__addr gR1__addr gFlag__addr`)]]
+    int r1 = thread_create(h1, stk_t1, c);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `gMutex__addr:addr`, `stk_inv c__pre gTop__addr gR1__addr gFlag__addr`)));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`,
+                      `stk_inv c__pre gTop__addr gR1__addr gFlag__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(sfam_at(s2pre_def, `c__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `s2pre gMutex__addr gTop__addr gR1__addr gFlag__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `s2post gMutex__addr gTop__addr gR1__addr gFlag__addr`)]]
+    int r2 = thread_create(h2, stk_t2, c);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `gMutex__addr:addr`, `stk_inv c__pre gTop__addr gR1__addr gFlag__addr`)));
+    )]];
+
+    thread_join(h1);
+    thread_join(h2);
+    return 0;
+}

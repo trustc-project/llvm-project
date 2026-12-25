@@ -1,0 +1,33 @@
+#!@PYTHON3_EXECUTABLE@
+"""Build-tree `ikos` driver used by the TrustC regression tests.
+
+The clang driver locates `ikos` through PATH. This wrapper lets `check-ikos`
+run without a prior `ninja install`: the driver is imported from the source
+tree, the generated settings module from the build tree, and the analyzer
+binaries are supplied by the test environment (IKOS_PP / IKOS_ANALYZER).
+
+`TRUSTC_IKOS_STATUS_FILTER` additionally forwards a --status-filter value to
+the IKOS driver.  The regression tests set it to '*' so that 'safe' checks are
+part of the text report; a normal `-fverify` run is unaffected.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, '@CMAKE_SOURCE_DIR@/analyzer/python')
+import ikos
+
+# The source package contains settings.py.in but no generated settings
+# sub-package; that lives in the build tree.
+ikos.__path__.append('@CMAKE_BINARY_DIR@/analyzer/python/ikos')
+
+from ikos.analyzer import main
+
+argv = list(sys.argv)
+status_filter = os.environ.get('TRUSTC_IKOS_STATUS_FILTER')
+if status_filter and not any(arg == '--status-filter' or
+                             arg.startswith('--status-filter=')
+                             for arg in argv):
+    argv += ['--status-filter', status_filter]
+
+main(argv)

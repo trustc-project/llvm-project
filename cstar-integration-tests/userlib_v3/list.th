@@ -1,0 +1,980 @@
+#pragma once
+
+#include "veriftime.th"
+
+[[tc::global(
+static size_t ARRAY_LIST_AXIOMS_BEFORE =
+    vector_size(get_all_axioms());
+
+typedef struct hol_const list_hol_const;
+
+typedef list_hol_const *list_hol_const_list;
+)]];
+
+[[tc::function(
+static bool logical_constant_exists(const char *name) {
+  list_hol_const_list constants = get_all_consts();
+  for (size_t i = 0; i < vector_size(constants); ++i) {
+    if (strcmp(constants[i].name, name) == 0) return true;
+  }
+  return false;
+}
+)]];
+
+[[tc::function(
+static thm define_fresh_recursive_constant(
+    const char *name, const thm recursion, const term equations) {
+  ENSURE_COND(!logical_constant_exists(name),
+              "Logical constant `%s` is already defined", name);
+  return new_rec_definition(recursion, equations);
+err:
+  ERR_FUN_PUTS("define_fresh_recursive_constant", cstr_string(name));
+  return empty_theorem;
+}
+)]];
+
+[[tc::global(
+static thm LIST_TAKE_RAW_DEF = define_fresh_recursive_constant(
+    "list_take",
+    get_theorem_by_name("num_RECURSION"),
+    `
+      (list_take 0 (xs:(A)list) = []) &&
+      (list_take (SUC n) xs =
+         if xs = [] then []
+         else HD xs :: list_take n (TL xs))
+    `);
+
+static thm LIST_DROP_RAW_DEF = define_fresh_recursive_constant(
+    "list_drop",
+    get_theorem_by_name("num_RECURSION"),
+    `
+      (list_drop 0 (xs:(A)list) = xs) &&
+      (list_drop (SUC n) xs =
+         if xs = [] then []
+         else list_drop n (TL xs))
+    `);
+
+static thm LIST_UPDATE_RAW_DEF = define_fresh_recursive_constant(
+    "list_update",
+    get_theorem_by_name("num_RECURSION"),
+    `
+      (list_update 0 (x:A) xs =
+         if xs = [] then [] else x :: TL xs) &&
+      (list_update (SUC n) x xs =
+         if xs = [] then []
+         else HD xs :: list_update n x (TL xs))
+    `);
+
+static thm APPEND_DEF = get_theorem_by_name("APPEND");
+
+static thm LENGTH_DEF = get_theorem_by_name("LENGTH");
+
+static thm EL_DEF = get_theorem_by_name("EL");
+
+static thm HD_DEF = get_theorem_by_name("HD");
+
+static thm TL_DEF = get_theorem_by_name("TL");
+
+static thm REPLICATE_DEF = get_theorem_by_name("REPLICATE");
+
+static thm NOT_CONS_NIL = get_theorem_by_name("NOT_CONS_NIL");
+
+static thm LE_SUC = get_theorem_by_name("LE_SUC");
+
+static thm LT_SUC = get_theorem_by_name("LT_SUC");
+
+static thm SUC_INJ = get_theorem_by_name("SUC_INJ");
+
+static thm SUB_SUC = get_theorem_by_name("SUB_SUC");
+
+static thm SUB_0 = get_theorem_by_name("SUB_0");
+
+static thm ADD_CLAUSES = get_theorem_by_name("ADD_CLAUSES");
+
+static thm LT_DEF = get_theorem_by_name("LT");
+)]];
+
+[[tc::function(
+static thm prove_list_take_clauses(void) {
+  gnode root = gnode_new_with_ccl(`
+    (list_take 0 (xs:(A)list) = []) &&
+    (list_take (SUC n) ([]:(A)list) = []) &&
+    (list_take (SUC n) ((h:A) :: (t:(A)list)) = h :: list_take n t)
+  `);
+  CONV_TAC(root, simp_conv(THM_LIST(
+      LIST_TAKE_RAW_DEF, NOT_CONS_NIL, HD_DEF, TL_DEF)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_TAKE_DEF = prove_list_take_clauses();
+)]];
+
+[[tc::function(
+static thm prove_list_drop_clauses(void) {
+  gnode root = gnode_new_with_ccl(`
+    (list_drop 0 (xs:(A)list) = xs) &&
+    (list_drop (SUC n) ([]:(A)list) = []) &&
+    (list_drop (SUC n) ((h:A) :: (t:(A)list)) = list_drop n t)
+  `);
+  CONV_TAC(root, simp_conv(THM_LIST(
+      LIST_DROP_RAW_DEF, NOT_CONS_NIL, HD_DEF, TL_DEF)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_DROP_DEF = prove_list_drop_clauses();
+)]];
+
+[[tc::function(
+static thm prove_list_update_clauses(void) {
+  gnode root = gnode_new_with_ccl(`
+    (list_update 0 (x:A) [] = []) &&
+    (list_update 0 x (h :: t) = x :: t) &&
+    (list_update (SUC n) x ([]:(A)list) = []) &&
+    (list_update (SUC n) x (h :: t) =
+       h :: list_update n x t)
+  `);
+  CONV_TAC(root, simp_conv(THM_LIST(
+      LIST_UPDATE_RAW_DEF, NOT_CONS_NIL, HD_DEF, TL_DEF)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_UPDATE_DEF = prove_list_update_clauses();
+)]];
+
+[[tc::function(
+static thm prove_list_take_drop(void) {
+  gnode root = gnode_new_with_ccl(
+      `!n:num. !xs:(A)list.
+         APPEND (list_take n xs) (list_drop n xs) = xs`);
+  gnode body = GEN_TAC(root, "n");
+  gnode_list n_cases = INDUCT_TAC(body, `n:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(n_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(n_cases[1]);
+
+  CONV_TAC(zero_body, simp_conv(THM_LIST(
+      LIST_TAKE_DEF, LIST_DROP_DEF, APPEND_DEF)));
+
+  gnode_list xs_cases = CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+  CONV_WITH_ASMP_TAC(xs_cases[0], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LIST_DROP_DEF, APPEND_DEF, HD_DEF, TL_DEF));
+  thm ih = assume_rule(`
+      !ys:(A)list.
+        APPEND (list_take n ys) (list_drop n ys) = ys`);
+  thm tail = spec_rule(`a1:(A)list`, ih);
+  CONV_WITH_ASMP_TAC(xs_cases[1], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LIST_DROP_DEF, APPEND_DEF, HD_DEF, TL_DEF, tail));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_TAKE_DROP = prove_list_take_drop();
+)]];
+
+[[tc::function(
+static thm prove_list_take_append_length(void) {
+  gnode root = gnode_new_with_ccl(`
+    !xs:(A)list. !ys:(A)list.
+      list_take (LENGTH xs) (xs ++ ys) = xs
+  `);
+  gnode body = GEN_TAC(root, "xs");
+  gnode_list xs_cases = INDUCT_TAC(body, `xs:(A)list`);
+
+  gnode base = AUTO_INTROS_TAC(xs_cases[0]);
+  CONV_TAC(base, simp_conv(THM_LIST(
+      LIST_TAKE_DEF, LENGTH_DEF, APPEND_DEF)));
+
+  gnode step = AUTO_INTROS_TAC(xs_cases[1]);
+  CONV_WITH_ASMP_TAC(step, simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LENGTH_DEF, APPEND_DEF, HD_DEF, TL_DEF));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_TAKE_APPEND_LENGTH =
+    prove_list_take_append_length();
+)]];
+
+[[tc::function(
+static thm prove_list_drop_append_length(void) {
+  gnode root = gnode_new_with_ccl(`
+    !xs:(A)list. !ys:(A)list.
+      list_drop (LENGTH xs) (xs ++ ys) = ys
+  `);
+  gnode body = GEN_TAC(root, "xs");
+  gnode_list xs_cases = INDUCT_TAC(body, `xs:(A)list`);
+
+  gnode base = AUTO_INTROS_TAC(xs_cases[0]);
+  CONV_TAC(base, simp_conv(THM_LIST(
+      LIST_DROP_DEF, LENGTH_DEF, APPEND_DEF)));
+
+  gnode step = AUTO_INTROS_TAC(xs_cases[1]);
+  CONV_WITH_ASMP_TAC(step, simp_conv, THM_LIST(
+      LIST_DROP_DEF, LENGTH_DEF, APPEND_DEF, HD_DEF, TL_DEF));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_DROP_APPEND_LENGTH =
+    prove_list_drop_append_length();
+)]];
+
+[[tc::function(
+static thm prove_replicate_add(void) {
+  gnode root = gnode_new_with_ccl(`
+    !m:num. !n:num. !x:A.
+      REPLICATE (m + n) x = REPLICATE m x ++ REPLICATE n x
+  `);
+  gnode body = GEN_TAC(root, "m");
+  gnode_list m_cases = INDUCT_TAC(body, `m:num`);
+
+  gnode base = AUTO_INTROS_TAC(m_cases[0]);
+  CONV_TAC(base, simp_conv(THM_LIST(
+      REPLICATE_DEF, APPEND_DEF, ADD_CLAUSES)));
+
+  gnode step = AUTO_INTROS_TAC(m_cases[1]);
+  CONV_WITH_ASMP_TAC(step, simp_conv, THM_LIST(
+      REPLICATE_DEF, APPEND_DEF, ADD_CLAUSES));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm REPLICATE_ADD = prove_replicate_add();
+)]];
+
+[[tc::function(
+static thm prove_length_list_take(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !xs:(A)list.
+         k <= LENGTH xs ==> LENGTH (list_take k xs) = k`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  CONV_WITH_ASMP_TAC(zero_body, simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LENGTH_DEF));
+
+  gnode_list xs_cases = CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+
+  thm nil_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = []`), LENGTH_DEF)),
+      assume_rule(`SUC n <= LENGTH (xs:(A)list)`));
+  thm impossible = mp_rule(
+      arith_rule(`SUC n <= 0 ==> F`), nil_bound);
+  CONTR_TAC(xs_cases[0], impossible);
+
+  thm tail_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = a0 :: a1`), LENGTH_DEF, LE_SUC)),
+      assume_rule(`SUC n <= LENGTH (xs:(A)list)`));
+  thm ih = assume_rule(
+      `!ys:(A)list.
+         n <= LENGTH ys ==> LENGTH (list_take n ys) = n`);
+  thm tail_length = mp_rule(ispec_rule(`a1:(A)list`, ih), tail_bound);
+  CONV_WITH_ASMP_TAC(xs_cases[1], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LENGTH_DEF, SUC_INJ, tail_length));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LENGTH_LIST_TAKE = prove_length_list_take();
+)]];
+
+[[tc::function(
+static thm prove_length_list_drop(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !xs:(A)list.
+         k <= LENGTH xs ==>
+         LENGTH (list_drop k xs) = LENGTH xs - k`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  CONV_WITH_ASMP_TAC(zero_body, simp_conv, THM_LIST(
+      LIST_DROP_DEF, LENGTH_DEF, SUB_0));
+
+  gnode_list xs_cases = CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+  CONV_WITH_ASMP_TAC(xs_cases[0], simp_conv, THM_LIST(
+      LIST_DROP_DEF, LENGTH_DEF, SUB_0));
+
+  thm tail_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = a0 :: a1`), LENGTH_DEF, LE_SUC)),
+      assume_rule(`SUC n <= LENGTH (xs:(A)list)`));
+  thm ih = assume_rule(
+      `!ys:(A)list.
+         n <= LENGTH ys ==>
+         LENGTH (list_drop n ys) = LENGTH ys - n`);
+  thm tail_length = mp_rule(ispec_rule(`a1:(A)list`, ih), tail_bound);
+  CONV_WITH_ASMP_TAC(xs_cases[1], simp_conv, THM_LIST(
+      LIST_DROP_DEF, LENGTH_DEF, SUB_SUC, tail_length));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LENGTH_LIST_DROP = prove_length_list_drop();
+)]];
+
+[[tc::function(
+static thm prove_length_fill_cursor(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !x:int. !xs:(int)list.
+         k <= LENGTH xs ==>
+         LENGTH (APPEND (REPLICATE k x) (list_drop k xs)) =
+         LENGTH xs`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  CONV_WITH_ASMP_TAC(zero_body, simp_conv, THM_LIST(
+      LIST_DROP_DEF, APPEND_DEF, REPLICATE_DEF, LENGTH_DEF));
+
+  gnode_list xs_cases =
+      CASES_TAC(suc_body, `xs:(int)list`, "Hxs");
+  thm nil_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(int)list = []`), LENGTH_DEF)),
+      assume_rule(`SUC n <= LENGTH (xs:(int)list)`));
+  thm impossible = mp_rule(
+      arith_rule(`SUC n <= 0 ==> F`), nil_bound);
+  CONTR_TAC(xs_cases[0], impossible);
+
+  thm tail_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(int)list = a0 :: a1`), LENGTH_DEF, LE_SUC)),
+      assume_rule(`SUC n <= LENGTH (xs:(int)list)`));
+  thm ih = assume_rule(`
+      !v:int. !ys:(int)list.
+        n <= LENGTH ys ==>
+        LENGTH (APPEND (REPLICATE n v) (list_drop n ys)) =
+        LENGTH ys`);
+  thm tail_length = ispecl_rule(
+      TERM_LIST(`x:int`, `a1:(int)list`), ih);
+  tail_length = mp_rule(tail_length, tail_bound);
+  CONV_WITH_ASMP_TAC(xs_cases[1], simp_conv, THM_LIST(
+      LIST_DROP_DEF, APPEND_DEF, REPLICATE_DEF, LENGTH_DEF,
+      tail_length));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LENGTH_FILL_CURSOR = prove_length_fill_cursor();
+)]];
+
+[[tc::function(
+static thm prove_list_take_length(void) {
+  gnode root = gnode_new_with_ccl(
+      `!xs:(A)list. list_take (LENGTH xs) xs = xs`);
+  gnode body = GEN_TAC(root, "xs");
+  gnode_list xs_cases = INDUCT_TAC(body, `xs:(A)list`);
+
+  CONV_TAC(xs_cases[0], simp_conv(THM_LIST(
+      LIST_TAKE_DEF, LENGTH_DEF)));
+  CONV_WITH_ASMP_TAC(xs_cases[1], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LENGTH_DEF, HD_DEF, TL_DEF));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_TAKE_LENGTH = prove_list_take_length();
+)]];
+
+[[tc::function(
+static thm prove_list_drop_length(void) {
+  gnode root = gnode_new_with_ccl(
+      `!xs:(A)list. list_drop (LENGTH xs) xs = []`);
+  gnode body = GEN_TAC(root, "xs");
+  gnode_list xs_cases = INDUCT_TAC(body, `xs:(A)list`);
+
+  CONV_TAC(xs_cases[0], simp_conv(THM_LIST(
+      LIST_DROP_DEF, LENGTH_DEF)));
+  CONV_WITH_ASMP_TAC(xs_cases[1], simp_conv, THM_LIST(
+      LIST_DROP_DEF, LENGTH_DEF, HD_DEF, TL_DEF));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_DROP_LENGTH = prove_list_drop_length();
+)]];
+
+[[tc::function(
+static thm prove_el_list_take(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !i:num. !xs:(A)list.
+         i < k ==>
+         k <= LENGTH xs ==>
+         EL i (list_take k xs) = EL i xs`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  thm impossible_index = mp_rule(
+      arith_rule(`i < 0 ==> F`), assume_rule(`i:num < 0`));
+  CONTR_TAC(zero_body, impossible_index);
+
+  gnode_list xs_cases =
+      CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+  CONV_WITH_ASMP_TAC(xs_cases[0], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LENGTH_DEF, EL_DEF, HD_DEF, TL_DEF));
+  gnode_list i_cases = CASES_TAC(xs_cases[1], `i:num`, "Hi");
+  CONV_WITH_ASMP_TAC(i_cases[0], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LENGTH_DEF, EL_DEF, HD_DEF, TL_DEF));
+
+  thm index_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`i:num = SUC n_`), LT_SUC)),
+      assume_rule(`i:num < SUC n`));
+  thm tail_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = a0 :: a1`), LENGTH_DEF, LE_SUC)),
+      assume_rule(`SUC n <= LENGTH (xs:(A)list)`));
+  thm ih = assume_rule(`
+      !j:num. !ys:(A)list.
+        j < n ==>
+        n <= LENGTH ys ==>
+        EL j (list_take n ys) = EL j ys`);
+  thm tail_el = ispecl_rule(
+      TERM_LIST(`n_:num`, `a1:(A)list`), ih);
+  tail_el = mp_rule(tail_el, index_bound);
+  tail_el = mp_rule(tail_el, tail_bound);
+  CONV_WITH_ASMP_TAC(i_cases[1], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, EL_DEF, HD_DEF, TL_DEF, tail_el));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm EL_LIST_TAKE = prove_el_list_take();
+)]];
+
+[[tc::function(
+static thm prove_el_list_drop(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !i:num. !xs:(A)list.
+         k + i < LENGTH xs ==>
+         EL i (list_drop k xs) = EL (k + i) xs`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  CONV_WITH_ASMP_TAC(zero_body, simp_conv, THM_LIST(
+      LIST_DROP_DEF, LENGTH_DEF, EL_DEF, HD_DEF, TL_DEF, ADD_CLAUSES));
+
+  gnode_list xs_cases =
+      CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+
+  thm impossible = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = []`), LENGTH_DEF,
+          ADD_CLAUSES, LT_DEF)),
+      assume_rule(`SUC n + i < LENGTH (xs:(A)list)`));
+  CONTR_TAC(xs_cases[0], impossible);
+
+  thm tail_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = a0 :: a1`), LENGTH_DEF,
+          ADD_CLAUSES, LT_SUC)),
+      assume_rule(`SUC n + i < LENGTH (xs:(A)list)`));
+  thm ih = assume_rule(`
+      !j:num. !ys:(A)list.
+        n + j < LENGTH ys ==>
+        EL j (list_drop n ys) = EL (n + j) ys`);
+  thm tail_el = ispecl_rule(
+      TERM_LIST(`i:num`, `a1:(A)list`), ih);
+  tail_el = mp_rule(tail_el, tail_bound);
+  CONV_WITH_ASMP_TAC(xs_cases[1], simp_conv, THM_LIST(
+      LIST_DROP_DEF, EL_DEF, HD_DEF, TL_DEF, ADD_CLAUSES, tail_el));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm EL_LIST_DROP = prove_el_list_drop();
+)]];
+
+[[tc::function(
+static thm prove_list_focus_rev(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !xs:(A)list.
+         k < LENGTH xs ==>
+         APPEND (list_take k xs)
+                (EL k xs :: list_drop (SUC k) xs) = xs`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  gnode_list xs_zero_cases =
+      CASES_TAC(zero_body, `xs:(A)list`, "Hxs");
+  thm impossible_zero = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = []`), LENGTH_DEF, LT_DEF)),
+      assume_rule(`0 < LENGTH (xs:(A)list)`));
+  CONTR_TAC(xs_zero_cases[0], impossible_zero);
+  CONV_WITH_ASMP_TAC(xs_zero_cases[1], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LIST_DROP_DEF, APPEND_DEF, LENGTH_DEF,
+      EL_DEF, HD_DEF, TL_DEF));
+
+  gnode_list xs_suc_cases =
+      CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+  thm impossible_suc = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = []`), LENGTH_DEF, LT_DEF)),
+      assume_rule(`SUC n < LENGTH (xs:(A)list)`));
+  CONTR_TAC(xs_suc_cases[0], impossible_suc);
+
+  thm tail_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = a0 :: a1`), LENGTH_DEF, LT_SUC)),
+      assume_rule(`SUC n < LENGTH (xs:(A)list)`));
+  thm ih = assume_rule(`
+      !ys:(A)list.
+        n < LENGTH ys ==>
+        APPEND (list_take n ys)
+               (EL n ys :: list_drop (SUC n) ys) = ys`);
+  thm tail_focus = mp_rule(ispec_rule(`a1:(A)list`, ih), tail_bound);
+  CONV_WITH_ASMP_TAC(xs_suc_cases[1], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LIST_DROP_DEF, APPEND_DEF, EL_DEF,
+      HD_DEF, TL_DEF, tail_focus));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+static thm prove_list_focus(void) {
+  thm reverse_focus = prove_list_focus_rev();
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !xs:(A)list.
+         k < LENGTH xs ==>
+         xs = APPEND (list_take k xs)
+                     (EL k xs :: list_drop (SUC k) xs)`);
+  gnode body = AUTO_INTROS_TAC(root);
+  thm specialized = ispecl_rule(
+      TERM_LIST(`k:num`, `xs:(A)list`), reverse_focus);
+  thm focused = mp_rule(
+      specialized, assume_rule(`k:num < LENGTH (xs:(A)list)`));
+  ACCEPT_TAC(body, gsym_rule(focused));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_FOCUS = prove_list_focus();
+)]];
+
+[[tc::function(
+static thm prove_list_update_focus(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !x:A. !xs:(A)list.
+         k < LENGTH xs ==>
+         list_update k x xs =
+         APPEND (list_take k xs) (x :: list_drop (SUC k) xs)`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  gnode_list xs_zero_cases =
+      CASES_TAC(zero_body, `xs:(A)list`, "Hxs");
+  thm impossible_zero = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = []`), LENGTH_DEF, LT_DEF)),
+      assume_rule(`0 < LENGTH (xs:(A)list)`));
+  CONTR_TAC(xs_zero_cases[0], impossible_zero);
+  CONV_WITH_ASMP_TAC(xs_zero_cases[1], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LIST_DROP_DEF, LIST_UPDATE_DEF, APPEND_DEF,
+      LENGTH_DEF, HD_DEF, TL_DEF));
+
+  gnode_list xs_suc_cases =
+      CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+  thm impossible_suc = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = []`), LENGTH_DEF, LT_DEF)),
+      assume_rule(`SUC n < LENGTH (xs:(A)list)`));
+  CONTR_TAC(xs_suc_cases[0], impossible_suc);
+
+  thm tail_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = a0 :: a1`), LENGTH_DEF, LT_SUC)),
+      assume_rule(`SUC n < LENGTH (xs:(A)list)`));
+  thm ih = assume_rule(`
+      !v:A. !ys:(A)list.
+        n < LENGTH ys ==>
+        list_update n v ys =
+        APPEND (list_take n ys) (v :: list_drop (SUC n) ys)`);
+  thm tail_update = ispecl_rule(
+      TERM_LIST(`x:A`, `a1:(A)list`), ih);
+  tail_update = mp_rule(tail_update, tail_bound);
+  CONV_WITH_ASMP_TAC(xs_suc_cases[1], simp_conv, THM_LIST(
+      LIST_TAKE_DEF, LIST_DROP_DEF, LIST_UPDATE_DEF,
+      APPEND_DEF, tail_update));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_UPDATE_FOCUS = prove_list_update_focus();
+)]];
+
+[[tc::function(
+static thm prove_length_list_update(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !x:A. !xs:(A)list.
+         LENGTH (list_update k x xs) = LENGTH xs`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  gnode_list xs_zero_cases =
+      CASES_TAC(zero_body, `xs:(A)list`, "Hxs");
+  CONV_WITH_ASMP_TAC(xs_zero_cases[0], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, HD_DEF, TL_DEF));
+  CONV_WITH_ASMP_TAC(xs_zero_cases[1], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, HD_DEF, TL_DEF));
+
+  gnode_list xs_suc_cases =
+      CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+  CONV_WITH_ASMP_TAC(xs_suc_cases[0], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, HD_DEF, TL_DEF));
+  CONV_WITH_ASMP_TAC(xs_suc_cases[1], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, HD_DEF, TL_DEF));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LENGTH_LIST_UPDATE = prove_length_list_update();
+)]];
+
+[[tc::function(
+static thm prove_list_update_out_of_range(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !x:A. !xs:(A)list.
+         LENGTH xs <= k ==> list_update k x xs = xs`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  gnode_list xs_zero_cases =
+      CASES_TAC(zero_body, `xs:(A)list`, "Hxs");
+  CONV_WITH_ASMP_TAC(xs_zero_cases[0], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, HD_DEF, TL_DEF));
+  thm impossible_zero = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = a0 :: a1`), LENGTH_DEF)),
+      assume_rule(`LENGTH (xs:(A)list) <= 0`));
+  impossible_zero = mp_rule(
+      arith_rule(`SUC (LENGTH (a1:(A)list)) <= 0 ==> F`),
+      impossible_zero);
+  CONTR_TAC(xs_zero_cases[1], impossible_zero);
+
+  gnode_list xs_suc_cases =
+      CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+  CONV_WITH_ASMP_TAC(xs_suc_cases[0], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, HD_DEF, TL_DEF));
+
+  thm tail_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = a0 :: a1`), LENGTH_DEF, LE_SUC)),
+      assume_rule(`LENGTH (xs:(A)list) <= SUC n`));
+  thm ih = assume_rule(`
+      !v:A. !ys:(A)list.
+        LENGTH ys <= n ==> list_update n v ys = ys`);
+  thm tail_update = ispecl_rule(
+      TERM_LIST(`x:A`, `a1:(A)list`), ih);
+  tail_update = mp_rule(tail_update, tail_bound);
+  CONV_WITH_ASMP_TAC(xs_suc_cases[1], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, tail_update));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_UPDATE_OUT_OF_RANGE = prove_list_update_out_of_range();
+)]];
+
+[[tc::function(
+static thm prove_list_update_id(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !xs:(A)list.
+         k < LENGTH xs ==>
+         list_update k (EL k xs) xs = xs`);
+  gnode body = AUTO_INTROS_TAC(root);
+  thm bound = assume_rule(`k:num < LENGTH (xs:(A)list)`);
+
+  thm updated = ispecl_rule(
+      TERM_LIST(`k:num`, `EL k (xs:(A)list)`, `xs:(A)list`),
+      LIST_UPDATE_FOCUS);
+  updated = mp_rule(updated, bound);
+
+  thm focused = ispecl_rule(
+      TERM_LIST(`k:num`, `xs:(A)list`), LIST_FOCUS);
+  focused = mp_rule(focused, bound);
+  ACCEPT_TAC(body, trans_rule(updated, gsym_rule(focused)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_UPDATE_ID = prove_list_update_id();
+)]];
+
+[[tc::function(
+static thm prove_el_list_update_eq(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !x:A. !xs:(A)list.
+         k < LENGTH xs ==> EL k (list_update k x xs) = x`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  gnode_list xs_zero_cases =
+      CASES_TAC(zero_body, `xs:(A)list`, "Hxs");
+  thm impossible_zero = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = []`), LENGTH_DEF, LT_DEF)),
+      assume_rule(`0 < LENGTH (xs:(A)list)`));
+  CONTR_TAC(xs_zero_cases[0], impossible_zero);
+  CONV_WITH_ASMP_TAC(xs_zero_cases[1], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, EL_DEF, HD_DEF, TL_DEF));
+
+  gnode_list xs_suc_cases =
+      CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+  thm impossible_suc = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = []`), LENGTH_DEF, LT_DEF)),
+      assume_rule(`SUC n < LENGTH (xs:(A)list)`));
+  CONTR_TAC(xs_suc_cases[0], impossible_suc);
+
+  thm tail_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = a0 :: a1`), LENGTH_DEF, LT_SUC)),
+      assume_rule(`SUC n < LENGTH (xs:(A)list)`));
+  thm ih = assume_rule(`
+      !v:A. !ys:(A)list.
+        n < LENGTH ys ==> EL n (list_update n v ys) = v`);
+  thm tail_el = ispecl_rule(
+      TERM_LIST(`x:A`, `a1:(A)list`), ih);
+  tail_el = mp_rule(tail_el, tail_bound);
+  CONV_WITH_ASMP_TAC(xs_suc_cases[1], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, EL_DEF, HD_DEF, TL_DEF, tail_el));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm EL_LIST_UPDATE_EQ = prove_el_list_update_eq();
+)]];
+
+[[tc::function(
+static thm prove_el_list_update_ne(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !i:num. !x:A. !xs:(A)list.
+         k < LENGTH xs ==>
+         i < LENGTH xs ==>
+         ~(i = k) ==>
+         EL i (list_update k x xs) = EL i xs`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  gnode_list xs_zero_cases =
+      CASES_TAC(zero_body, `xs:(A)list`, "Hxs");
+  CONV_WITH_ASMP_TAC(xs_zero_cases[0], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, EL_DEF, HD_DEF, TL_DEF));
+  gnode_list i_zero_cases =
+      CASES_TAC(xs_zero_cases[1], `i:num`, "Hi");
+  thm impossible_i_zero = mp_rule(
+      arith_rule(`~(i:num = 0) ==> i = 0 ==> F`),
+      assume_rule(`~(i:num = 0)`));
+  impossible_i_zero = mp_rule(
+      impossible_i_zero, assume_rule(`i:num = 0`));
+  CONTR_TAC(i_zero_cases[0], impossible_i_zero);
+  CONV_WITH_ASMP_TAC(i_zero_cases[1], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, EL_DEF, HD_DEF, TL_DEF));
+
+  gnode_list xs_suc_cases =
+      CASES_TAC(suc_body, `xs:(A)list`, "Hxs");
+  CONV_WITH_ASMP_TAC(xs_suc_cases[0], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, EL_DEF, HD_DEF, TL_DEF));
+  gnode_list i_suc_cases =
+      CASES_TAC(xs_suc_cases[1], `i:num`, "Hi");
+  CONV_WITH_ASMP_TAC(i_suc_cases[0], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, LENGTH_DEF, EL_DEF, HD_DEF, TL_DEF));
+
+  thm update_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(A)list = a0 :: a1`), LENGTH_DEF, LT_SUC)),
+      assume_rule(`SUC n < LENGTH (xs:(A)list)`));
+  thm read_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`i:num = SUC n_`),
+          assume_rule(`xs:(A)list = a0 :: a1`),
+          LENGTH_DEF, LT_SUC)),
+      assume_rule(`i:num < LENGTH (xs:(A)list)`));
+  thm distinct = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`i:num = SUC n_`), SUC_INJ)),
+      assume_rule(`~(i:num = SUC n)`));
+  thm ih = assume_rule(`
+      !j:num. !v:A. !ys:(A)list.
+        n < LENGTH ys ==>
+        j < LENGTH ys ==>
+        ~(j = n) ==>
+        EL j (list_update n v ys) = EL j ys`);
+  thm tail_el = ispecl_rule(
+      TERM_LIST(`n_:num`, `x:A`, `a1:(A)list`), ih);
+  tail_el = mp_rule(tail_el, update_bound);
+  tail_el = mp_rule(tail_el, read_bound);
+  tail_el = mp_rule(tail_el, distinct);
+  CONV_WITH_ASMP_TAC(i_suc_cases[1], simp_conv, THM_LIST(
+      LIST_UPDATE_DEF, EL_DEF, HD_DEF, TL_DEF, tail_el));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm EL_LIST_UPDATE_NE = prove_el_list_update_ne();
+)]];
+
+[[tc::function(
+static thm prove_list_update_replicate_drop_step(void) {
+  gnode root = gnode_new_with_ccl(
+      `!k:num. !x:int. !xs:(int)list.
+         k < LENGTH xs ==>
+         list_update k x
+           (APPEND (REPLICATE k x) (list_drop k xs)) =
+         APPEND (REPLICATE (SUC k) x)
+                (list_drop (SUC k) xs)`);
+  gnode body = GEN_TAC(root, "k");
+  gnode_list k_cases = INDUCT_TAC(body, `k:num`);
+
+  gnode zero_body = AUTO_INTROS_TAC(k_cases[0]);
+  gnode suc_body = AUTO_INTROS_TAC(k_cases[1]);
+
+  gnode_list xs_zero_cases =
+      CASES_TAC(zero_body, `xs:(int)list`, "Hxs");
+  thm impossible_zero = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(int)list = []`), LENGTH_DEF, LT_DEF)),
+      assume_rule(`0 < LENGTH (xs:(int)list)`));
+  CONTR_TAC(xs_zero_cases[0], impossible_zero);
+  CONV_WITH_ASMP_TAC(xs_zero_cases[1], simp_conv, THM_LIST(
+      LIST_DROP_DEF, LIST_UPDATE_DEF, APPEND_DEF, REPLICATE_DEF,
+      LENGTH_DEF, HD_DEF, TL_DEF));
+
+  gnode_list xs_suc_cases =
+      CASES_TAC(suc_body, `xs:(int)list`, "Hxs");
+  thm impossible_suc = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(int)list = []`), LENGTH_DEF, LT_DEF)),
+      assume_rule(`SUC n < LENGTH (xs:(int)list)`));
+  CONTR_TAC(xs_suc_cases[0], impossible_suc);
+
+  thm tail_bound = conv_rule(
+      rewrite_conv(THM_LIST(
+          assume_rule(`xs:(int)list = a0 :: a1`), LENGTH_DEF, LT_SUC)),
+      assume_rule(`SUC n < LENGTH (xs:(int)list)`));
+  thm ih = assume_rule(`
+      !v:int. !ys:(int)list.
+        n < LENGTH ys ==>
+        list_update n v
+          (APPEND (REPLICATE n v) (list_drop n ys)) =
+        APPEND (REPLICATE (SUC n) v)
+               (list_drop (SUC n) ys)`);
+  thm tail_update = ispecl_rule(
+      TERM_LIST(`x:int`, `a1:(int)list`), ih);
+  tail_update = mp_rule(tail_update, tail_bound);
+  CONV_WITH_ASMP_TAC(xs_suc_cases[1], simp_conv, THM_LIST(
+      LIST_DROP_DEF, LIST_UPDATE_DEF, APPEND_DEF, REPLICATE_DEF,
+      LENGTH_DEF, HD_DEF, TL_DEF, tail_update));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm LIST_UPDATE_REPLICATE_DROP_STEP =
+    prove_list_update_replicate_drop_step();
+)]];
+
+[[tc::function(
+static int audit_list_theory(void) {
+  thm_list public_theorems = THM_LIST(
+      LIST_TAKE_DEF,
+      LIST_DROP_DEF,
+      LIST_UPDATE_DEF,
+      LIST_TAKE_DROP,
+      LIST_TAKE_APPEND_LENGTH,
+      LIST_DROP_APPEND_LENGTH,
+      REPLICATE_ADD,
+      LENGTH_LIST_TAKE,
+      LENGTH_LIST_DROP,
+      LENGTH_FILL_CURSOR,
+      LIST_TAKE_LENGTH,
+      LIST_DROP_LENGTH,
+      EL_LIST_TAKE,
+      EL_LIST_DROP,
+      LIST_FOCUS,
+      LIST_UPDATE_FOCUS,
+      LENGTH_LIST_UPDATE,
+      LIST_UPDATE_OUT_OF_RANGE,
+      LIST_UPDATE_ID,
+      EL_LIST_UPDATE_EQ,
+      EL_LIST_UPDATE_NE,
+      LIST_UPDATE_REPLICATE_DROP_STEP);
+
+  for (size_t i = 0; i < vector_size(public_theorems); ++i) {
+    ENSURE_COND(!IS_NULL(public_theorems[i]),
+                "array list theorem %zu is empty", i);
+    ENSURE_COND(vector_size(hyp(public_theorems[i])) == 0,
+                "array list theorem %zu has hypotheses", i);
+  }
+  ENSURE_COND(vector_size(get_all_axioms()) ==
+                  ARRAY_LIST_AXIOMS_BEFORE,
+              "array list theory introduced an axiom");
+  return 0;
+err:
+  ERR_FUN_PUTS("audit_list_theory");
+  return -1;
+}
+)]];
+
+[[tc::global(
+static int _ARRAY_LIST_AUDIT = audit_list_theory();
+)]];

@@ -1,0 +1,12 @@
+#include <stdio.h>
+
+prop(int* key){
+    event write after(int* key) : assign(key){}
+
+    pattern: write
+
+    @violation {
+        printf("Concurrent write detected\n");
+        __RESET;
+    }
+}

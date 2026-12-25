@@ -1,0 +1,63 @@
+#ifndef TRUSTC_SAFETY_H
+#define TRUSTC_SAFETY_H
+
+#include <stdlib.h>
+
+// 转引安全输出封装,使 safe_printf 在引入本头处即可用
+#include "print.th"
+
+#define _TC_UNUSED __attribute__((unused))
+
+typedef void (*TCBadAllocHandler)(size_t);
+typedef void (*TCOutOfBoundHandler)(size_t, size_t);
+typedef void (*TCOverflowHandler)();
+
+/* 全局回调为函数指针，运行期可能尚未设置，故标为 _Nullable（可空指针） */
+extern TCBadAllocHandler _Nullable tc_bad_alloc_handler;
+extern TCOutOfBoundHandler _Nullable tc_out_of_bound_handler;
+extern TCOverflowHandler _Nullable tc_overflow_handler;
+
+_Noreturn void default_bad_alloc_handler(size_t size);
+_Noreturn void default_out_of_bound_handler(size_t len, size_t index);
+_Noreturn void default_overflow_handler();
+void set_tc_bad_alloc_handler(TCBadAllocHandler _Nonnull handler);
+
+_Safe _Noreturn void tc_unwrap_failed(void);
+
+_Safe _Noreturn void tc_refcell_mut_borrow_failed(void);
+_Safe _Noreturn void tc_refcell_immut_borrow_failed(void);
+
+_Safe void safe_free(void * _Nullable _Owned p);
+
+// Takes ownership and “forgets” about the value without running its destructor.
+_Safe void forget<T>(T t) {
+    _Unsafe {
+        T *_Nonnull forget = &t;
+        *forget = t;
+    }
+}
+
+/* 分配失败时走 bad_alloc 回调（约定为不返回）；正常路径返回非空 _Owned 指针 */
+_Safe T *_Owned _Nonnull safe_malloc<T>(T t) {
+    _Unsafe {
+        T *addr = (T *)malloc(sizeof(T));
+        if (!addr) {
+            addr = &t;
+            forget<T>(t);
+            tc_bad_alloc_handler(sizeof(T));
+        } else {
+            *addr = t;
+        }
+        return __take_from_raw(addr);
+    }
+}
+
+_Safe void safe_swap<T>(T *_Borrow _Nonnull left, T *_Borrow _Nonnull right) {
+    _Unsafe {
+        T tmp = *(T *_Nonnull)left;
+        *left = *(T *_Nonnull)right;
+        *right = tmp;
+    }
+}
+
+#endif

@@ -1,0 +1,49 @@
+// verify_all: expect-vcs=1
+// Source: Juliet CWE121_Stack_Based_Buffer_Overflow__CWE131_loop_01.c, `_bad`.
+#include "userlib_v3/array_access.th"
+
+[[tc::global(
+static int _CWE121_QCP = install_array_qcp_interface();
+)]];
+
+_Unsafe int cwe121_loop_bad(char *data)
+  [[tc::params(`xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`char_array data xs`,
+          `fact(&(LENGTH (xs:(int)list)) = 10i)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ys:(int)list`),
+    TERM_LIST(`char_array data ys`,
+    `fact(&(LENGTH (ys:(int)list)) = 10i)`,
+    `fact(__return = 0i)`)))]]
+{
+  int i = 0;
+
+  [[tc::proof(add_fact_st(int_arith_rule(`0i <= 0i && 0i <= 40i`));)]];
+
+  while (i < 40)
+      [[tc::invariant(`exists ys i_v.
+    char_array data__pre ys **
+    data_at data__addr Tptr data__pre **
+    data_at i__addr Tint i_v **
+    fact(&(LENGTH (ys:(int)list)) = 10i) **
+    fact(0i <= i_v && i_v <= 40i)
+  `)]]
+  {
+    store_char_array_cell(data, i, 0);
+
+    [[tc::proof(
+      add_fact_st(trans_rule(
+          ap_term_rule(`int_of_num`,
+              ispecl_rule(TERM_LIST(`num_of_int i_v`, `0i:int`,
+                                    `ys:(int)list`),
+                          LENGTH_LIST_UPDATE)),
+          assume_rule(`&(LENGTH (ys:(int)list)) = 10i`)));
+      add_fact_st(int_arith_rule(`
+        0i <= i_v ==> i_v < 40i ==> 0i <= i_v + 1i && i_v + 1i <= 40i
+      `));
+    )]];
+
+    i++;
+  }
+
+  return 0;
+}

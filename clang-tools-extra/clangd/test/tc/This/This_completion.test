@@ -1,0 +1,37 @@
+# RUN: clangd -lit-test < %s | FileCheck -strict-whitespace %s
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"clangd","capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}},"trace":"off"}}
+---
+# 场景1：在成员函数参数类型位置补全 "This"（通过 :: 定义的成员函数）
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"test:///main.tc","languageId":"tc","version":1,"text":"void int::foo(Thi"}}}
+---
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":16}}}
+# CHECK:       "id": 1,
+# CHECK:       "insertText": "This",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "kind": 14,
+# CHECK:       "label": " This"
+---
+# 场景2：在 struct 成员函数参数类型位置补全 "This"
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":2},"contentChanges":[{"text":"struct S { int x; }; void S::f(Thi"}]}}
+---
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":33}}}
+# CHECK:       "id": 2,
+# CHECK:       "insertText": "This",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "kind": 14,
+# CHECK:       "label": " This"
+---
+# 场景3：在 _Trait 方法签名参数类型位置补全 "This"
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":3},"contentChanges":[{"text":"_Trait Drawable {\n  void draw(Thi\n};\n"}]}}
+---
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":1,"character":13}}}
+# CHECK:       "id": 3,
+# CHECK:       "insertText": "This",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "kind": 14,
+# CHECK:       "label": " This"
+---
+{"jsonrpc":"2.0","id":4,"method":"shutdown"}
+---
+{"jsonrpc":"2.0","method":"exit"}

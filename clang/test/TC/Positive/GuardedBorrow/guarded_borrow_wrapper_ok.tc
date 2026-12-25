@@ -1,0 +1,125 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+//
+// A wrapper release must preserve instance identity and borrow liveness.
+
+struct Lock { int token; } __attribute__((capability("mutex")));
+_Safe void struct Lock::lock(const struct Lock *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void struct Lock::unlock(const struct Lock *_Borrow this)
+    __attribute__((release_capability(*this)));
+
+struct Data {
+    struct Lock mu;
+    struct Lock other_mu;
+    int value __attribute__((guarded_by(mu)));
+};
+
+_Safe void end(const struct Data *_Borrow s)
+    __attribute__((release_capability(s->mu))) {
+    s->mu.unlock();
+}
+
+_Safe void end_other(const struct Data *_Borrow s)
+    __attribute__((release_capability(s->other_mu))) {
+    s->other_mu.unlock();
+}
+
+_Safe void end_second(const struct Data *_Borrow unused,
+                      const struct Data *_Borrow released)
+    __attribute__((release_capability(released->mu))) {
+    released->mu.unlock();
+}
+
+_Safe void end_lock(const struct Lock *_Borrow mu)
+    __attribute__((release_capability(*mu))) {
+    mu->unlock();
+}
+
+// Lexical scope may continue after unlock; the last borrow use must not.
+_Safe int borrow_ends_before_release(const struct Data *_Borrow data) {
+    data->mu.lock();
+    const int *_Borrow p = &_Const data->value;
+    int result = *p;
+    end(data);
+    return result;
+}
+
+// The same FieldDecl on a different containing instance is a different lock.
+_Safe int different_instance(const struct Data *_Borrow a,
+                              const struct Data *_Borrow b) {
+    a->mu.lock();
+    b->mu.lock();
+    const int *_Borrow p = &_Const a->value;
+    end(b);
+    int result = *p;
+    end(a);
+    return result;
+}
+
+// The same instance can contain independent lock fields.
+_Safe int different_field(const struct Data *_Borrow data) {
+    data->mu.lock();
+    data->other_mu.lock();
+    const int *_Borrow p = &_Const data->value;
+    end_other(data);
+    int result = *p;
+    end(data);
+    return result;
+}
+
+// Passing the guarded instance to another parameter does not release its lock.
+_Safe int unreleased_parameter(const struct Data *_Borrow a,
+                               const struct Data *_Borrow b) {
+    a->mu.lock();
+    b->mu.lock();
+    const int *_Borrow p = &_Const a->value;
+    end_second(a, b);
+    int result = *p;
+    end(a);
+    return result;
+}
+
+_Safe int local_borrow_ends_before_release(void) {
+    struct Data object = { {0}, {0}, 0 };
+    object.mu.lock();
+    const int *_Borrow p = &_Const object.value;
+    int result = *p;
+    end(&_Const object);
+    return result;
+}
+
+_Safe int different_lock_argument(const struct Data *_Borrow data) {
+    data->mu.lock();
+    data->other_mu.lock();
+    const int *_Borrow p = &_Const data->value;
+    end_lock(&_Const data->other_mu);
+    int result = *p;
+    end_lock(&_Const data->mu);
+    return result;
+}
+
+struct Envelope { struct Data inner; };
+
+_Safe void end_inner(const struct Envelope *_Borrow s)
+    __attribute__((release_capability(s->inner.mu))) {
+    s->inner.mu.unlock();
+}
+
+_Safe int nested_different_instance(const struct Envelope *_Borrow a,
+                                     const struct Envelope *_Borrow b) {
+    a->inner.mu.lock();
+    b->inner.mu.lock();
+    const int *_Borrow p = &_Const a->inner.value;
+    end_inner(b);
+    int result = *p;
+    end_inner(a);
+    return result;
+}
+
+_Safe void mutable_borrow_ends_before_release(struct Data *_Borrow data) {
+    data->mu.lock();
+    int *_Borrow p = &_Mut data->value;
+    *p = 1;
+    end(data);
+}

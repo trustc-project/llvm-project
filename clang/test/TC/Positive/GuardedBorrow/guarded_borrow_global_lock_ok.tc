@@ -1,0 +1,23 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+//
+// Data guarded by a global lock is accepted when the borrow remains within
+// the [lock, unlock] interval; EXCLUDES supplies the required negative
+// capability contract at function entry.
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+#define EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
+struct Mutex {} __attribute__((capability("mutex")));
+_Safe void struct Mutex::lock(const struct Mutex *_Borrow this) __attribute__((acquire_capability(*this)));
+_Safe void struct Mutex::unlock(const struct Mutex *_Borrow this) __attribute__((release_capability(*this)));
+struct Mutex g_mu;
+struct Data { int counter GUARDED_BY(g_mu); };
+
+_Safe int within(struct Data *_Borrow d) EXCLUDES(g_mu) {
+    g_mu.lock();
+    int *_Borrow p = &_Mut d->counter;
+    *p = *p + 1;
+    int x = *p;
+    g_mu.unlock();
+    return x;
+}

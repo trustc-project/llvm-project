@@ -1,0 +1,32 @@
+// RUN: split-file %s %t
+// RUN: clangd --check=%t/test.tc --enable-config=0 2>&1 | FileCheck %s
+// RUN: clangd --check=%t/search_trustc.th --enable-config=0 2>&1 | FileCheck %s
+
+// CHECK: All checks completed, 0 errors
+
+//--- stats.th
+#ifndef AG_STATS_HBS
+#define AG_STATS_HBS
+
+_Owned struct AgStats {
+_Public:
+  int value;
+  int get(void);
+};
+
+#endif
+
+//--- search_trustc.th
+#ifndef AG_SEARCH_TRUSTC_HBS
+#define AG_SEARCH_TRUSTC_HBS
+
+#include "stats.th"
+
+#endif
+
+//--- test.tc
+#include "search_trustc.th"
+
+int main(void) {
+  return AgStats::get();
+}

@@ -1,0 +1,21 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -o /dev/null -verify -x tc %s
+
+// A contract that cannot be checked at a call site is reported instead of being
+// silently dropped.
+
+struct pair { int a; int b; };
+
+/*@ requires v.a > 0; */
+int takes_struct(struct pair v) { return v.a; }
+
+/*@ requires x > 0; */
+int variadic(int x, ...);
+
+int main(void) {
+  struct pair v = {1, 2};
+  // expected-warning@+1 {{the ACSL contract of 'takes_struct' is not checked here: not every parameter is scalar}}
+  int a = takes_struct(v);
+  // expected-warning@+1 {{the ACSL contract of 'variadic' is not checked here: the call is variadic or its argument count differs from the declaration}}
+  int b = variadic(1, 2);
+  return a + b;
+}

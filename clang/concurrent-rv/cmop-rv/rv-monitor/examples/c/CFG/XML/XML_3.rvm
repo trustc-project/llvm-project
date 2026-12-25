@@ -1,0 +1,15 @@
+#include <stdio.h>
+XML3(void* key) {
+    event xmlL(void* key)  {}
+    event xmlR(void* key) {}
+
+    cfg :
+    S -> xmlL S xmlR | S S | epsilon
+
+    @fail
+    {
+        printf("XML hava errs at %p!\n",key);
+        __RESET;
+    }
+
+}

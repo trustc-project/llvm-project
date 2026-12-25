@@ -1,0 +1,775 @@
+// verify_all: expect-error=Cannot derive the precondition of Memory Read
+// Source: SVCOMP goblint-regression/28-race_reach_71-funloop_racing (ConcurrencySafety-Main: unreach-call, FALSE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+#include "userlib_v3/array.th"
+
+int gLockG;
+
+_Safe void reach_error(void)
+    [[tc::requires(`fact(0i == 1i)`)]]
+    [[tc::ensures(`fact(0i == 1i)`)]]
+;
+
+_Safe int __VERIFIER_nondet_int(void)
+    [[tc::requires(`emp`)]]
+    [[tc::ensures(`emp`)]]
+;
+
+[[tc::global(
+thm fl_cell0_def = cst_new_fun_definition(
+    "fl_cell0",
+    `fl_cell0 (c:addr) -|-
+        exists (n:int). data_at c Tint n ** fact(0i <= n) ** fact(n <= 0i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm fl_cell0_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), fl_cell0_def);
+}
+)]];
+
+[[tc::function(
+thm fl_cell0_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (n:int). data_at ${c:addr} Tint n ** fact(0i <= n) ** fact(n <= 0i)`,
+        w,
+        refl_slrule(`data_at ${c:addr} Tint ${w:int} **
+                     fact(0i <= ${w:int}) ** fact(${w:int} <= 0i)`));
+    return trans_slrule(fold, eq2ent(sym_rule(fl_cell0_at(c))));
+}
+)]];
+
+[[tc::global(
+thm fl_unit_def = cst_new_fun_definition(
+    "fl_unit", `fl_unit -|- fact(0i <= 0i)`, `:hprop`);
+
+static int _FL_ARRAY_QCP =
+    install_array_qcp_interface();
+
+thm fl_slot_def = cst_new_fun_definition(
+    "fl_slot",
+    `fl_slot (c:addr) (k:num) (v:int) -|-
+        is_lock (c + (10i + &k) * sizeof Tint) (fl_cell0 (c + &k * sizeof Tint))`,
+    `:addr->num->int->hprop`);
+
+thm fl_locks_def = cst_new_fun_definition(
+    "fl_locks",
+    `fl_locks (c:addr) -|-
+        array_seg (fl_slot c) 0 (REPLICATE (num_of_int 10i) 0i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm fl_locks_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), fl_locks_def);
+}
+)]];
+
+[[tc::global(
+thm fl_focus_def = cst_new_fun_definition(
+    "fl_focus",
+    `fl_focus (c:addr) (i:int) -|-
+        array_focus (fl_slot c) 0 (REPLICATE (num_of_int 10i) (0i:int))
+            (num_of_int i)`,
+    `:addr->int->hprop`);
+)]];
+
+[[tc::function(
+thm fl_focus_at(const term c, const term i) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`},
+                                    (term_pair){i, `i:int`}), fl_focus_def);
+}
+)]];
+
+[[tc::global(
+thm fl_fill_def = cst_new_fun_definition(
+    "fl_fill",
+    `fl_fill (c:addr) (xs:(int)list) (remaining:num) -|-
+        fill_cursor (fl_slot c) (undef_int_cell c) 0 xs remaining`,
+    `:addr->(int)list->num->hprop`);
+)]];
+
+[[tc::function(
+thm fl_fill_at(const term c, const term xs, const term remaining) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`},
+                                    (term_pair){xs, `xs:(int)list`},
+                                    (term_pair){remaining, `remaining:num`}),
+                     fl_fill_def);
+}
+)]];
+
+[[tc::global(
+thm fl_fill_focus_def = cst_new_fun_definition(
+    "fl_fill_focus",
+    `fl_fill_focus (c:addr) (xs:(int)list) (remaining:num) -|-
+        fill_focus (fl_slot c) (undef_int_cell c) 0 xs remaining`,
+    `:addr->(int)list->num->hprop`);
+)]];
+
+[[tc::function(
+thm fl_fill_focus_at(const term c, const term xs, const term remaining) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`},
+                                    (term_pair){xs, `xs:(int)list`},
+                                    (term_pair){remaining, `remaining:num`}),
+                     fl_fill_focus_def);
+}
+)]];
+
+[[tc::global(
+thm flpre_def = cst_new_fun_definition(
+    "flpre",
+    `flpre (g:addr) (y:addr) -|-
+        fl_locks y ** is_lock g fl_unit`,
+    `:addr->addr->hprop`);
+
+thm flpost_def = cst_new_fun_definition(
+    "flpost",
+    `flpost (g:addr) (y:addr) -|-
+        fl_locks y ** is_lock_frozen g fl_unit`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm flpre_at(const term g, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){y, `y:addr`}), flpre_def);
+}
+)]];
+
+[[tc::function(
+thm flpost_at(const term g, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){y, `y:addr`}), flpost_def);
+}
+)]];
+
+[[tc::global(
+thm flpost_frozen_def = cst_new_fun_definition(
+    "flpost_frozen",
+    `flpost_frozen (g:addr) (y:addr) -|- flpost g y`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm flpost_frozen_at(const term g, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){y, `y:addr`}),
+                     flpost_frozen_def);
+}
+)]];
+
+[[tc::function(
+thm mk_flpost_split(void) {
+    thm lhs_eq = apply_conversion(
+        rewrite_conv(THM_LIST(flpost_frozen_def)),
+        `flpost (g:addr) (y:addr) ** flpost g y`);
+    thm rhs_eq = apply_conversion(
+        rewrite_conv(THM_LIST(flpost_frozen_def)),
+        `flpost (g:addr) (y:addr) ** flpost_frozen g y`);
+    return trans_slrule(eq2ent(lhs_eq), eq2ent(sym_rule(rhs_eq)));
+}
+)]];
+
+[[tc::global(
+thm flpost_split = mk_flpost_split();
+)]];
+
+[[tc::function(
+thm flpost_split_at(const term g, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){y, `y:addr`}), flpost_split);
+}
+)]];
+
+[[tc::function(
+static thm prove_fl_offset_address(void) {
+    term p = `p:int`;
+    term step = `step:int`;
+    term off = `off:int`;
+    term i = `i:int`;
+    term nonnegative = `0i <= i`;
+    thm roundtrip = int_of_num_of_int_rule(i, assume_rule(nonnegative));
+    thm result = beta_rule(
+        ap_term_rule(`\z:int. p + (off + z) * step`, roundtrip));
+    result = disch_rule(nonnegative, result);
+    result = gen_rule(i, result);
+    result = gen_rule(off, result);
+    result = gen_rule(step, result);
+    return gen_rule(p, result);
+}
+)]];
+
+[[tc::global(
+static thm FL_OFFSET_ADDRESS = prove_fl_offset_address();
+)]];
+
+[[tc::function(
+static thm prove_fl_cell_address(void) {
+    term p = `p:int`;
+    term step = `step:int`;
+    term i = `i:int`;
+    term nonnegative = `0i <= i`;
+    thm roundtrip = int_of_num_of_int_rule(i, assume_rule(nonnegative));
+    thm result = beta_rule(ap_term_rule(`\z:int. p + z * step`, roundtrip));
+    result = disch_rule(nonnegative, result);
+    result = gen_rule(i, result);
+    result = gen_rule(step, result);
+    return gen_rule(p, result);
+}
+)]];
+
+[[tc::global(
+static thm FL_CELL_ADDRESS = prove_fl_cell_address();
+
+thm FL_LEN10_EQ = trans_rule(
+    ap_term_rule(`&`, apply_conversion(
+        rewrite_conv(THM_LIST(get_theorem_by_name("LENGTH_REPLICATE"))),
+        `LENGTH (REPLICATE (num_of_int 10i) (0i:int))`)),
+    int_of_num_of_int_rule(`10i:int`, int_arith_rule(`0i <= 10i`)));
+)]];
+
+[[tc::function(
+static thm prove_fl_slot_open_eq(void) {
+    gnode root = gnode_new_with_ccl(`
+        forall c:addr. forall i:int. forall xs:(int)list.
+            0i <= i ==> i < &(LENGTH xs) ==>
+            (array_seg (fl_slot c) 0 xs -|-
+                is_lock (c + (10i + i) * sizeof Tint)
+                        (fl_cell0 (c + i * sizeof Tint)) **
+                array_focus (fl_slot c) 0 xs (num_of_int i))
+    `);
+    gnode g = AUTO_INTROS_TAC(root);
+    thm nonnegative = assume_rule(`0i <= i`);
+    thm upper = assume_rule(`i < &(LENGTH (xs:(int)list))`);
+    thm index_bound = num_of_int_lt_length_rule(
+        `i:int`, `xs:(int)list`, nonnegative, upper);
+    thm opened = ispecl_rule(
+        TERM_LIST(`fl_slot c`, `0:num`, `xs:(int)list`, `num_of_int i`),
+        ARRAY_SEG_OPEN);
+    opened = mp_rule(opened, index_bound);
+    thm off_address = ispecl_rule(
+        TERM_LIST(`c:addr`, `sizeof Tint`, `10i`, `i:int`),
+        FL_OFFSET_ADDRESS);
+    off_address = mp_rule(off_address, nonnegative);
+    thm cell_address = ispecl_rule(
+        TERM_LIST(`c:addr`, `sizeof Tint`, `i:int`), FL_CELL_ADDRESS);
+    cell_address = mp_rule(cell_address, nonnegative);
+    opened = conv_rule(rewrite_conv(THM_LIST(
+        fl_slot_def, off_address, cell_address,
+        get_theorem_by_name("ADD_CLAUSES"))), opened);
+    ACCEPT_TAC(g, opened);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FL_SLOT_OPEN_EQ = prove_fl_slot_open_eq();
+)]];
+
+[[tc::function(
+static thm prove_fl_seg_dup(void) {
+    gnode root = gnode_new_with_ccl(`
+        forall xs:(int)list. forall c:addr. forall s:num.
+            array_seg (fl_slot c) s xs |--
+            array_seg (fl_slot c) s xs ** array_seg (fl_slot c) s xs
+    `);
+    gnode body = GEN_TAC(root, "xs");
+    gnode_list cases = INDUCT_TAC(body, `xs:(int)list`);
+
+    gnode nil_body = AUTO_INTROS_TAC(cases[0]);
+    nil_body = CONV_TAC(nil_body, rewrite_conv(THM_LIST(
+        array_seg_def, sl_sep_emp_left())));
+    ACCEPT_TAC(nil_body, refl_slrule(get_hemp()));
+
+    gnode cons_body = AUTO_INTROS_TAC(cases[1]);
+    thm ih = assume_rule(
+        gnode_get_asmps(cons_body, CONST_STRING_LIST("H"))[0]);
+    thm ih_here = specl_rule(TERM_LIST(`c:addr`, `SUC s`), ih);
+    thm dup_head = ispecl_rule(
+        TERM_LIST(`c + (10i + &s) * sizeof Tint`,
+                  `fl_cell0 (c + &s * sizeof Tint)`),
+        is_lock_dup);
+    dup_head = conv_rule(
+        rewrite_conv(THM_LIST(is_lock_frozen_def)), dup_head);
+    thm combined = match_mp_rule(
+        match_mp_rule(get_theorem_by_name("hsep_monotone"), dup_head),
+        ih_here);
+    cons_body = CONV_TAC(cons_body, rewrite_conv(THM_LIST(
+        array_seg_def, fl_slot_def)));
+    thm reshuffle = acu_slrule(
+        dest_sl_ent(concl(combined)).tm2,
+        dest_sl_ent(goal_ccl(cons_body->g)).tm2);
+    thm final = trans_slrule(combined, eq2ent(reshuffle));
+    ACCEPT_TAC(cons_body, final);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FL_SEG_DUP = prove_fl_seg_dup();
+)]];
+
+[[tc::function(
+static thm prove_fl_locks_open_close(void) {
+    term c = `c:addr`;
+    term i = `i:int`;
+    thm nn = assume_rule(`0i <= i`);
+    thm lt10 = assume_rule(`i < 10i`);
+    thm len_bound = eq_mp_rule(
+        beta_rule(ap_term_rule(`\z:int. i < z`, sym_rule(FL_LEN10_EQ))), lt10);
+    thm opened = ispecl_rule(
+        TERM_LIST(c, i, `REPLICATE (num_of_int 10i) (0i:int)`),
+        FL_SLOT_OPEN_EQ);
+    opened = mp_rule(mp_rule(opened, nn), len_bound);
+    thm step1 = trans_rule(fl_locks_at(c), opened);
+    thm lift = beta_rule(ap_term_rule(
+        `\h:hprop. is_lock (c + (10i + i) * sizeof Tint)
+                           (fl_cell0 (c + i * sizeof Tint)) ** h`,
+        sym_rule(fl_focus_at(c, i))));
+    thm result = trans_rule(step1, lift);
+    result = disch_rule(`i < 10i`, result);
+    result = disch_rule(`0i <= i`, result);
+    result = gen_rule(i, result);
+    return gen_rule(c, result);
+}
+)]];
+
+[[tc::global(
+thm FL_LOCKS_OPEN_CLOSE = prove_fl_locks_open_close();
+)]];
+
+[[tc::function(
+static thm prove_fl_locks_dup(void) {
+    term c = `c:addr`;
+    thm dup = ispecl_rule(
+        TERM_LIST(`REPLICATE (num_of_int 10i) (0i:int)`, `c:addr`, `0:num`),
+        FL_SEG_DUP);
+    thm fold_one = eq2ent(sym_rule(fl_locks_at(c)));
+    thm fold_both = match_mp_rule(
+        match_mp_rule(get_theorem_by_name("hsep_monotone"), fold_one),
+        fold_one);
+    thm result = trans_slrule(eq2ent(fl_locks_at(c)),
+        trans_slrule(dup, fold_both));
+    return gen_rule(c, result);
+}
+)]];
+
+[[tc::global(
+thm FL_LOCKS_DUP = prove_fl_locks_dup();
+)]];
+
+[[tc::function(
+static thm prove_fl_fill_begin(void) {
+    term c = `c:addr`;
+    thm unfold = inst_rule(TERM_PAIR_LIST(
+        (term_pair){c, `p:addr`}, (term_pair){`10i:int`, `n:int`}),
+        undef_int_array_def);
+    thm begin = ispecl_rule(
+        TERM_LIST(`fl_slot c`, `undef_int_cell c`, `0:num`, `num_of_int 10i`),
+        FILL_BEGIN);
+    thm lift_begin = beta_rule(ap_term_rule(
+        `\h:hprop. fact(0i <= 10i) ** h`, begin));
+    thm step1 = trans_rule(unfold, lift_begin);
+    thm lift_fold = beta_rule(ap_term_rule(
+        `\h:hprop. fact(0i <= 10i) ** h`,
+        sym_rule(fl_fill_at(c, `[]:(int)list`, `num_of_int 10i`))));
+    thm step2 = trans_rule(step1, lift_fold);
+    thm result = eq2ent(step2);
+    return gen_rule(c, result);
+}
+)]];
+
+[[tc::global(
+thm FL_FILL_BEGIN = prove_fl_fill_begin();
+)]];
+
+[[tc::function(
+static thm prove_fl_fill_open(void) {
+    term c = `c:addr`;
+    term xs = `xs:(int)list`;
+    term remaining = `remaining:num`;
+    thm opened = ispecl_rule(
+        TERM_LIST(`fl_slot c`, `undef_int_cell c`, `0:num`, xs, remaining),
+        FILL_OPEN);
+    thm step1 = trans_rule(fl_fill_at(c, xs, `SUC remaining`), opened);
+    thm cell_eq = apply_conversion(
+        rewrite_conv(THM_LIST(undef_int_cell_def, get_theorem_by_name("ADD_CLAUSES"))),
+        `undef_int_cell c (0 + LENGTH (xs:(int)list))`);
+    thm lift1 = beta_rule(ap_term_rule(
+        `\h:hprop. h ** fill_focus (fl_slot c) (undef_int_cell c) 0 xs remaining`,
+        cell_eq));
+    thm step2 = trans_rule(step1, lift1);
+    thm lift2 = beta_rule(ap_term_rule(
+        `\h:hprop. undef_data_at (c + &(LENGTH (xs:(int)list)) * sizeof Tint) Tint ** h`,
+        fl_fill_focus_at(c, xs, remaining)));
+    thm result = trans_rule(step2, sym_rule(lift2));
+    result = gen_rule(remaining, result);
+    result = gen_rule(xs, result);
+    return gen_rule(c, result);
+}
+)]];
+
+[[tc::global(
+thm FL_FILL_OPEN = prove_fl_fill_open();
+)]];
+
+[[tc::function(
+static thm prove_fl_fill_close(void) {
+    term c = `c:addr`;
+    term xs = `xs:(int)list`;
+    term remaining = `remaining:num`;
+    term v = `v:int`;
+    thm unfold_focus = fl_fill_focus_at(c, xs, remaining);
+    thm lift = beta_rule(ap_term_rule(
+        `\h:hprop. fl_slot c (LENGTH (xs:(int)list)) v ** h`, unfold_focus));
+    thm closed = ispecl_rule(
+        TERM_LIST(`fl_slot c`, `undef_int_cell c`, `0:num`, xs, remaining, v),
+        FILL_CLOSE);
+    closed = conv_rule(rewrite_conv(THM_LIST(get_theorem_by_name("ADD_CLAUSES"))), closed);
+    thm step = trans_rule(lift, closed);
+    thm result = trans_rule(step, sym_rule(fl_fill_at(c, `APPEND (xs:(int)list) [v]`, remaining)));
+    result = gen_rule(v, result);
+    result = gen_rule(remaining, result);
+    result = gen_rule(xs, result);
+    return gen_rule(c, result);
+}
+)]];
+
+[[tc::global(
+thm FL_FILL_CLOSE = prove_fl_fill_close();
+)]];
+
+[[tc::function(
+static thm prove_fl_fill_finish(void) {
+    term c = `c:addr`;
+    thm zero_cast = num_of_int_of_num_rule(`0:num`);
+    thm finish = ispecl_rule(
+        TERM_LIST(`fl_slot c`, `undef_int_cell c`, `0:num`,
+                  `REPLICATE (num_of_int 10i) (0i:int)`), FILL_FINISH);
+    finish = conv_rule(
+        land_conv(rand_conv(rewr_conv(sym_rule(zero_cast)))), finish);
+    thm step = trans_rule(
+        fl_fill_at(c, `REPLICATE (num_of_int 10i) (0i:int)`, `num_of_int 0i`),
+        finish);
+    thm result = trans_rule(step, sym_rule(fl_locks_at(c)));
+    return gen_rule(c, result);
+}
+)]];
+
+[[tc::global(
+thm FL_FILL_FINISH = prove_fl_fill_finish();
+)]];
+
+_Unsafe void fl_init(int *mi, int *ci)
+    [[tc::requires(`undef_data_at ci Tint`)]]
+    [[tc::ensures(`is_lock mi (fl_cell0 ci)`)]]
+{
+    *ci = 0;
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        apply_hconv_st(fl_cell0_fold_at(`ci__pre:addr`, `0i`));
+    )]];
+    [[tc::where(`RI:hprop`, `fl_cell0 ci__pre`)]]
+    spinlock_create((int *_Borrow)mi);
+}
+
+_Unsafe int fl_addref(int *mi, int *ci)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock mi (fl_cell0 ci)`, `is_lock gLockG__addr fl_unit`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock mi (fl_cell0 ci)`, `is_lock gLockG__addr fl_unit`,
+           `fact(__return == 0i)`)))]]
+{
+    spinlock_lock((int *_Borrow)mi);
+    [[tc::proof(apply_hconv_st(eq2ent(fl_cell0_at(`ci__pre:addr`)));)]];
+
+    int nd = __VERIFIER_nondet_int();
+    if (nd) {
+        spinlock_lock(&_Mut gLockG);
+        *ci = *ci + 1;
+        [[tc::where(`RI:hprop`, `fl_unit`)]]
+        spinlock_unlock(&_Mut gLockG);
+
+        spinlock_lock(&_Mut gLockG);
+        *ci = *ci - 1;
+        [[tc::where(`RI:hprop`, `fl_unit`)]]
+        spinlock_unlock(&_Mut gLockG);
+
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= n ==> 0i <= (n + 1i) - 1i`));
+            add_fact_st(int_arith_rule(`n <= 0i ==> (n + 1i) - 1i <= 0i`));
+            apply_hconv_st(fl_cell0_fold_at(`ci__pre:addr`, `(n + 1i) - 1i`));
+        )]];
+        [[tc::where(`RI:hprop`, `fl_cell0 ci__pre`)]]
+        spinlock_unlock((int *_Borrow)mi);
+    } else {
+        spinlock_lock(&_Mut gLockG);
+        int v = *ci;
+        if (!(v == 0)) {
+            reach_error();
+        }
+        [[tc::where(`RI:hprop`, `fl_unit`)]]
+        spinlock_unlock(&_Mut gLockG);
+
+        [[tc::proof(apply_hconv_st(fl_cell0_fold_at(`ci__pre:addr`, `n:int`));)]];
+        [[tc::where(`RI:hprop`, `fl_cell0 ci__pre`)]]
+        spinlock_unlock((int *_Borrow)mi);
+    }
+    return 0;
+}
+
+_Unsafe int fl_fun(int *x)
+    [[tc::requires(`flpre gLockG__addr x`)]]
+    [[tc::ensures(`flpost gLockG__addr x ** fact(__return == 0i)`)]]
+{
+    int i = 0;
+
+    [[tc::proof(apply_hconv_st(eq2ent(flpre_at(`gLockG__addr:addr`, `x__pre:addr`)));)]];
+
+    while (i < 10)
+        [[tc::invariant(`exists iv.
+        fl_locks x__pre **
+        is_lock gLockG__addr fl_unit **
+        data_at x__addr Tptr x__pre **
+        data_at i__addr Tint iv **
+        fact(0i <= iv) ** fact(iv <= 10i)`)]]
+    {
+        [[tc::proof(
+            thm step = ispecl_rule(
+                TERM_LIST(`x__pre:addr`, `iv:int`), FL_LOCKS_OPEN_CLOSE);
+            step = mp_rule(mp_rule(step, assume_rule(`0i <= iv`)),
+                           assume_rule(`iv < 10i`));
+            apply_hconv_st(eq2ent(step));
+        )]];
+
+        fl_addref(&x[10 + i], &x[i]);
+
+        [[tc::proof(
+            thm step = ispecl_rule(
+                TERM_LIST(`x__pre:addr`, `iv:int`), FL_LOCKS_OPEN_CLOSE);
+            step = mp_rule(mp_rule(step, assume_rule(`0i <= iv`)),
+                           assume_rule(`iv < 10i`));
+            apply_hconv_st(eq2ent(sym_rule(step)));
+        )]];
+
+        i++;
+    }
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gLockG__addr:addr`, `fl_unit`))));
+        apply_hconv_st(eq2ent(sym_rule(flpost_at(`gLockG__addr:addr`, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int fl_main(int *c, int *t1, int *t2)
+    [[tc::requires(`undef_int_array c 10i`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`fl_locks c`,
+           `is_lock gLockG__addr fl_unit`,
+           `flpost gLockG__addr c`,
+           `flpost_frozen gLockG__addr c`,
+           `fact(__return == 0i)`)))]]
+{
+    int i = 0;
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(TERM_LIST(`c__pre:addr`), FL_FILL_BEGIN));
+        thm zero_replicate = apply_conversion(
+            rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"),
+                                  get_theorem_by_name("REPLICATE"))),
+            `REPLICATE (num_of_int 0i) (0i:int)`);
+        thm lift1 = beta_rule(ap_term_rule(
+            `\xs:(int)list. fl_fill c__pre xs (num_of_int (10i - 0i))`,
+            zero_replicate));
+        thm zero_sub = int_arith_rule(`10i - 0i = 10i`);
+        thm lift2 = beta_rule(ap_term_rule(
+            `\rv:int. fl_fill c__pre ([]:(int)list) (num_of_int rv)`,
+            zero_sub));
+        thm entry_shape = trans_rule(lift1, lift2);
+        apply_hconv_st(eq2ent(sym_rule(entry_shape)));
+    )]];
+
+    while (i < 10)
+        [[tc::invariant(`exists iv.
+        fl_fill c__pre (REPLICATE (num_of_int iv) 0i) (num_of_int (10i - iv)) **
+        data_at c__addr Tptr c__pre **
+        data_at t1__addr Tptr t1__pre **
+        data_at t2__addr Tptr t2__pre **
+        data_at i__addr Tint iv **
+        fact(0i <= iv) ** fact(iv <= 10i)`)]]
+    {
+        [[tc::proof(
+            thm remaining_suc = int_arith_rule(`
+                iv < 10i ==> 10i - iv = (10i - (iv + 1i)) + 1i`);
+            substitute_st(mp_rule(remaining_suc, assume_rule(`iv < 10i`)));
+            thm suc_bridge = num_of_int_suc_rule(
+                `10i - (iv + 1i):int`,
+                mp_rule(int_arith_rule(`iv < 10i ==> 0i <= 10i - (iv + 1i)`),
+                        assume_rule(`iv < 10i`)));
+            substitute_st(suc_bridge);
+            thm step = ispecl_rule(
+                TERM_LIST(`c__pre:addr`, `REPLICATE (num_of_int iv) (0i:int)`,
+                          `num_of_int (10i - (iv + 1i))`),
+                FL_FILL_OPEN);
+            apply_hconv_st(eq2ent(step));
+            thm len_bridge = ispecl_rule(
+                TERM_LIST(`num_of_int iv:num`, `0i:int`),
+                get_theorem_by_name("LENGTH_REPLICATE"));
+            substitute_st(len_bridge);
+            thm cell_addr = ispecl_rule(
+                TERM_LIST(`c__pre:addr`, `sizeof Tint`, `iv:int`), FL_CELL_ADDRESS);
+            cell_addr = mp_rule(cell_addr, assume_rule(`0i <= iv`));
+            substitute_st(cell_addr);
+        )]];
+
+        fl_init(&c[10 + i], &c[i]);
+
+        [[tc::proof(
+            thm close = ispecl_rule(
+                TERM_LIST(`c__pre:addr`, `REPLICATE (num_of_int iv) (0i:int)`,
+                          `num_of_int (10i - (iv + 1i))`, `0i:int`),
+                FL_FILL_CLOSE);
+            thm len_addr = ispecl_rule(
+                TERM_LIST(`num_of_int iv:num`, `0i:int`),
+                get_theorem_by_name("LENGTH_REPLICATE"));
+            close = conv_rule(rewrite_conv(THM_LIST(len_addr)), close);
+            thm cell_addr2 = ispecl_rule(
+                TERM_LIST(`c__pre:addr`, `sizeof Tint`, `iv:int`), FL_CELL_ADDRESS);
+            cell_addr2 = mp_rule(cell_addr2, assume_rule(`0i <= iv`));
+            thm off_addr2 = ispecl_rule(
+                TERM_LIST(`c__pre:addr`, `sizeof Tint`, `10i`, `iv:int`),
+                FL_OFFSET_ADDRESS);
+            off_addr2 = mp_rule(off_addr2, assume_rule(`0i <= iv`));
+            close = conv_rule(rewrite_conv(THM_LIST(
+                fl_slot_def, off_addr2, cell_addr2,
+                get_theorem_by_name("ADD_CLAUSES"))),
+                close);
+            apply_hconv_st(eq2ent(close));
+            thm iv_suc = num_of_int_suc_rule(
+                `iv:int`, assume_rule(`0i <= iv`));
+            thm suc_add = arith_rule(
+                `SUC (num_of_int iv) = num_of_int iv + 1`);
+            thm iv_add = trans_rule(iv_suc, suc_add);
+            thm rep_add = ispecl_rule(
+                TERM_LIST(`num_of_int iv:num`, `1:num`, `0i:int`),
+                REPLICATE_ADD);
+            thm rep1 = apply_conversion(
+                rewrite_conv(THM_LIST(arith_rule(`1 = SUC 0`),
+                                      get_theorem_by_name("REPLICATE"))),
+                `REPLICATE 1 (0i:int)`);
+            thm lift_count = beta_rule(ap_term_rule(
+                `\k:num. REPLICATE k (0i:int)`, iv_add));
+            thm lift_tail = beta_rule(ap_term_rule(
+                `\l:(int)list. REPLICATE (num_of_int iv) (0i:int) ++ l`, rep1));
+            thm merge = trans_rule(trans_rule(lift_count, rep_add), lift_tail);
+            substitute_st(sym_rule(merge));
+        )]];
+
+        i++;
+    }
+
+    [[tc::proof(
+        substitute_st(int_arith_rule(`iv >= 10i ==> iv <= 10i ==> 10i - iv = 0i`));
+        thm len_10 = int_arith_rule(`iv >= 10i ==> iv <= 10i ==> iv = 10i`);
+        substitute_st(len_10);
+        thm finish = ispecl_rule(TERM_LIST(`c__pre:addr`), FL_FILL_FINISH);
+        apply_hconv_st(eq2ent(finish));
+    )]];
+
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        apply_hconv_st(eq2ent(sym_rule(fl_unit_def)));
+    )]];
+    [[tc::where(`RI:hprop`, `fl_unit`)]]
+    spinlock_create(&_Mut gLockG);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(TERM_LIST(`c__pre:addr`), FL_LOCKS_DUP));
+        apply_hconv_st(ispecl_rule(TERM_LIST(`c__pre:addr`), FL_LOCKS_DUP));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gLockG__addr:addr`, `fl_unit`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(flpre_at(`gLockG__addr:addr`, `c__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `flpre gLockG__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `flpost gLockG__addr`)]]
+    int c1 = thread_create(t1, fl_fun, c);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gLockG__addr:addr`, `fl_unit`)));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gLockG__addr:addr`, `fl_unit`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(flpre_at(`gLockG__addr:addr`, `c__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `flpre gLockG__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `flpost gLockG__addr`)]]
+    int c2 = thread_create(t2, fl_fun, c);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gLockG__addr:addr`, `fl_unit`)));
+    )]];
+
+    int j = 0;
+
+    while (j < 10)
+        [[tc::invariant(`exists jv c1v c2v iv.
+        fl_locks c__pre **
+        is_lock gLockG__addr fl_unit **
+        data_at c__addr Tptr c__pre **
+        data_at t1__addr Tptr t1__pre **
+        data_at t2__addr Tptr t2__pre **
+        thread_handle t1__pre (flpost gLockG__addr c__pre) **
+        thread_handle t2__pre (flpost gLockG__addr c__pre) **
+        data_at c1__addr Tint c1v **
+        data_at c2__addr Tint c2v **
+        data_at i__addr Tint 10i **
+        data_at j__addr Tint jv **
+        fact(iv >= 10i) ** fact(iv <= 10i) **
+        fact(0i <= jv) ** fact(jv <= 10i)`)]]
+    {
+        [[tc::proof(
+            thm step = ispecl_rule(
+                TERM_LIST(`c__pre:addr`, `jv:int`), FL_LOCKS_OPEN_CLOSE);
+            step = mp_rule(mp_rule(step, assume_rule(`0i <= jv`)),
+                           assume_rule(`jv < 10i`));
+            apply_hconv_st(eq2ent(step));
+        )]];
+
+        fl_addref(&c[10 + j], &c[j]);
+
+        [[tc::proof(
+            thm step = ispecl_rule(
+                TERM_LIST(`c__pre:addr`, `jv:int`), FL_LOCKS_OPEN_CLOSE);
+            step = mp_rule(mp_rule(step, assume_rule(`0i <= jv`)),
+                           assume_rule(`jv < 10i`));
+            apply_hconv_st(eq2ent(sym_rule(step)));
+            add_fact_st(int_arith_rule(`
+                0i <= jv ==> jv <= 10i ==> jv < 10i ==>
+                0i <= jv + 1i && jv + 1i <= 10i`));
+        )]];
+
+        j++;
+    }
+
+    int nd2 = __VERIFIER_nondet_int();
+    if (nd2) {
+        spinlock_lock(&_Mut gLockG);
+        int w = c[5];
+        c[5] = w + 1;
+        [[tc::where(`RI:hprop`, `fl_unit`)]]
+        spinlock_unlock(&_Mut gLockG);
+    }
+
+    thread_join(t1);
+    thread_join(t2);
+
+    [[tc::proof(
+        apply_hconv_st(flpost_split_at(`gLockG__addr:addr`, `c__pre:addr`));
+    )]];
+    return 0;
+}

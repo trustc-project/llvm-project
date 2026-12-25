@@ -1,0 +1,28 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include "arc.th"
+#include "sync/mutex.th"
+#include "trustc_safety.th"
+#include <assert.h>
+#include <stdio.h>
+
+_Owned struct SharedData {
+_Public:
+    Mutex mu;
+    int counter GUARDED_BY(mu);
+};
+
+_Safe int main(void) {
+    Arc<SharedData> arc = Arc<SharedData>::new((SharedData){.mu = Mutex::new(), .counter = 0});
+    const SharedData *_Borrow sd = arc.deref();
+    _Unsafe {
+        sd->mu.lock();
+        sd->counter = 42;
+        sd->mu.unlock();
+        assert(sd->counter == 42);
+        printf("arc_guarded_write: counter=%d PASS\n", sd->counter);
+    }
+    return 0;
+}

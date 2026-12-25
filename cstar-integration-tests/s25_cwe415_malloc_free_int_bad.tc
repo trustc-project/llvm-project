@@ -1,0 +1,15 @@
+// verify_all: expect-error=Cannot derive the precondition of function ms_free_int
+// Source: Juliet CWE415_Double_Free__malloc_free_int_01.c, the `_bad` sink.
+#include "alloc.th"
+
+_Unsafe int cwe415_malloc_free_int_bad(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+    struct ms_int_box *data;
+    data = (void *)0;
+    data = __move_to_raw(ms_malloc_int());
+    ms_free_int(__take_from_raw(data));
+    ms_free_int(__take_from_raw(data));
+    return 0;
+}

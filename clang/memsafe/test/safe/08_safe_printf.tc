@@ -1,0 +1,12 @@
+// safe_printf 的 fmt 在包装体内被 vprintf 解引用（头文件不插桩）：
+// 调用点注入 ms_load(fmt,0,1) 检查空指针/UAF/越界。
+// 字面量与 _Borrow 变量两种合法形态均应无误报。
+// （raw 指针无法隐式转 _Borrow，须显式 cast，见 uaf/08。）
+#include "trustc_safety.th"
+
+int main(void) {
+    safe_printf("literal %d\n", 1);
+    const char *_Borrow f = "borrowed\n";
+    safe_printf(f);
+    return 0;
+}

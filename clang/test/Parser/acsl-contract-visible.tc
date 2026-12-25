@@ -1,0 +1,14 @@
+// RUN: %clang_cc1 -fverify-acsl -fsyntax-only -verify -x tc %s
+
+// A contract on a definition cannot be seen by calls made before the
+// definition is parsed (Clang generates code function by function). Warn when
+// an earlier declaration exists, so the user can move the contract to it.
+
+int pre(int x);
+
+// expected-warning@+1 {{contract on this definition is not checked at call sites before it; declare it on a prototype}}
+/*@ requires x >= 5; */
+int pre(int x) { return x; }
+
+/*@ requires x >= 5; */
+int no_previous(int x) { return x; }

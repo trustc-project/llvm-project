@@ -1,0 +1,13 @@
+// safe_malloc 的块经 __move_to_raw 转普通指针后弃置（未 free）->
+// main 返回时应检出 memory-leak。（TC 静态检查不追踪 raw 指针，此路径合法。）
+#include "trustc_safety.th"
+
+int main(void) {
+    int *_Owned p = safe_malloc(1);
+    *p = 1;
+    _Unsafe {
+        int *raw = __move_to_raw(p);
+        (void)raw;   /* 弃置不释放 -> leak */
+    }
+    return 0;
+}

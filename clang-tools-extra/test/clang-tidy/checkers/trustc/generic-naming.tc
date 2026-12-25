@@ -1,0 +1,42 @@
+// RUN: %check_clang_tidy %s trustc-genericnaming %t
+
+// GL-01: 泛型 struct 的类型参数命名建议使用有意义的名称
+
+// ===== 违规：单字母类型参数名 =====
+
+struct Vec<T> {
+  // CHECK-MESSAGES: :[[@LINE-1]]:8: warning: generic type parameter 'T' should have a meaningful name [trustc-genericnaming]
+  T* data;
+  int len;
+};
+
+struct Pair<K, V> {
+  // CHECK-MESSAGES: :[[@LINE-1]]:8: warning: generic type parameter 'K' should have a meaningful name [trustc-genericnaming]
+  // CHECK-MESSAGES: :[[@LINE-2]]:8: warning: generic type parameter 'V' should have a meaningful name [trustc-genericnaming]
+  K key;
+  V value;
+};
+
+// ===== 正常：有意义的类型参数名 =====
+
+struct HashMap<KeyType, ValueType> {
+  KeyType* keys;
+  ValueType* values;
+  int size;
+};
+
+void test(void) {
+  struct Vec<int> v;
+  v.len = 0;
+
+  struct Pair<int, float> p;
+  p.key = 1;
+  p.value = 2.0f;
+
+  struct HashMap<int, float> map;
+  map.size = 0;
+
+  (void)v;
+  (void)p;
+  (void)map;
+}

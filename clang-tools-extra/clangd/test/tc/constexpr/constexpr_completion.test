@@ -1,0 +1,67 @@
+# RUN: clangd -lit-test < %s | FileCheck -strict-whitespace %s
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"clangd","capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}},"trace":"off"}}
+---
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"test:///main.tc","languageId":"tc","version":1,"text":"cons"}}}
+---
+# 场景1：全局作用域输入 "cons"
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":4}}}
+# CHECK:       "id": 1,
+# CHECK:       "insertText": "constexpr",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "kind": 14,
+# CHECK:       "label": " constexpr"
+---
+# 场景2：在变量声明前补全 "constexpr"
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":2},"contentChanges":[{"text":"cons int a = 5;"}]}}
+---
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":4}}}
+# CHECK:       "id": 2,
+# CHECK:       "insertText": "constexpr",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "kind": 14,
+# CHECK:       "label": " constexpr"
+---
+# 场景3：在函数声明前补全 "constexpr"
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":3},"contentChanges":[{"text":"cons int foo()"}]}}
+---
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":4}}}
+# CHECK:       "id": 3,
+# CHECK:       "insertText": "constexpr",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "kind": 14,
+# CHECK:       "label": " constexpr"
+---
+# 场景4：在成员函数前补全 "constexpr"
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":4},"contentChanges":[{"text":"cons int int::foo()"}]}}
+---
+{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":4}}}
+# CHECK:       "id": 4,
+# CHECK:       "insertText": "constexpr",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "kind": 14,
+# CHECK:       "label": " constexpr"
+---
+# 场景5：在泛型函数前补全 "constexpr"
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":5},"contentChanges":[{"text":"cons int foo<T>()"}]}}
+---
+{"jsonrpc":"2.0","id":5,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":4}}}
+# CHECK:       "id": 5,
+# CHECK:       "insertText": "constexpr",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "kind": 14,
+# CHECK:       "label": " constexpr"
+---
+# 场景6：在函数体内输入 "if" 补全 "if constexpr" 模式
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":6},"contentChanges":[{"text":"void foo() {\n  if\n}"}]}}
+---
+{"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":1,"character":4}}}
+# CHECK:       "id": 6,
+# CHECK:       "insertText": "if constexpr (${1:expression}) {\n$0\n}",
+# CHECK:       "insertTextFormat": 2,
+# CHECK:       "kind": 15,
+# CHECK:       "label": " if constexpr (expression) {statements}"
+---
+{"jsonrpc":"2.0","id":7,"method":"shutdown"}
+---
+{"jsonrpc":"2.0","method":"exit"}

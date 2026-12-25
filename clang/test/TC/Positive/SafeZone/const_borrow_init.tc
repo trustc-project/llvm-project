@@ -1,0 +1,59 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+// expected-no-diagnostics
+
+extern _Safe int inspect(const int *_Borrow p);
+
+_Safe int initialized(void) {
+  int x = 41;
+  const int *_Borrow a = &_Const x;
+  return inspect(a);
+}
+
+_Safe int assigned(void) {
+  int x;
+  x = 41;
+  return inspect(&_Const x);
+}
+
+_Safe int all_paths(int cond) {
+  int x;
+  if (cond)
+    x = 41;
+  else
+    x = 42;
+  return inspect(&_Const x);
+}
+
+_Safe int early_return(int cond) {
+  int x;
+  if (!cond)
+    return 0;
+  x = 41;
+  return inspect(&_Const x);
+}
+
+int ordinary(void) {
+  int x;
+  return inspect(&_Const x);
+}
+
+_Safe int unsafe_block(void) {
+  int x;
+  _Unsafe {
+    return inspect(&_Const x);
+  }
+}
+
+_Safe int unsafe_expr(void) {
+  int x;
+  return _Unsafe(inspect(&_Const x));
+}
+
+_Safe int unevaluated(void) {
+  int x;
+  return sizeof(&_Const x);
+}
+
+_Safe int parameter(int x) {
+  return inspect(&_Const x);
+}

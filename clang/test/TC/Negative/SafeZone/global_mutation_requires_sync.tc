@@ -1,0 +1,68 @@
+// RUN: %clang_cc1 -verify %s
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+#define PT_GUARDED_BY(x) __attribute__((pt_guarded_by(x)))
+#define EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
+
+_Owned struct Mutex {
+_Public:
+  int state;
+} __attribute__((capability("mutex")));
+
+_Safe void Mutex::lock(const This *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void Mutex::unlock(const This *_Borrow this)
+    __attribute__((release_capability(*this)));
+
+Mutex GLOBAL_MUTEX = { .state = 0 };
+int PLAIN_GLOBAL;
+
+struct Data {
+  int plain;
+  int values[2];
+};
+
+struct Data GLOBAL_DATA;
+
+void free(void *);
+
+_Owned struct PointerState {
+_Public:
+  int *_Owned pointee PT_GUARDED_BY(GLOBAL_MUTEX);
+  int *_Owned pointer_value GUARDED_BY(GLOBAL_MUTEX);
+  ~PointerState(PointerState this) {
+    free(__move_to_raw(this.pointee));
+    free(__move_to_raw(this.pointer_value));
+  }
+} __attribute__((tc_unsafe_sync));
+
+PointerState GLOBAL_POINTERS = {
+  .pointee = nullptr,
+  .pointer_value = nullptr,
+};
+
+_Safe void ordinary_global_writes_are_rejected(void) {
+  PLAIN_GLOBAL = 1; // expected-error {{cannot mutate global or static variable `PLAIN_GLOBAL` in the safe zone without an atomic or GUARDED_BY synchronization path}}
+  PLAIN_GLOBAL += 1; // expected-error {{cannot mutate global or static variable `PLAIN_GLOBAL` in the safe zone without an atomic or GUARDED_BY synchronization path}}
+  ++PLAIN_GLOBAL; // expected-error {{cannot mutate global or static variable `PLAIN_GLOBAL` in the safe zone without an atomic or GUARDED_BY synchronization path}}
+  PLAIN_GLOBAL--; // expected-error {{cannot mutate global or static variable `PLAIN_GLOBAL` in the safe zone without an atomic or GUARDED_BY synchronization path}}
+  GLOBAL_DATA.plain = 1; // expected-error {{cannot mutate global or static variable `GLOBAL_DATA` in the safe zone without an atomic or GUARDED_BY synchronization path}}
+  GLOBAL_DATA.values[0]++; // expected-error {{cannot mutate global or static variable `GLOBAL_DATA` in the safe zone without an atomic or GUARDED_BY synchronization path}}
+  int *_Borrow p = &_Mut PLAIN_GLOBAL; // expected-error {{cannot mutably borrow an unguarded global or static variable within the safe zone}}
+  (void)p;
+}
+
+void function_static_write_is_rejected(void) {
+  static int function_static;
+  _Safe {
+    function_static = 1; // expected-error {{cannot mutate global or static variable `function_static` in the safe zone without an atomic or GUARDED_BY synchronization path}}
+  }
+}
+
+_Safe void pointer_guard_annotations_do_not_cross_indirection(void)
+    EXCLUDES(GLOBAL_MUTEX) {
+  GLOBAL_MUTEX.lock();
+  // GUARDED_BY protects the pointer value, not memory reached through it.
+  *GLOBAL_POINTERS.pointer_value = 1; // expected-error {{cannot directly mutate program-owned global object `GLOBAL_POINTERS`}}
+  GLOBAL_MUTEX.unlock();
+}

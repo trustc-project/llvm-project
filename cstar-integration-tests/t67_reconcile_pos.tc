@@ -1,0 +1,77 @@
+// verify_all: expect-vcs=0
+#include "temporal/tla.th"
+
+[[tc::global(
+thm rc_trace_def = new_fun_definition(
+    `rc_trace (n:num) (i:num) : num = (if i <= n then n - i else 0)`);
+
+thm rc_esr_def = new_fun_definition(
+    `rc_esr (n:num) : bool =
+       tl_eventually (tl_always (tl_lift_state (\s:num. s = 0)))
+                     (rc_trace n)`);
+)]];
+
+[[tc::function(
+static thm prove_rc_esr(void) {
+  gnode root = gnode_new_with_ccl(`forall n:num. rc_esr n`);
+  gnode g = GEN_TAC(root, "n");
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      rc_esr_def, tl_eventually_def, tl_always_def, tl_lift_state_def)));
+  g = EXISTS_TAC(g, `n:num`);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(tl_suffix_def, rc_trace_def)));
+  g = GEN_TAC(g, "j");
+  RULE_TAC(g, arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RC_ESR = prove_rc_esr();
+
+thm rc_esr_int_def = cst_new_fun_definition(
+    "rc_esr_int",
+    `rc_esr_int (m:int) = rc_esr (num_of_int m)`,
+    `:int->bool`);
+
+thm RC_ESR3 = eq_mp_rule(
+    sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){`3i`, `m:int`}),
+                       rc_esr_int_def)),
+    spec_rule(`num_of_int 3i`, RC_ESR));
+)]];
+
+_Safe void reconcile_good(int *_Borrow svc, int *_Borrow cfg, int *_Borrow sts)
+  [[tc::params(`s0:int`, `c0:int`, `t0:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`data_at svc Tint s0`,
+          `data_at cfg Tint c0`,
+          `data_at sts Tint t0`)))]]
+  [[tc::ensures(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at svc__pre Tint 1i`,
+         `data_at cfg__pre Tint 1i`,
+         `data_at sts__pre Tint 1i`,
+         `fact(rc_esr_int 3i)`))))]]
+{
+  if (*svc != 1)
+  {
+    *svc = 1;
+  }
+  else
+  {
+  }
+
+  if (*cfg != 1)
+  {
+    *cfg = 1;
+  }
+  else
+  {
+  }
+
+  if (*sts != 1)
+  {
+    *sts = 1;
+  }
+  else
+  {
+  }
+
+  [[tc::proof(add_fact_st(RC_ESR3);)]];
+}

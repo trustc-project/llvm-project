@@ -1,0 +1,23 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -O0 -disable-O0-optnone -o - -x tc %s | FileCheck %s
+
+// Contract code inserted around a function must not mark the user code of a
+// function whose final block is empty. Such a function is common when its last
+// statement is an if with a return.
+
+void ends_with_if(int c) {
+  if (c)
+    return;
+}
+
+// CHECK-LABEL: define {{.*}} @ends_with_if(
+// CHECK-NOT: !tc.acsl.synthetic
+// CHECK-LABEL: define {{.*}} @with_contract(
+
+// The contract checks themselves stay marked as compiler-generated code.
+/*@ ensures \result > 0; */
+int with_contract(int x) { return x + 1; }
+
+// CHECK: call void @__ikos_ensures_assert(
+// CHECK-SAME: !tc.acsl.synthetic
+
+int main(void) { return with_contract(0); }

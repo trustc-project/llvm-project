@@ -1,0 +1,16 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Trait TR {
+  void print(This *_Borrow this);
+};
+
+void int::print(int *_Borrow this) {}
+
+_Impl _Trait TR for int;
+
+void test() {
+  int x = 10;
+  int *_Borrow r = &_Mut x;
+  _Trait TR *_Borrow p = r;
+  int *_Borrow px = (int *_Borrow)p; // expected-error {{incompatible _Borrow types, cannot cast '_Trait TR *' to 'int *_Borrow'}}
+}

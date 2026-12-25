@@ -1,0 +1,19 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+
+// __is_send 是 TYPE_TRAIT_1 → 返 bool,可在 _Requires 中使用
+_Owned struct Box<T> {
+_Public:
+    T value;
+
+    _Safe Box<T> Box<T>::new(T v) _Requires(__is_send(T)) {
+        return (Box<T>){ .value = v };
+    }
+};
+
+_Safe int test(void) {
+    Box<int> b = Box<int>::new(42);
+    (void)b;
+    return 0;
+}
+

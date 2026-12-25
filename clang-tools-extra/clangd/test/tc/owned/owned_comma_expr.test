@@ -1,0 +1,11 @@
+// RUN: cp %s %t.tc
+// RUN: not clangd --check=%t.tc 2>&1 | FileCheck %s
+
+int * _Owned initIPO();
+int f1() {
+	int * _Owned a = initIPO(), * _Owned b;
+	return 0;
+}
+
+// CHECK: [-Wcheck-memory-leak] Line 7: memory leak of value: `a`
+// CHECK: All checks completed, 1 errors

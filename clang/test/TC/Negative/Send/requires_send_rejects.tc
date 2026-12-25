@@ -1,0 +1,35 @@
+// RUN: %clang_cc1 -verify %s
+//
+// Negative: 受 _Requires(__is_send(T)) 约束的泛型 new,对各类 !Send 类型实例化必失败。
+// 覆盖 Send 拒绝路径:裸指针字段 / _NOT_SEND 否定担保 / 可写借用字段。
+
+#define _NOT_SEND __attribute__((tc_not_send))
+
+_Owned struct Box<T> {   // expected-note 3 {{in instantiation of template class}}
+_Public:
+    T value;
+    _Safe Box<T> Box<T>::new(T v) _Requires(__is_send(T)) {  // expected-error 3 {{constraints not satisfied for function template}}
+        return (Box<T>){ .value = v };
+    }
+};
+
+struct RawHolder      { int *p; };                 // 裸指针 -> !Send
+struct ForcedNotSend  { int a; } _NOT_SEND;        // 否定担保 -> !Send
+struct MutBorrowHolder{ int *_Borrow p; };         // 可写借用 -> !Send
+
+int test_raw(void) {
+    struct RawHolder h; _Unsafe { h.p = (int *)0; }
+    Box<struct RawHolder> b = Box<struct RawHolder>::new(h);  // expected-error{{no member named}}
+    (void)b; return 0;
+}
+int test_not_send(void) {
+    struct ForcedNotSend h = { .a = 1 };
+    Box<struct ForcedNotSend> b = Box<struct ForcedNotSend>::new(h);  // expected-error{{no member named}}
+    (void)b; return 0;
+}
+_Safe int test_mut_borrow(void) {
+    int local = 0;
+    struct MutBorrowHolder h = { .p = &_Mut local };
+    Box<struct MutBorrowHolder> b = Box<struct MutBorrowHolder>::new(h);  // expected-error{{no member named}}
+    _Unsafe { (void)b; } return 0;
+}

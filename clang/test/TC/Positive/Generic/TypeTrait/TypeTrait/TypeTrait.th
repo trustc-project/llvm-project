@@ -1,0 +1,23 @@
+#ifndef _TYPE_TRAIT_HTC
+#define _TYPE_TRAIT_HTC
+
+#include<stdio.h>
+#include "tc_type_traits.th"
+
+struct S<T> { T a; };
+void struct S<T>::foo(struct S<T>* this) {
+    if (is_integral<T>()) {
+        printf("integral\n");
+    } else {
+        printf("not integral\n");
+    }
+}
+
+void bar<T>() {
+    if (is_integral<T>()) {
+        printf("integral\n");
+    } else {
+        printf("not integral\n");
+    }
+}
+#endif /* TypeTrait.th */

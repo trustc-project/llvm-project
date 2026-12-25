@@ -1,0 +1,19 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -debug-info-kind=line-tables-only -o - -x tc %s | FileCheck %s
+
+// A directly recursive function with a precondition: the call-site check binds
+// the callee parameters to temporary slots, and must restore the caller's own
+// parameter bindings afterwards.
+// CHECK: define {{.*}} @fact(
+// CHECK: call void @__ikos_requires_assert(
+// The recursive call still passes n - 1 computed from the parameter.
+// CHECK: sub nsw i32
+// CHECK: call i32 @fact(
+// CHECK: ret i32
+/*@ requires n >= 0; */
+int fact(int n) {
+  if (n == 0)
+    return 1;
+  return n * fact(n - 1);
+}
+
+int main(void) { return fact(3); }

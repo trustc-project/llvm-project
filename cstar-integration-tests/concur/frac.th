@@ -1,0 +1,51 @@
+#pragma once
+
+#include "../userlib_v3/veriftime.th"
+
+[[tc::global(
+int _real = cst_add_type_to_header("real", 0);
+int _real_of_num = cst_add_const_to_header(`real_of_num`);
+int _real_lt = cst_add_const_to_header(`real_lt`);
+int _real_le = cst_add_const_to_header(`real_le`);
+int _real_add = cst_add_const_to_header(`real_add`);
+
+thm frac_zero_def =
+    cst_new_fun_definition("frac_zero", `frac_zero = real_of_num 0`, `:real`);
+thm frac_one_def =
+    cst_new_fun_definition("frac_one", `frac_one = real_of_num 1`, `:real`);
+
+int _daf = (new_const("data_at_frac_int", `:addr->int->real->hprop`), 0);
+int _daf_hdr =
+    cst_add_const_to_header(`data_at_frac_int:addr->int->real->hprop`);
+
+thm frac_pos_add = rewrite_rule(
+    THM_LIST(sym_rule(frac_zero_def)),
+    real_arith_rule(`real_of_num 0 < (p:real) ==> real_of_num 0 < (q:real)
+                     ==> real_of_num 0 < p + q`));
+
+thm frac_full = new_axiom(`
+    !(a:addr) (v:int). data_at_frac_int a v frac_one -|- data_at a Tint v`);
+
+thm frac_split = new_axiom(`
+    !(a:addr) (v:int) (p:real) (q:real).
+        frac_zero < p && frac_zero < q && p + q <= frac_one
+        ==> (data_at_frac_int a v (p + q) -|-
+             data_at_frac_int a v p ** data_at_frac_int a v q)`);
+
+thm frac_agree = new_axiom(`
+    !(a:addr) (v:int) (w:int) (p:real) (q:real).
+        data_at_frac_int a v p ** data_at_frac_int a w q |--
+        data_at_frac_int a v p ** data_at_frac_int a w q ** fact(v == w)`);
+
+thm frac_ok = new_axiom(`
+    !(a:addr) (v:int) (p:real).
+        data_at_frac_int a v p |--
+        data_at_frac_int a v p ** fact(frac_zero < p) ** fact(p <= frac_one)`);
+)]];
+
+
+_Safe int frac_load_int(int *_Borrow a)
+    [[tc::params(`v:int`, `p:real`)]]
+    [[tc::requires(bool_calls_for_qcp(`fact(frac_zero < p) ** data_at_frac_int a v p`))]]
+    [[tc::ensures(`data_at_frac_int a v p ** fact(__return == v)`)]]
+;

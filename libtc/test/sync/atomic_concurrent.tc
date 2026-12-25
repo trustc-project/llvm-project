@@ -1,0 +1,81 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "arc.th"
+#include "sync/atomic.th"
+#include "sync/send_sync.th"
+#include "thread.th"
+#include "trustc_safety.th"
+#include <assert.h>
+#include <stdio.h>
+
+#define LOOP 100000
+
+_Owned struct AtomicArg {
+_Public:
+    Arc<AtomicI32> a;
+};
+
+int atomic_inc(AtomicArg arg) {
+    const AtomicI32 *_Borrow c = arg.a.deref();
+    for (int i = 0; i < LOOP; i = i + 1) {
+        c->fetch_add(1, RmwRelaxed);
+    }
+    return 0;
+}
+
+_Safe int main(void) {
+    TC_REQUIRE_SEND(AtomicI32);
+    TC_REQUIRE_SYNC(AtomicI32);
+    _Unsafe { printf("=== Part 1: _Send + _Sync static assert PASS ===\n"); }
+
+    {
+        AtomicI32 c = AtomicI32::new(0);
+        int old1 = c.fetch_add(5, RmwRelaxed);
+        int old2 = c.fetch_add(3, RmwRelaxed);
+        int old3 = c.fetch_sub(2, RmwRelaxed);
+        c.store(100, StoreRelease);
+        int after_store = c.load(LoadAcquire);
+        _Unsafe {
+            printf("  fetch_add old=%d,%d (expect 0,5)\n", old1, old2);
+            printf("  fetch_sub old=%d (expect 8)\n", old3);
+            printf("  load after store=%d (expect 100)\n", after_store);
+            assert(old1 == 0 && old2 == 5 && old3 == 8 && after_store == 100);
+        }
+
+        // Compile and execute every order admitted by each operation-specific
+        // type. Zero-delta RMW operations preserve the tested value.
+        (void)c.load(LoadRelaxed);
+        (void)c.load(LoadConsume);
+        (void)c.load(LoadAcquire);
+        (void)c.load(LoadSeqCst);
+        c.store(100, StoreRelaxed);
+        c.store(100, StoreRelease);
+        c.store(100, StoreSeqCst);
+        (void)c.fetch_add(0, RmwRelaxed);
+        (void)c.fetch_add(0, RmwConsume);
+        (void)c.fetch_add(0, RmwAcquire);
+        (void)c.fetch_add(0, RmwRelease);
+        (void)c.fetch_add(0, RmwAcqRel);
+        (void)c.fetch_add(0, RmwSeqCst);
+        _Unsafe { printf("=== Part 2: operation-specific order matrix PASS ===\n"); }
+    }
+
+    {
+        Arc<AtomicI32> shared = Arc<AtomicI32>::new(AtomicI32::new(0));
+        Thread<AtomicArg, int> t1 = result_unwrap(Thread<AtomicArg, int>::new(atomic_inc, (AtomicArg){ .a = shared.clone() }));
+        Thread<AtomicArg, int> t2 = result_unwrap(Thread<AtomicArg, int>::new(atomic_inc, (AtomicArg){ .a = shared.clone() }));
+        result_unwrap(t1.join());
+        result_unwrap(t2.join());
+        const AtomicI32 *_Borrow c = shared.deref();
+        int v = c->load(LoadSeqCst);
+        _Unsafe {
+            printf("  cross-thread result=%d expected=%d %s\n", v, LOOP*2, v==LOOP*2?"PASS":"FAIL");
+            assert(v == LOOP * 2);
+        }
+        _Unsafe { printf("=== Part 3: cross-thread concurrent PASS ===\n"); }
+    }
+
+    _Unsafe { printf("=== ALL AtomicI32 tests passed ===\n"); }
+    return 0;
+}

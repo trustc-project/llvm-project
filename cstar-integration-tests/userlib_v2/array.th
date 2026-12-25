@@ -1,0 +1,106 @@
+#pragma once
+
+#include "common.th"
+#include "pure_lists.th"
+
+[[tc::function(
+thm mk_open_cell(void) {
+  thm h1 = assume_rule(`0i <= (i:int)`);
+  thm h2 = assume_rule(`(i:int) < n`);
+  thm h3 = assume_rule(`ilength (vs:(int)list) == n`);
+  thm i_le_n = match_mp_rule(int_arith_rule(`(i:int) < n ==> i <= n`), h2);
+  thm n_le_il = match_mp_rule(int_arith_rule(`(n:int) == ilength (vs:(int)list) ==> n <= ilength vs`), sym_rule(h3));
+  thm i_lt_il = mp_rule(match_mp_rule(int_arith_rule(`(i:int) < n ==> n <= ilength (vs:(int)list) ==> i < ilength vs`), h2), n_le_il);
+  thm div_ent = eq2ent(mp_rule(mp_rule(mp_rule(spec_rule(`(i:int)`, spec_rule(`(vs:(int)list)`, spec_rule(`(n:int)`, spec_rule(`(ty:ctype)`, spec_rule(`(p:int)`, get_theorem_by_name("array_at_divide")))))), h1), i_le_n), h3));
+  thm sc1 = mp_rule(mp_rule(mp_rule(spec_rule(`vs:(int)list`, spec_rule(`(n:int)`, spec_rule(`(i:int)`, mk_sublist_cons()))), h1), h2), n_le_il);
+  thm div2 = conv_rule(rewrite_conv(THM_LIST(sc1)), div_ent);
+  thm sf = mp_rule(spec_rule(`sublist (i + 1i) (n:int) (vs:(int)list)`, spec_rule(`inth (i:int) (vs:(int)list)`, spec_rule(`(n:int) - i`, spec_rule(`(ty:ctype)`, spec_rule(`(p:int) + i * sizeof ty`, get_theorem_by_name("array_at_split_first")))))), match_mp_rule(int_arith_rule(`(i:int) < n ==> n - i >= 1i`), h2));
+  thm frame = mp_rule(spec_rule(`array_at p ty i (sublist 0i (i:int) (vs:(int)list))`, spec_rule(`data_at (p + i * sizeof ty) ty (inth (i:int) (vs:(int)list)) ** array_at ((p + i * sizeof ty) + sizeof ty) ty ((n - i) - 1i) (sublist (i + 1i) (n:int) (vs:(int)list))`, spec_rule(`array_at (p + i * sizeof ty) ty (n - i) (inth (i:int) (vs:(int)list) :: sublist (i + 1i) (n:int) (vs:(int)list))`, get_theorem_by_name("hsep_cancel_left")))), sf);
+  thm fin = mp_rule(mp_rule(spec_rule(`array_at p ty i (sublist 0i (i:int) (vs:(int)list)) ** (data_at (p + i * sizeof ty) ty (inth (i:int) (vs:(int)list)) ** array_at ((p + i * sizeof ty) + sizeof ty) ty ((n - i) - 1i) (sublist (i + 1i) (n:int) (vs:(int)list)))`, spec_rule(`array_at p ty i (sublist 0i (i:int) (vs:(int)list)) ** array_at (p + i * sizeof ty) ty (n - i) (inth (i:int) (vs:(int)list) :: sublist (i + 1i) (n:int) (vs:(int)list))`, spec_rule(`array_at p ty n vs`, get_theorem_by_name("hentail_trans")))), div2), frame);
+  thm eq1 = spec_rule(`(ty:ctype)`, spec_rule(`(i:int)`, spec_rule(`(p:int)`, mk_addr_step())));
+  thm eq2 = spec_rule(`(i:int)`, spec_rule(`(n:int)`, mk_len_step()));
+  thm fin2 = conv_rule(rewrite_conv(THM_LIST(eq1, eq2)), fin);
+  return close_implication(`!p ty n (vs:(int)list) i. 0i <= i ==> i < n ==> ilength vs == n ==> (array_at p ty n vs |-- array_at p ty i (sublist 0i i vs) ** data_at (p + i * sizeof ty) ty (inth i vs) ** array_at (p + (i + 1i) * sizeof ty) ty (n - (i + 1i)) (sublist (i + 1i) n vs))`, fin2);
+}
+)]];
+
+[[tc::function(
+thm mk_close_cell(void) {
+  thm h1 = assume_rule(`0i <= (i:int)`);
+  thm h2 = assume_rule(`(i:int) < n`);
+  thm h3 = assume_rule(`ilength (vs:(int)list) == n`);
+  thm n_le_il = match_mp_rule(int_arith_rule(`(n:int) == ilength (vs:(int)list) ==> n <= ilength vs`), sym_rule(h3));
+  thm i_le_il = mp_rule(match_mp_rule(int_arith_rule(`(i:int) < n ==> n <= ilength (vs:(int)list) ==> i <= ilength vs`), h2), n_le_il);
+  thm i_lt_il = mp_rule(match_mp_rule(int_arith_rule(`(i:int) < n ==> n <= ilength (vs:(int)list) ==> i < ilength vs`), h2), n_le_il);
+  thm ip1_nonneg = match_mp_rule(int_arith_rule(`0i <= (i:int) ==> 0i <= i + 1i`), h1);
+  thm ip1_le_n = match_mp_rule(int_arith_rule(`(i:int) < n ==> i + 1i <= n`), h2);
+  thm m = spec_rule(`sublist 0i (i:int) (vs:(int)list)`, spec_rule(`(v:int)`, spec_rule(`(i:int)`, spec_rule(`(ty:ctype)`, spec_rule(`(p:int)`, get_theorem_by_name("array_at_merge_last"))))));
+  thm frame = mp_rule(spec_rule(`array_at (p + (i + 1i) * sizeof ty) ty (n - (i + 1i)) (sublist (i + 1i) (n:int) (vs:(int)list))`, spec_rule(`array_at p ty (i + 1i) (sublist 0i (i:int) (vs:(int)list) ++ [(v:int)])`, spec_rule(`array_at p ty i (sublist 0i (i:int) (vs:(int)list)) ** data_at (p + i * sizeof ty) ty v`, get_theorem_by_name("hsep_cancel_right")))), m);
+  thm l1 = mp_rule(mp_rule(spec_rule(`vs:(int)list`, spec_rule(`i:int`, mk_ilength_sublist())), h1), i_le_il);
+  thm l2 = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("ILENGTH_DEF"), int_arith_rule(`1i + 0i == 1i`))), `ilength [(v:int)]`);
+  thm l3 = conv_rule(rewrite_conv(THM_LIST(l1, l2)), apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("ILENGTH_APPEND"))), `ilength (sublist 0i (i:int) (vs:(int)list) ++ [(v:int)])`));
+  thm l4 = mp_rule(mp_rule(mp_rule(spec_rule(`vs:(int)list`, spec_rule(`(n:int)`, spec_rule(`(i:int) + 1i`, mk_sublist_length()))), ip1_nonneg), ip1_le_n), n_le_il);
+  thm d2 = spec_rule(`sublist (i + 1i) (n:int) (vs:(int)list)`, spec_rule(`sublist 0i (i:int) (vs:(int)list) ++ [(v:int)]`, spec_rule(`(n:int) - (i + 1i)`, spec_rule(`(i:int) + 1i`, spec_rule(`(ty:ctype)`, spec_rule(`(p:int)`, get_theorem_by_name("array_at_divide2")))))));
+  thm d2mp = mp_rule(mp_rule(d2, l3), l4);
+  thm d2b = eq2ent(sym_rule(d2mp));
+  thm fin = mp_rule(mp_rule(spec_rule(`array_at p ty ((i + 1i) + (n - (i + 1i))) ((sublist 0i (i:int) (vs:(int)list) ++ [(v:int)]) ++ sublist (i + 1i) (n:int) (vs:(int)list))`, spec_rule(`array_at p ty (i + 1i) (sublist 0i (i:int) (vs:(int)list) ++ [(v:int)]) ** array_at (p + (i + 1i) * sizeof ty) ty (n - (i + 1i)) (sublist (i + 1i) (n:int) (vs:(int)list))`, spec_rule(`(array_at p ty i (sublist 0i (i:int) (vs:(int)list)) ** data_at (p + i * sizeof ty) ty v) ** array_at (p + (i + 1i) * sizeof ty) ty (n - (i + 1i)) (sublist (i + 1i) (n:int) (vs:(int)list))`, get_theorem_by_name("hentail_trans")))), frame), d2b);
+  thm assoc = spec_rule(`array_at (p + (i + 1i) * sizeof ty) ty (n - (i + 1i)) (sublist (i + 1i) (n:int) (vs:(int)list))`, spec_rule(`data_at (p + i * sizeof ty) ty v`, spec_rule(`array_at p ty i (sublist 0i (i:int) (vs:(int)list))`, get_theorem_by_name("hsep_assoc"))));
+  thm eq_total = int_arith_rule(`((i:int) + 1i) + (n - (i + 1i)) == n`);
+  thm rp = mp_rule(mp_rule(spec_rule(`vs:(int)list`, spec_rule(`(v:int)`, spec_rule(`(i:int)`, mk_replace_inth_split()))), h1), i_lt_il);
+  thm sublist_n = apply_conversion(rewrite_conv(THM_LIST(sym_rule(h3))), `sublist (i + 1i) (n:int) (vs:(int)list)`);
+  thm rlist = apply_conversion(rewrite_conv(THM_LIST(sym_rule(ispec_rule(`sublist (i + 1i) (n:int) (vs:(int)list)`, ispec_rule(`[(v:int)]`, ispec_rule(`sublist 0i (i:int) (vs:(int)list)`, get_theorem_by_name("APPEND_ASSOC"))))), sublist_n, rp)), `(sublist 0i (i:int) (vs:(int)list) ++ [(v:int)]) ++ sublist (i + 1i) (n:int) (vs:(int)list)`);
+  thm fin2 = conv_rule(rewrite_conv(THM_LIST(assoc, eq_total, rlist)), fin);
+  return close_implication(`!p ty n (vs:(int)list) i v. 0i <= i ==> i < n ==> ilength vs == n ==> (array_at p ty i (sublist 0i i vs) ** data_at (p + i * sizeof ty) ty v ** array_at (p + (i + 1i) * sizeof ty) ty (n - (i + 1i)) (sublist (i + 1i) n vs) |-- array_at p ty n (replace_inth i v vs))`, fin2);
+}
+)]];
+
+[[tc::function(
+thm mk_begin_fill(void) {
+  thm eq1 = int_arith_rule(`(p:int) + 0i * sizeof ty == p`);
+  thm eq2 = int_arith_rule(`(n:int) - 0i == n`);
+  thm aeq = sym_rule(apply_conversion(rewrite_conv(THM_LIST(eq1, eq2)), `undef_array_at (p + 0i * sizeof ty) ty (n - 0i)`));
+  thm z1 = mp_rule(mp_rule(spec_rule(`[]:(int)list`, spec_rule(`0i:int`, spec_rule(`(ty:ctype)`, spec_rule(`(p:int)`, get_theorem_by_name("array_at_zero"))))), refl_rule(`0i:int`)), refl_rule(`[]:(int)list`));
+  thm emp_eq = sym_rule(z1);
+  term X = parse_term("undef_array_at (p + 0i * sizeof ty) ty (n - 0i)");
+  thm unit_eq = sym_rule(spec_rule(X, get_theorem_by_name("hsep_hemp_left")));
+  thm bin = mk_binop_rule(get_hconj(), emp_eq, refl_rule(X));
+  return close_implication(`!p ty n. undef_array_at p ty n |-- array_at p ty 0i [] ** undef_array_at (p + 0i * sizeof ty) ty (n - 0i)`, eq2ent(trans_rule(aeq, trans_rule(unit_eq, bin))));
+}
+)]];
+
+[[tc::function(
+thm mk_open_fill_cell(void) {
+  thm raw = spec_rule(`(n:int) - iv`, spec_rule(`(ty:ctype)`, spec_rule(`(p:int) + iv * sizeof ty`, get_theorem_by_name("undef_array_at_split_first"))));
+  thm eq1 = spec_rule(`(ty:ctype)`, spec_rule(`(iv:int)`, spec_rule(`(p:int)`, mk_addr_step())));
+  thm eq2 = spec_rule(`(iv:int)`, spec_rule(`(n:int)`, mk_len_step()));
+  thm raw2 = conv_rule(rewrite_conv(THM_LIST(eq1, eq2)), raw);
+  return close_implication(`!p ty n iv. (n:int) - iv >= 1i ==> (undef_array_at (p + iv * sizeof ty) ty (n - iv) |-- undef_data_at (p + iv * sizeof ty) ty ** undef_array_at (p + (iv + 1i) * sizeof ty) ty (n - (iv + 1i)))`, undisch_rule(raw2));
+}
+)]];
+
+[[tc::function(
+thm mk_close_fill_cell(void) {
+  thm m = spec_rule(`pl:(int)list`, spec_rule(`(v:int)`, spec_rule(`(iv:int)`, spec_rule(`(ty:ctype)`, spec_rule(`(p:int)`, get_theorem_by_name("array_at_merge_last"))))));
+  return close_implication(`!p ty iv (pl:(int)list) v. array_at p ty iv pl ** data_at (p + iv * sizeof ty) ty v |-- array_at p ty (iv + 1i) (pl ++ [v])`, m);
+}
+)]];
+
+[[tc::function(
+thm mk_finish_fill(void) {
+  thm h_eq = assume_rule(`(iv:int) == n`);
+  thm a_eq = apply_conversion(rewrite_conv(THM_LIST(h_eq)), `array_at p ty iv pl`);
+  thm b_eq2 = trans_rule(apply_conversion(rewrite_conv(THM_LIST(h_eq)), `undef_array_at (p + iv * sizeof ty) ty (n - iv)`), mp_rule(spec_rule(`(n:int) - n`, spec_rule(`(ty:ctype)`, spec_rule(`(p:int) + n * sizeof ty`, get_theorem_by_name("undef_array_at_zero")))), int_arith_rule(`(n:int) - n == 0i`)));
+  thm bin = mk_binop_rule(get_hconj(), a_eq, b_eq2);
+  thm unit = spec_rule(`array_at p ty n pl`, get_theorem_by_name("hsep_hemp_right"));
+  return close_implication(`!p ty n iv (pl:(int)list). (iv:int) == n ==> (array_at p ty iv pl ** undef_array_at (p + iv * sizeof ty) ty (n - iv) |-- array_at p ty n pl)`, eq2ent(trans_rule(bin, unit)));
+}
+)]];
+
+[[tc::global(
+thm open_cell = mk_open_cell();
+thm close_cell = mk_close_cell();
+thm begin_fill = mk_begin_fill();
+thm open_fill_cell = mk_open_fill_cell();
+thm close_fill_cell = mk_close_fill_cell();
+thm finish_fill = mk_finish_fill();
+)]];

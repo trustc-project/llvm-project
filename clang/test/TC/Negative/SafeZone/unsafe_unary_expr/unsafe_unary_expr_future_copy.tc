@@ -1,0 +1,27 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+// REQUIRES: ENABLE_TC_FUTURE
+
+// With ENABLE_TC_FUTURE, [] operator on raw pointers is forbidden
+
+int main(void) {
+  int a = 0;
+  int *b = &a;
+  _Safe {
+    ++a;          // ok: ++ on integers is allowed
+    --a;          // ok: -- on integers is allowed
+    int c = *b;   // expected-error {{'*' operator is forbidden in the safe zone}}
+    // With ENABLE_TC_FUTURE, [] operator on raw pointers is forbidden
+    int d = b[0]; // expected-error {{'[]' operator is forbidden in the safe zone}}
+    int x = 0;
+    const int *_Borrow cb = &_Const x;
+    int y = *cb;
+    int *_Borrow mb = &_Mut x;
+    int z = ++*mb; // ok: ++ on dereferenced _Borrow pointer is allowed
+    int w = *mb++; //#1
+    int * p = &x; // expected-error {{'&' operator is forbidden in the safe zone}}
+  }
+  return 0;
+}
+
+// expected-error@#1 {{'++' operator is forbidden in the safe zone}}
+// expected-error@#1 {{invalid argument type 'int *_Borrow' to unary expression}}

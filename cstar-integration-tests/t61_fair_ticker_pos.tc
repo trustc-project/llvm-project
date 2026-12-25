@@ -1,0 +1,63 @@
+// verify_all: expect-vcs=0
+#include "temporal/tla.th"
+
+[[tc::global(
+thm ft_ctr_def = new_fun_definition(
+    `ft_ctr (i:num) : num = i`);
+)]];
+
+[[tc::function(
+static thm prove_ft_ctr_fair(void) {
+  gnode root = gnode_new_with_ccl(`ft_fair ft_ctr`);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(ft_fair_def, ft_ctr_def)));
+  g = GEN_TAC(g, "k");
+  g = EXISTS_TAC(g, `1`);
+  RULE_TAC(g, arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FT_CTR_FAIR = prove_ft_ctr_fair();
+
+thm ft_reaches_int_def = cst_new_fun_definition(
+    "ft_reaches_int",
+    `ft_reaches_int (m:int) =
+       tl_eventually (ft_above (num_of_int m)) ft_ctr`,
+    `:int->bool`);
+
+thm FT_REACHES_CTR = mp_rule(
+    specl_rule(TERM_LIST(`ft_ctr`, `num_of_int 5i`), FT_REACHES),
+    FT_CTR_FAIR);
+
+thm FT_REACHES5 = eq_mp_rule(
+    sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){`5i`, `m:int`}),
+                       ft_reaches_int_def)),
+    FT_REACHES_CTR);
+)]];
+
+_Safe int ft_tick(int *_Borrow c)
+  [[tc::params(`v:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`data_at c Tint v`,
+          `fact(0i <= v)`,
+          `fact(v <= 1000i)`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`data_at c__pre Tint (v + 1i)`,
+         `fact(__return == v + 1i)`)))]]
+{
+  *c = *c + 1;
+  return *c;
+}
+
+_Safe void ft_drive(int *_Borrow c)
+  [[tc::requires(`data_at c Tint 0i`)]]
+  [[tc::ensures(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at c__pre Tint 5i`,
+         `fact(ft_reaches_int 5i)`))))]]
+{
+  ft_tick(c);
+  ft_tick(c);
+  ft_tick(c);
+  ft_tick(c);
+  ft_tick(c);
+
+  [[tc::proof(add_fact_st(FT_REACHES5);)]];
+}

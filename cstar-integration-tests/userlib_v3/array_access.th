@@ -1,0 +1,76 @@
+#pragma once
+
+#include "array.th"
+
+[[tc::global(
+static int _ARRAY_ACCESS_QCP =
+    install_array_qcp_interface();
+)]];
+
+_Unsafe void store_char_array_cell(char *p, int i, char new_value)
+  [[tc::params(`xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`char_array p xs`,
+          `fact(0i <= i)`,
+          `fact(i < &(LENGTH (xs:(int)list)))`)))]]
+  [[tc::ensures(`char_array p (list_update (num_of_int i) new_value xs)`)]]
+{
+  [[tc::proof(
+    open_char_array(`p__pre:addr`, `i__pre:int`);
+  )]];
+  p[i] = new_value;
+  [[tc::proof(
+    close_char_array_write(`p__pre:addr`, `i__pre:int`);
+  )]];
+}
+
+_Unsafe int load_int_array_cell(int *p, int i)
+  [[tc::params(`xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`int_array p xs`,
+          `fact(0i <= i)`,
+          `fact(i < &(LENGTH (xs:(int)list)))`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`int_array p xs`,
+         `fact(__return = EL (num_of_int i) (xs:(int)list))`)))]]
+{
+  [[tc::proof(
+    open_int_array(`p__pre:addr`, `i__pre:int`);
+  )]];
+  int value = p[i];
+  [[tc::proof(
+    close_int_array_read(`p__pre:addr`, `i__pre:int`);
+  )]];
+  return value;
+}
+
+_Unsafe int load_int_span_cell(int *p, int i)
+  [[tc::params(`q:addr`, `xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`int_span p q xs`,
+          `fact(0i <= i)`,
+          `fact(i < &(LENGTH (xs:(int)list)))`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`int_span p q xs`,
+         `fact(__return = EL (num_of_int i) (xs:(int)list))`)))]]
+{
+  [[tc::proof(
+    open_int_span(`p__pre:addr`, `q:addr`, `i__pre:int`);
+  )]];
+  int value = p[i];
+  [[tc::proof(
+    close_int_span_read(`p__pre:addr`, `q:addr`, `i__pre:int`);
+  )]];
+  return value;
+}
+
+_Unsafe void store_int_span_cell(int *p, int i, int new_value)
+  [[tc::params(`q:addr`, `xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`int_span p q xs`,
+          `fact(0i <= i)`,
+          `fact(i < &(LENGTH (xs:(int)list)))`)))]]
+  [[tc::ensures(`int_span p q (list_update (num_of_int i) new_value xs)`)]]
+{
+  [[tc::proof(
+    open_int_span(`p__pre:addr`, `q:addr`, `i__pre:int`);
+  )]];
+  p[i] = new_value;
+  [[tc::proof(
+    close_int_span_write(`p__pre:addr`, `q:addr`, `i__pre:int`);
+  )]];
+}

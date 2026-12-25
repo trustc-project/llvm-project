@@ -1,0 +1,29 @@
+// verify_all: expect-vcs=0
+#include "temporal/tick.th"
+
+_Safe void helper_good(int level)
+  [[tc::params(`b:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`tk_fuel b`,
+          `fact(0i <= level)`,
+          `fact(level <= b)`,
+          `fact(b <= 2147483647i)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`), TERM_LIST(`tk_fuel m`, `fact(0i <= m)`)))]]
+{
+  if (level == 0)
+  {
+    return;
+  }
+  else
+  {
+  }
+
+  tk_tick();
+  helper_good(level - 1);
+}
+
+_Safe void cwe674_recursion_good(void)
+  [[tc::requires(`tk_fuel 5i`)]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`), TERM_LIST(`tk_fuel m`, `fact(0i <= m)`)))]]
+{
+  helper_good(5);
+}

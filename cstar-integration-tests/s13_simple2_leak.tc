@@ -1,0 +1,262 @@
+// verify_all: expect-vcs=1
+// Source: SVCOMP `list-properties/simple-2.c`.
+#include "seg.th"
+
+struct sp_node {
+  int h;
+  struct sp_node *n;
+};
+
+[[tc::global(
+static int _Tsp_node = (new_const("Tsp_node", `:struct_name`), 0);
+static int _Fh = (new_const("Fh", `:field`), 0);
+static int _Fn = (new_const("Fn", `:field`), 0);
+
+static int _sp_token = (new_const("sp_token", `:addr->hprop`), 0);
+static int _sp_token_export =
+    cst_add_const_to_header(`sp_token:addr->hprop`);
+
+thm sp_edge_def = cst_new_fun_definition(
+    "sp_edge",
+    `sp_edge (cursor:addr) (node:addr) (nxt:addr) -|-
+       fact(cursor == node) ** fact(~(node == 0i)) **
+       sp_token node **
+       data_at (field_addr node Tsp_node Fh) Tint 1i **
+       data_at (field_addr node Tsp_node Fn) Tptr nxt`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+static thm sp_close_edge_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(sp_edge_def)));
+  g = AUTO_INIT_SLTAC(g)[0];
+  gnode_list parts = PURE_SLTAC(g);
+  ACCEPT_TAC(parts[0], assume_rule(`(cursor:addr) == node`));
+  ACCEPT_TAC(parts[1], assume_rule(`~((node:addr) == 0i)`));
+  AUTO_FRAME_SLTAC(parts[vector_size(parts) - 1]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(sp_close_edge_operation,
+  TERM_LIST(`cursor:addr`, `node:addr`, `nxt:addr`),
+  TERM_LIST(`sp_token (KEY node)`,
+            `data_at (field_addr (KEY node) Tsp_node Fh) Tint 1i`,
+            `data_at (field_addr (KEY node) Tsp_node Fn) Tptr (KEY nxt)`),
+  TERM_LIST(`(cursor:addr) == node`, `~((node:addr) == 0i)`),
+  `sp_edge cursor node nxt`);
+)]];
+
+[[tc::function(
+static thm sp_seg_nil_operation_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, simp_conv(THM_LIST(ms_seg_def)));
+  AUTO_INIT_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(sp_seg_nil_operation,
+  TERM_LIST(`point:addr`),
+  term_list_n(0),
+  term_list_n(0),
+  `ms_seg sp_edge point point ([]:(addr)list)`);
+)]];
+
+[[tc::function(
+static thm sp_unfold_seg_cons_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INIT_SLTAC(root)[0];
+  gnode_list cases = CASES_TAC(g, `ns:(addr)list`, "C_ns");
+  g = CONV_WITH_ASMP_SLTAC(cases[0], rewrite_conv, THM_LIST(ms_seg_def));
+  CONTR_SLTAC(g, "H");
+  g = CONV_WITH_ASMP_SLTAC(cases[1], rewrite_conv,
+                           THM_LIST(ms_seg_def, sp_edge_def));
+  g = AUTO_HANT_DESTRUCT_SLTAC(g)[0];
+  g = AUTO_INTRO_FACT_SLTAC(g);
+  g = CONV_WITH_ASMP_SLTAC(g, simp_conv, thm_list_n(0));
+  g = LIST_EXISTS_SLTAC(g, TERM_LIST(`a1:(addr)list`, `nxt:addr`));
+  g = CONV_SLTAC(g, simp_conv(thm_list_n(0)));
+  g = AUTO_FRAME_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(sp_unfold_seg_cons,
+  TERM_LIST(`first:addr`, `stop:addr`),
+  term_list_n(1, `ms_seg sp_edge (KEY first) (KEY stop) (CAPTURE (ns:(addr)list))`),
+  term_list_n(1, `~((first:addr) == stop)`),
+  `exists tl nx0.
+     sp_token first **
+     data_at (field_addr first Tsp_node Fh) Tint 1i **
+     data_at (field_addr first Tsp_node Fn) Tptr nx0 **
+     ms_seg sp_edge nx0 stop tl`);
+)]];
+
+[[tc::function(
+static thm sp_fold_seg_cons_proof(const term goal_tm) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = AUTO_INIT_SLTAC(root)[0];
+  g = CONV_WITH_ASMP_SLTAC(g, rewrite_conv, THM_LIST(ms_seg_def));
+  g = CLEAN_SLTAC(g);
+  g = EXISTS_SLTAC(g, `nxt:addr`);
+  g = AUTO_FRAME_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(sp_fold_seg_cons,
+  TERM_LIST(`first:addr`, `node:addr`, `nxt:addr`, `stop:addr`),
+  TERM_LIST(`sp_edge (KEY first) (KEY node) (KEY nxt)`,
+            `ms_seg sp_edge (KEY nxt) (KEY stop) (CAPTURE (rest:(addr)list))`),
+  term_list_n(0),
+  `ms_seg sp_edge first stop (node :: rest)`);
+)]];
+
+_Unsafe struct sp_node *sp_malloc(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`fact(~(__return == 0i))`,
+         `sp_token __return`,
+         `undef_data_at (field_addr __return Tsp_node Fh) Tint`,
+         `undef_data_at (field_addr __return Tsp_node Fn) Tptr`)))]]
+;
+
+_Safe int sp_nondet(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Safe void reach_error(void)
+  [[tc::requires(`fact(0i == 1i)`)]]
+  [[tc::ensures(`fact(0i == 1i)`)]]
+;
+
+_Unsafe struct sp_node *sp_extend(struct sp_node *a, struct sp_node *p)
+  [[tc::params(`ws:(addr)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`ms_seg sp_edge a p ws`,
+          `fact(~(p == 0i))`,
+          `sp_token p`,
+          `undef_data_at (field_addr p Tsp_node Fh) Tint`,
+          `undef_data_at (field_addr p Tsp_node Fn) Tptr`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ws2:(addr)list`),
+    TERM_LIST(`ms_seg sp_edge a__pre __return ws2`,
+    `fact(~(__return == 0i))`,
+    `sp_token __return`,
+    `undef_data_at (field_addr __return Tsp_node Fh) Tint`,
+    `undef_data_at (field_addr __return Tsp_node Fn) Tptr`)))]]
+{
+  p->h = 1;
+  struct sp_node *t = sp_malloc();
+  p->n = t;
+  [[tc::proof(
+      apply_operation_st(sp_close_edge_operation,
+                         TERM_LIST(`p__pre:addr`, `p__pre:addr`,
+                                   `retval:addr`));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`sp_edge`, `ws:(addr)list`, `a__pre:addr`,
+                    `p__pre:addr`, `retval:addr`),
+          MS_SEG_SNOC_EX));
+  )]];
+  return t;
+}
+
+_Unsafe struct sp_node *sp_walk_one(struct sp_node *head, struct sp_node *cur)
+  [[tc::params(`ws:(addr)list`, `ys:(addr)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`ms_seg sp_edge head cur ws`,
+          `ms_seg sp_edge cur 0i ys`,
+          `fact(~(cur == 0i))`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ws2:(addr)list`, `rest:(addr)list`),
+    TERM_LIST(`ms_seg sp_edge head__pre __return ws2`,
+    `ms_seg sp_edge __return 0i rest`)))]]
+{
+  [[tc::proof(apply_operation_st(sp_unfold_seg_cons,
+                           TERM_LIST(`cur__pre:addr`, `0i:addr`));)]];
+
+  int hv = cur->h;
+  if (hv != 1)
+  {
+    reach_error();
+  }
+  else
+  {
+  }
+
+  struct sp_node *after = cur->n;
+
+  [[tc::proof(
+      apply_operation_st(sp_close_edge_operation,
+                         TERM_LIST(`cur__pre:addr`, `cur__pre:addr`,
+                                   `nx0:addr`));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`sp_edge`, `ws:(addr)list`, `head__pre:addr`,
+                    `cur__pre:addr`, `nx0:addr`),
+          MS_SEG_SNOC_EX));
+  )]];
+  return after;
+}
+
+_Unsafe int sp_main(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+  struct sp_node *a = sp_malloc();
+  struct sp_node *p = a;
+
+  [[tc::proof(apply_operation_st(sp_seg_nil_operation, TERM_LIST(`retval:addr`));)]];
+
+  while (sp_nondet())
+      [[tc::invariant(`exists ws p_v a_v.
+        ms_seg sp_edge a_v p_v ws **
+        fact(~(p_v == 0i)) **
+        sp_token p_v **
+        undef_data_at (field_addr p_v Tsp_node Fh) Tint **
+        undef_data_at (field_addr p_v Tsp_node Fn) Tptr **
+        data_at a__addr Tptr a_v **
+        data_at p__addr Tptr p_v`)]]
+  {
+    p = sp_extend(a, p);
+  }
+
+  p->h = 1;
+  p->n = (void *)0;
+
+  [[tc::proof(
+      apply_operation_st(sp_seg_nil_operation, TERM_LIST(`0i:addr`));
+      apply_operation_st(sp_close_edge_operation,
+                         TERM_LIST(`p_v:addr`, `p_v:addr`, `0i:addr`));
+      apply_operation_st(sp_fold_seg_cons,
+                         TERM_LIST(`p_v:addr`, `p_v:addr`,
+                                   `0i:addr`, `0i:addr`));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`sp_edge`, `ws:(addr)list`, `a_v:addr`, `p_v:addr`,
+                    `0i:addr`, `(p_v:addr) :: ([]:(addr)list)`),
+          MS_SEG_JOIN_EX));
+  )]];
+
+  p = a;
+
+  [[tc::proof(apply_operation_st(sp_seg_nil_operation, TERM_LIST(`a_v:addr`));)]];
+
+  while (p != (void *)0)
+      [[tc::invariant(`exists wws yys cur_v a_v.
+        ms_seg sp_edge a_v cur_v wws **
+        ms_seg sp_edge cur_v 0i yys **
+        data_at a__addr Tptr a_v **
+        data_at p__addr Tptr cur_v`)]]
+  {
+    p = sp_walk_one(a, p);
+  }
+
+  [[tc::proof(apply_hconv_st(ispecl_rule(
+      TERM_LIST(`sp_edge`, `wws:(addr)list`, `a_v:addr`, `cur_v:addr`,
+                `0i:addr`, `yys:(addr)list`),
+      MS_SEG_JOIN_EX));)]];
+
+  return 0;
+}

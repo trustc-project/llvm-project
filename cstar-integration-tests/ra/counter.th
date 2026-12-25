@@ -1,0 +1,707 @@
+#pragma once
+
+#include "auth.th"
+#include "frac.th"
+#include "num.th"
+
+[[tc::global(
+int _counter_base_abbrev =
+    (new_tyabbrev("counter_base", parse_type("((num)frac)bot")), 0);
+
+int _counter_res_abbrev =
+    (new_tyabbrev("counter_res", parse_type("(counter_base)auth")), 0);
+
+thm counter_base_prod_def = cst_new_fun_definition(
+    "counter_base_prod",
+    `counter_base_prod = bot_prod (frac_prod ((+):num->num->num))`,
+    `:counter_base->counter_base->counter_base`
+);
+
+thm counter_base_valid_def = cst_new_fun_definition(
+    "counter_base_valid",
+    `counter_base_valid = bot_valid (frac_valid num_valid)`,
+    `:counter_base->bool`
+);
+
+thm counter_base_unit_def = cst_new_fun_definition(
+    "counter_base_unit",
+    `counter_base_unit = (RA_BOT: counter_base)`,
+    `:counter_base`
+);
+
+thm counter_token_def = cst_new_fun_definition(
+    "counter_token",
+    `counter_token (n: num) = RA_E (FR (real_of_num 1) n)`,
+    `:num->counter_base`
+);
+
+static thm _frac_bot_cancellative_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm frac_bot_cancellative_lift(thm is_cancellative)
+{
+    if(IS_NULL(_frac_bot_cancellative_lift))
+    {
+        thm frac_add_positive = real_arith_rule(
+            `!(p: real) q. real_of_num 0 < q ==> ~(p + q = p)`
+        );
+        thm frac_no_right_fix;
+        {
+            gnode fix_root = gnode_new_with_ccl(
+                `!(prod: A->A->A) valid (x:(A)frac) y.
+                    frac_valid valid (frac_prod prod x y)
+                    ==> frac_prod prod x y = x
+                    ==> F`
+            );
+            thm_list fix_rules = THM_LIST(
+                frac_prod_def,
+                frac_valid_def,
+                frac_weight_valid_def,
+                frac_FR_inj,
+                frac_add_positive,
+                get_datatype_cases("frac"),
+                get_datatype_distinctness("frac")
+            );
+            gnode fix = AUTO_INTROS_TAC(fix_root);
+            gnode_list fix_cases = LIST_GNODE(fix);
+            fix_cases = CASES_LIST_TAC(fix_cases, `x:(A)frac`, "Cx");
+            fix_cases = CASES_LIST_TAC(fix_cases, `y:(A)frac`, "Cy");
+            gnode hard = fix_cases[0];
+            gnode_list hard_cases = BOOL_CASES_TAC(
+                hard,
+                `frac_weight_valid (a0:real) &&
+                 frac_weight_valid (a0_:real) &&
+                 frac_weight_valid (a0 + a0_)`,
+                "Hguard"
+            );
+            REWRITE_MESON_ALL_TAC(hard_cases, fix_rules);
+            for(int i = 1; i < vector_size(fix_cases); ++i)
+            {
+                REWRITE_MESON_TAC(fix_cases[i], fix_rules);
+            }
+            frac_no_right_fix = gnode_prove(fix_root);
+        }
+        thm frac_cancel_lift = disch_rule(
+            `is_cancellative (prod: A->A->A) valid`,
+            frac_cancellative_lift(
+                assume_rule(`is_cancellative (prod: A->A->A) valid`)
+            )
+        );
+        thm lift_frac_cancel_core = meson_solver(
+            THM_LIST(is_cancellative_def, bot_RA_E_inj),
+            `is_cancellative (frac_prod (prod: A->A->A)) (frac_valid valid)
+             ==> frac_valid valid (frac_prod prod x y)
+             ==> RA_E (frac_prod prod x y) = RA_E (frac_prod prod x z)
+             ==> RA_E y = RA_E z`
+        );
+        gnode root = gnode_new_with_ccl(
+            `!(prod: A->A->A) (valid: A->bool).
+                is_cancellative prod valid
+                ==> is_cancellative
+                    (bot_prod (frac_prod prod))
+                    (bot_valid (frac_valid valid))`
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        g = CONV_TAC(g, rewrite_conv(THM_LIST(is_cancellative_def)));
+        g = AUTO_INTROS_TAC(g);
+        gnode_list cases = LIST_GNODE(g);
+        cases = CASES_LIST_TAC(cases, `f:((A)frac)bot`, "Cf");
+        cases = CASES_LIST_TAC(cases, `a:((A)frac)bot`, "Ca");
+        cases = CASES_LIST_TAC(cases, `b:((A)frac)bot`, "Cb");
+        for(int i = 0; i < vector_size(cases); ++i)
+        {
+            if(i == 0)
+            {
+                REWRITE_MESON_TAC(
+                    cases[i],
+                    THM_LIST(
+                        is_cancellative_def,
+                        bot_prod_def,
+                        bot_valid_def,
+                        frac_cancel_lift,
+                        lift_frac_cancel_core
+                    )
+                );
+            }
+            else if(i == 1 || i == 2 || i == 5 || i == 6)
+            {
+                REWRITE_MESON_TAC(
+                    cases[i],
+                    THM_LIST(
+                        bot_prod_def,
+                        bot_valid_def,
+                        bot_RA_E_inj,
+                        bot_RA_E_not_BOT,
+                        frac_no_right_fix
+                    )
+                );
+            }
+            else
+            {
+                REWRITE_MESON_TAC(cases[i], THM_LIST(bot_prod_def));
+            }
+        }
+        _frac_bot_cancellative_lift = gnode_prove(root);
+    }
+    return match_mp_rule(_frac_bot_cancellative_lift, is_cancellative);
+}
+)]];
+
+[[tc::function(
+thm get_counter_base_is_pcm(void)
+{
+    thm frac_num_pcs = frac_pcs_lift(num_is_pcs);
+    thm lifted_frac_pcm = bot_pcm_lift(frac_num_pcs);
+    gnode root = gnode_new_with_ccl(
+        `is_pcm counter_base_prod counter_base_valid counter_base_unit`
+    );
+    REWRITE_MESON_TAC(
+        root,
+        THM_LIST(
+            counter_base_prod_def,
+            counter_base_valid_def,
+            counter_base_unit_def,
+            lifted_frac_pcm
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm counter_base_is_pcm = get_counter_base_is_pcm();
+)]];
+
+[[tc::function(
+thm get_counter_base_cancellative(void)
+{
+    thm lifted_frac_cancellative =
+        frac_bot_cancellative_lift(num_is_cancellative);
+    gnode root = gnode_new_with_ccl(
+        `is_cancellative counter_base_prod counter_base_valid`
+    );
+    REWRITE_MESON_TAC(
+        root,
+        THM_LIST(
+            counter_base_prod_def,
+            counter_base_valid_def,
+            lifted_frac_cancellative
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm counter_base_cancellative = get_counter_base_cancellative();
+
+thm counter_prod_def = cst_new_fun_definition(
+    "counter_prod",
+    `counter_prod = auth_prod counter_base_prod`,
+    `:counter_res->counter_res->counter_res`
+);
+
+thm counter_valid_def = cst_new_fun_definition(
+    "counter_valid",
+    `counter_valid = auth_valid counter_base_prod counter_base_valid`,
+    `:counter_res->bool`
+);
+
+thm counter_unit_def = cst_new_fun_definition(
+    "counter_unit",
+    `counter_unit = auth_unit counter_base_unit`,
+    `:counter_res`
+);
+)]];
+
+[[tc::function(
+thm get_counter_is_pcm(void)
+{
+    thm auth_counter_pcm = auth_pcm_lift(counter_base_is_pcm);
+    gnode root = gnode_new_with_ccl(
+        `is_pcm counter_prod counter_valid counter_unit`
+    );
+    REWRITE_MESON_TAC(
+        root,
+        THM_LIST(
+            counter_prod_def,
+            counter_valid_def,
+            counter_unit_def,
+            auth_counter_pcm
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm counter_is_pcm = get_counter_is_pcm();
+)]];
+
+[[tc::function(
+thm get_counter_frag_prod_additive(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(p:real) q (n:num) m.
+            frac_weight_valid p && frac_weight_valid q &&
+            frac_weight_valid (p + q)
+            ==> counter_prod
+                  (auth_frag (RA_E (FR p n)))
+                  (auth_frag (RA_E (FR q m)))
+                = auth_frag (RA_E (FR (p + q) (n + m)))`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    REWRITE_MESON_TAC(
+        g,
+        THM_LIST(
+            counter_prod_def,
+            counter_base_prod_def,
+            auth_frag_frag_prod,
+            bot_prod_def,
+            frac_prod_token_iff
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm counter_frag_prod_additive = get_counter_frag_prod_additive();
+)]];
+
+[[tc::function(
+thm get_counter_frag_valid_weight(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(q:real) n.
+            counter_valid (auth_frag (RA_E (FR q n)))
+            ==> frac_weight_valid q`
+    );
+    REWRITE_MESON_TAC(
+        root,
+        THM_LIST(
+            counter_valid_def,
+            counter_base_valid_def,
+            bot_valid_def,
+            auth_frag_valid,
+            frac_valid_def
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm counter_frag_valid_weight = get_counter_frag_valid_weight();
+)]];
+
+[[tc::function(
+thm get_counter_frag_product_valid_weights(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(p:real) q (n:num) m.
+            counter_valid
+                (counter_prod
+                    (auth_frag (RA_E (FR p n)))
+                    (auth_frag (RA_E (FR q m))))
+            ==> frac_weight_valid p && frac_weight_valid q &&
+                frac_weight_valid (p + q)`
+    );
+    gnode g = CONV_TAC(
+        root,
+        rewrite_conv(THM_LIST(
+            counter_prod_def,
+            counter_valid_def,
+            counter_base_valid_def,
+            counter_base_prod_def,
+            auth_frag_frag_prod,
+            auth_frag_valid,
+            bot_prod_def,
+            bot_valid_def
+        ))
+    );
+    MESON_TAC(g, THM_LIST(frac_prod_token_valid));
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm counter_frag_product_valid_weights =
+    get_counter_frag_product_valid_weights();
+
+thm counter_auth_frag_prod = meson_solver(
+    THM_LIST(
+        counter_prod_def,
+        auth_auth_frag_prod,
+        counter_base_is_pcm
+    ),
+    `!(a:counter_base) f.
+        counter_prod (auth_auth counter_base_unit a) (auth_frag f)
+        = auth_both a f`
+);
+
+thm counter_both_valid_incl = meson_solver(
+    THM_LIST(
+        counter_valid_def,
+        auth_both_valid_incl
+    ),
+    `!(a:counter_base) f.
+        counter_valid (auth_both a f) ==> pcs_incl counter_base_prod f a`
+);
+)]];
+
+[[tc::function(
+thm get_counter_base_full_incl_agree(void)
+{
+    thm counter_full_nonempty_frame_conflict;
+    {
+        gnode conflict_root = gnode_new_with_ccl(
+            `!(m:num) n fr.
+                ~(bot_prod (frac_prod ((+):num->num->num))
+                    (RA_E (FR (real_of_num 1) n))
+                    (RA_E fr)
+                  =
+                  RA_E (FR (real_of_num 1) m))`
+        );
+        REWRITE_METIS_TAC(
+            conflict_root,
+            THM_LIST(
+                bot_prod_def,
+                bot_RA_E_inj,
+                frac_full_no_frame,
+                get_datatype_distinctness("frac")
+            )
+        );
+        counter_full_nonempty_frame_conflict = gnode_prove(conflict_root);
+    }
+    thm counter_full_unit_frame_inj;
+    {
+        gnode unit_root = gnode_new_with_ccl(
+            `!(m:num) n.
+                bot_prod (frac_prod ((+):num->num->num))
+                    (RA_E (FR (real_of_num 1) n))
+                    RA_BOT
+                =
+                RA_E (FR (real_of_num 1) m)
+                ==> m = n`
+        );
+        REWRITE_MESON_TAC(
+            unit_root,
+            THM_LIST(bot_prod_def, bot_RA_E_inj, frac_FR_inj)
+        );
+        counter_full_unit_frame_inj = gnode_prove(unit_root);
+    }
+
+    gnode root = gnode_new_with_ccl(
+        `!(m:num) n.
+            pcs_incl counter_base_prod (counter_token n) (counter_token m)
+            ==> m = n`
+    );
+    gnode g = CONV_TAC(
+        root,
+        rewrite_conv(THM_LIST(
+            pcs_incl_def,
+            counter_base_prod_def,
+            counter_token_def
+        ))
+    );
+    g = AUTO_INTROS_TAC(g);
+    g = CONV_WITH_ASMP_TAC(
+        g,
+        rewrite_conv,
+        THM_LIST(counter_base_prod_def, counter_token_def)
+    );
+    g = ASMP_EXISTS_TAC(g, "H", "frame");
+    g = CONV_WITH_ASMP_TAC(
+        g,
+        rewrite_conv,
+        THM_LIST(counter_base_prod_def, counter_token_def)
+    );
+    gnode_list cases = LIST_GNODE(g);
+    cases = CASES_LIST_TAC(cases, `frame:counter_base`, "Cframe");
+    REWRITE_MESON_TAC(
+        cases[0],
+        THM_LIST(
+            counter_base_prod_def,
+            counter_token_def,
+            bot_prod_def,
+            counter_full_nonempty_frame_conflict
+        )
+    );
+    REWRITE_MESON_TAC(
+        cases[1],
+        THM_LIST(
+            counter_base_prod_def,
+            counter_token_def,
+            bot_prod_def,
+            counter_full_unit_frame_inj
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm counter_base_full_incl_agree = get_counter_base_full_incl_agree();
+)]];
+
+[[tc::function(
+thm get_counter_full_auth_frag_agree(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(m:num) n.
+            counter_valid
+                (counter_prod
+                    (auth_auth counter_base_unit (counter_token m))
+                    (auth_frag (counter_token n)))
+            ==> m = n`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    REWRITE_MESON_TAC(
+        g,
+        THM_LIST(
+            counter_valid_def,
+            counter_auth_frag_prod,
+            auth_both_valid_incl,
+            counter_base_full_incl_agree
+        )
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm counter_full_auth_frag_agree = get_counter_full_auth_frag_agree();
+)]];
+
+[[tc::function(
+thm get_counter_base_full_valid(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(m:num). counter_base_valid (counter_token m)`
+    );
+    gnode g = CONV_TAC(
+        root,
+        rewrite_conv(THM_LIST(
+            counter_base_valid_def,
+            counter_token_def,
+            bot_valid_def,
+            frac_valid_def,
+            frac_weight_valid_def,
+            num_valid_def
+        ))
+    );
+    g = AUTO_INTROS_TAC(g);
+    RULE_TAC(g, real_arith_rule);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm counter_base_full_valid = get_counter_base_full_valid();
+)]];
+
+[[tc::function(
+thm get_counter_base_succ_product(void)
+{
+    thm succ_unit_arith =
+        arith_rule(`!(a:num) b. a = b ==> a + 1 = b + 1`);
+    thm succ_frame_arith =
+        arith_rule(`!(a:num) b c. a + b = c ==> (a + 1) + b = c + 1`);
+    thm_list rules = THM_LIST(
+        counter_base_prod_def,
+        counter_base_unit_def,
+        counter_token_def,
+        bot_prod_def,
+        frac_prod_def,
+        bot_RA_E_inj,
+        frac_FR_inj,
+        succ_frame_arith,
+        get_datatype_distinctness("frac")
+    );
+    thm counter_base_succ_unit;
+    {
+        gnode unit_root = gnode_new_with_ccl(
+            `!(q:real) (n:num) m.
+                counter_base_prod (RA_E (FR q n)) counter_base_unit =
+                counter_token m
+                ==> counter_base_prod (RA_E (FR q (n + 1))) counter_base_unit =
+                    counter_token (m + 1)`
+        );
+        gnode unit = AUTO_INTROS_TAC(unit_root);
+        unit = CONV_WITH_ASMP_TAC(
+            unit,
+            rewrite_conv,
+            rules
+        );
+        gnode_list parts = ASSERT_TAC(
+            unit,
+            `(q:real) = real_of_num 1 && (n:num) = m`,
+            "Heq"
+        );
+        thm unit_src = assume_rule(goal_lasmps(parts[1]->g)[0].tm);
+        unit_src = conv_rule(
+            rewrite_conv(rules),
+            unit_src
+        );
+        thm unit_frac_eq = match_mp_rule(bot_RA_E_inj, unit_src);
+        thm unit_eqs = match_mp_rule(frac_FR_inj, unit_frac_eq);
+        ACCEPT_TAC(parts[1], unit_eqs);
+        gnode non_unit = ASMP_CONJ_TAC(parts[0], "Heq", "Hq", "Hn");
+        REWRITE_MESON_TAC(
+            non_unit,
+            THM_LIST(bot_RA_E_inj, frac_FR_inj, succ_unit_arith)
+        );
+        counter_base_succ_unit = gnode_prove(unit_root);
+    }
+    gnode root = gnode_new_with_ccl(
+        `!(q:real) (n:num) m complement.
+            counter_base_prod (RA_E (FR q n)) complement = counter_token m
+            ==> counter_base_prod (RA_E (FR q (n + 1))) complement =
+                counter_token (m + 1)`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    g = CONV_WITH_ASMP_TAC(
+        g,
+        rewrite_conv,
+        THM_LIST(counter_base_prod_def, counter_token_def)
+    );
+    gnode_list comp_cases = CASES_TAC(g, `complement:counter_base`, "Ccomp");
+
+    gnode ra_case = comp_cases[0];
+    gnode_list frac_cases = CASES_TAC(ra_case, `a:(num)frac`, "Cfrac");
+    gnode_list hard = BOOL_CASES_TAC(
+        frac_cases[0],
+        `frac_weight_valid (q:real) &&
+         frac_weight_valid a0 &&
+         frac_weight_valid (q + a0)`,
+        "Hguard"
+    );
+    gnode_list hard0 = ASSERT_TAC(
+        hard[0],
+        `(q:real) + a0 = real_of_num 1 && (n:num) + a1 = m`,
+        "Heq");
+    REWRITE_MESON_TAC(
+        hard0[1],
+        rules);
+    gnode hard0_body = ASMP_CONJ_TAC(hard0[0], "Heq", "Hq", "Hn");
+    REWRITE_MESON_TAC(hard0_body, rules);
+    REWRITE_MESON_TAC(hard[1], rules);
+    REWRITE_MESON_TAC(frac_cases[1], rules);
+
+    gnode bot_case = comp_cases[1];
+    thm bot_inst = ispecl_rule(TERM_LIST(`q:real`, `n:num`, `m:num`),
+                               counter_base_succ_unit);
+    bot_inst = conv_rule(
+        rewrite_conv(THM_LIST(counter_base_unit_def)),
+        bot_inst
+    );
+    bot_inst = conv_rule(
+        rewrite_conv(THM_LIST(counter_base_prod_def, counter_token_def)),
+        bot_inst
+    );
+    thm_list bot_case_rules = THM_LIST(
+        bot_inst,
+        counter_base_prod_def,
+        counter_token_def,
+        bot_prod_def,
+        frac_prod_def
+    );
+    REWRITE_MESON_TAC(
+        bot_case,
+        bot_case_rules
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm counter_base_succ_product = get_counter_base_succ_product();
+)]];
+
+[[tc::function(
+static thm get_counter_auth_frag_succ_update_valid(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(q:real) (m:num) n.
+            counter_valid (auth_both (counter_token m) (RA_E (FR q n)))
+            ==> frame_preserve_singleton counter_prod counter_valid
+                    (auth_both (counter_token m) (RA_E (FR q n)))
+                    (auth_both (counter_token (m + 1))
+                               (RA_E (FR q (n + 1))))`
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list frame_goals = ASSERT_TAC(
+        g,
+        `?frame.
+            counter_base_prod (RA_E (FR (q:real) (n:num))) frame =
+            counter_token (m:num)`,
+        "Hframe"
+    );
+
+    REWRITE_MESON_TAC(
+        frame_goals[1],
+        THM_LIST(counter_both_valid_incl, pcs_incl_def)
+    );
+
+    g = ASMP_EXISTS_TAC(frame_goals[0], "Hframe", "frame");
+
+    thm source_eq =
+        assume_rule(`counter_base_prod (RA_E (FR (q:real) (n:num))) frame =
+                     counter_token (m:num)`);
+    thm target_eq = match_mp_rule(
+        ispecl_rule(TERM_LIST(`q:real`, `n:num`, `m:num`, `frame:counter_base`),
+                    counter_base_succ_product),
+        source_eq
+    );
+    thm target_valid = conv_rule(
+        rewrite_conv(THM_LIST(sym_rule(target_eq))),
+        ispec_rule(`(m:num) + 1`, counter_base_full_valid)
+    );
+
+    thm update = ispecl_rule(
+        TERM_LIST(
+            `counter_base_prod`,
+            `counter_base_valid`,
+            `counter_base_unit`,
+            `RA_E (FR (q:real) (n:num))`,
+            `RA_E (FR q (n + 1))`,
+            `frame:counter_base`
+        ),
+        auth_update
+    );
+    update = match_mp_rule(update, counter_base_is_pcm);
+    update = match_mp_rule(update, counter_base_cancellative);
+    update = match_mp_rule(update, target_valid);
+    update = conv_rule(
+        rewrite_conv(THM_LIST(
+            source_eq,
+            target_eq,
+            sym_rule(counter_prod_def),
+            sym_rule(counter_valid_def)
+        )),
+        update
+    );
+    ACCEPT_TAC(g, update);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+static thm counter_auth_frag_succ_update_valid =
+    get_counter_auth_frag_succ_update_valid();
+
+thm counter_auth_frag_succ_update = meson_solver(
+    THM_LIST(
+        counter_auth_frag_succ_update_valid,
+        frame_preserve_singleton_source_valid_redundant,
+        pcm_to_pcs(counter_is_pcm)
+    ),
+    `!(q:real) (m:num) n.
+        frame_preserve_singleton counter_prod counter_valid
+            (auth_both (counter_token m) (RA_E (FR q n)))
+            (auth_both (counter_token (m + 1))
+                       (RA_E (FR q (n + 1))))`
+);
+)]];

@@ -1,0 +1,157 @@
+// verify_all: expect-vcs=4
+//
+// Negative control for t66_reconcile_conform_pos.tc: in reconcile, `*svc = 1;` is mutated to
+// `*svc = 0;`, so leaves svc at 0 where the reconciled state requires 1.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "temporal/tla.th"
+#include "relational/exec.th"
+
+[[tc::global(
+thm rc_missing_def = cst_new_fun_definition(
+    "rc_missing",
+    `rc_missing (s:int) (c:int) (t:int) : int =
+       (1i - s) + (1i - c) + (1i - t)`,
+    `:int->int->int->int`);
+
+thm rc_at_def = cst_new_fun_definition(
+    "rc_at", `rc_at (m:int) (k:int) : bool = (k = m)`, `:int->int->bool`);
+
+thm rc_step_abs_def = cst_new_fun_definition(
+    "rc_step_abs",
+    `rc_step_abs (m:int) (r:int) (m2:int) : bool = (r = 0i /\ m2 = 0i)`,
+    `:int->int->int->bool`);
+
+thm rc_pre_def = cst_new_fun_definition(
+    "rc_pre",
+    `rc_pre (m:int) (X:int->int->bool) : bool =
+       safeExec (rc_at m) rc_step_abs X`,
+    `:int->(int->int->bool)->bool`);
+
+thm rc_post_def = cst_new_fun_definition(
+    "rc_post",
+    `rc_post (X:int->int->bool) : bool =
+       safeExec (rc_at 0i) (Areturn 0i) X`,
+    `:(int->int->bool)->bool`);
+
+thm rc_run_def = new_fun_definition(
+    `rc_run (n:num) (i:num) : num = (if i = 0 then n else 0)`);
+)]];
+
+[[tc::function(
+static thm prove_rc_run_conforms(void) {
+  gnode root = gnode_new_with_ccl(
+      `forall n:num. rc_step_abs (&(rc_run n 0)) 0i (&(rc_run n 1))`);
+
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      rc_step_abs_def, rc_run_def)));
+  if (IS_NULL(g->solved))
+    g = CONV_TAC(g, get_conversion_by_name("NUM_REDUCE_CONV"));
+  if (IS_NULL(g->solved)) g = CONV_TAC(g, rewrite_conv(THM_LIST()));
+  if (IS_NULL(g->solved))
+    g = CONV_TAC(g, get_conversion_by_name("INT_REDUCE_CONV"));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RC_RUN_CONFORMS = prove_rc_run_conforms();
+
+thm rc_esr_def = new_fun_definition(
+    `rc_esr (n:num) : bool =
+       tl_eventually (tl_always (tl_lift_state (\s:num. s = 0)))
+                     (rc_run n)`);
+)]];
+
+[[tc::function(
+static thm prove_rc_esr_run(void) {
+  gnode root = gnode_new_with_ccl(`forall n:num. rc_esr n`);
+  gnode g = GEN_TAC(root, "n");
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      rc_esr_def, tl_eventually_def, tl_always_def, tl_lift_state_def)));
+  g = EXISTS_TAC(g, `1`);
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(tl_suffix_def, rc_run_def)));
+  if (IS_NULL(g->solved)) {
+    g = GEN_TAC(g, "j");
+    RULE_TAC(g, arith_rule);
+  }
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RC_ESR_RUN = prove_rc_esr_run();
+
+thm rc_esr_int_def = cst_new_fun_definition(
+    "rc_esr_int", `rc_esr_int (m:int) = rc_esr (num_of_int m)`,
+    `:int->bool`);
+
+thm RC_ESR3 = eq_mp_rule(
+    sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){`3i`, `m:int`}),
+                       rc_esr_int_def)),
+    spec_rule(`num_of_int 3i`, RC_ESR_RUN));
+)]];
+
+[[tc::function(
+static thm prove_rc_step(void) {
+  gnode root = gnode_new_with_ccl(
+      `forall m:int. hs_eval (rc_at m) rc_step_abs 0i (rc_at 0i)`);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      hs_eval_def, rc_at_def, rc_step_abs_def)));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RC_STEP = prove_rc_step();
+)]];
+
+_Safe void reconcile_conform(int *_Borrow svc, int *_Borrow cfg, int *_Borrow sts)
+  [[tc::params(`s0:int`, `c0:int`, `t0:int`, `X:int->int->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at svc Tint s0`,
+          `data_at cfg Tint c0`,
+          `data_at sts Tint t0`,
+          `fact(rc_pre (rc_missing s0 c0 t0) X)`))))]]
+  [[tc::ensures(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at svc__pre Tint 1i`,
+         `data_at cfg__pre Tint 1i`,
+         `data_at sts__pre Tint 1i`,
+         `fact(rc_post X)`,
+         `fact(rc_esr_int 3i)`))))]]
+{
+  if (*svc != 1)
+  {
+    *svc = 0;
+  }
+  else
+  {
+  }
+
+  if (*cfg != 1)
+  {
+    *cfg = 1;
+  }
+  else
+  {
+  }
+
+  if (*sts != 1)
+  {
+    *sts = 1;
+  }
+  else
+  {
+  }
+
+  [[tc::proof(
+      thm step = ispec_rule(`rc_missing s0 c0 t0`, RC_STEP);
+      thm pre = eq_mp_rule(
+          inst_rule(TERM_PAIR_LIST((term_pair){`rc_missing s0 c0 t0`, `m:int`}),
+                    rc_pre_def),
+          assume_rule(`rc_pre (rc_missing s0 c0 t0) (X:int->int->bool)`));
+      thm post = match_mp_rule(match_mp_rule(highstep_endret, step), pre);
+      add_fact_st(eq_mp_rule(sym_rule(rc_post_def), post));
+      add_fact_st(RC_ESR3);
+  )]];
+}

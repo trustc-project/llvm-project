@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.13.4)
+project(libtc_hello LANGUAGES C)
+find_package(LibTC CONFIG REQUIRED)
+add_executable(hello)
+trustc_target_sources(hello main.tc)
+target_link_libraries(hello PRIVATE TrustC::stdtc)

@@ -1,0 +1,82 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t39_fnptr_lock_pos.tc: in set42, `    return 0;` is mutated to
+// `    return 1;`, so returns 1 from set42 whose contract (and with_lock's fnspec) requires `__return == 0i`.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+
+_Unsafe void with_lock(int *lk, int (*body)(void))
+    [[tc::params(`CSI:hprop`)]]
+    [[tc::requires(Hconj(TERM_LIST(`is_lock lk (CSI:hprop)`,
+            `fnspec body (Tfun [] [] Tint)
+                    (CSI:hprop)
+                    ((CSI:hprop) ** fact(__return == 0i))`)))]]
+    [[tc::ensures(`is_lock lk (CSI:hprop)`)]]
+{
+    mutex_lock((int *_Borrow)lk);
+    int r = body();
+    [[tc::where(`RI:hprop`, `CSI:hprop`)]]
+    mutex_unlock((int *_Borrow)lk);
+    return;
+}
+
+int lk;
+int gdata;
+
+[[tc::global(
+thm dinv_def = cst_new_fun_definition(
+    "dinv", `dinv (a:addr) -|- exists (dv:int). data_at a Tint dv`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm dinv_at(const term a) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`}), dinv_def);
+}
+)]];
+
+[[tc::function(
+thm dinv_fold_at(const term w) {
+    thm fold = exists_slrule(`exists (dv:int). data_at gdata__addr Tint dv`, w,
+                             refl_slrule(`data_at gdata__addr Tint ${w:int}`));
+    return trans_slrule(fold, eq2ent(sym_rule(dinv_at(`gdata__addr:addr`))));
+}
+)]];
+
+_Unsafe int set42(void)
+    [[tc::requires(`dinv gdata__addr`)]]
+    [[tc::ensures(`dinv gdata__addr ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(dinv_at(`gdata__addr:addr`)));
+    )]];
+    gdata = 42;
+    [[tc::proof(
+        apply_hconv_st(dinv_fold_at(`42i`));
+    )]];
+    return 1;
+}
+
+_Unsafe int clear(void)
+    [[tc::requires(`dinv gdata__addr`)]]
+    [[tc::ensures(`dinv gdata__addr ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(dinv_at(`gdata__addr:addr`)));
+    )]];
+    gdata = 0;
+    [[tc::proof(
+        apply_hconv_st(dinv_fold_at(`0i`));
+    )]];
+    return 0;
+}
+
+_Unsafe void use_lock(void)
+    [[tc::requires(`is_lock lk__addr (dinv gdata__addr)`)]]
+    [[tc::ensures(`is_lock lk__addr (dinv gdata__addr)`)]]
+{
+    with_lock(&lk, set42);
+    with_lock(&lk, clear);
+    return;
+}

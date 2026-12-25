@@ -1,0 +1,123 @@
+// RUN: %clang -rewrite-tc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -I%S -o %t-rw.output
+// RUN: %t-rw.output
+
+#include <sys/epoll.h>
+#include <string.h>
+#include "rewrite_tc_generic_with_header_3.th"
+
+typedef struct TCGenericStruct<int> TTCGSI;
+
+struct TCGenericFieldStruct {
+  TTCGSI a;
+};
+
+typedef struct TCGenericFieldStruct TCGFS;
+
+struct TCStruct {
+  int a;
+  int b;
+};
+
+enum TCEnum {
+  FIRST,
+  SECOND,
+  DIGIT_END
+};
+
+typedef enum E {
+  TFIRST,
+  TSECOND,
+  TDIGIT_END
+} TCTEnum;
+
+enum {
+  ANONFIRST,
+  ANONSECOND,
+  ANONDIGIT_END
+};
+
+int main() {
+  int anon = ANONFIRST;
+  use();
+  return 0;
+}
+
+// CHECK:      #include "user_header.h"
+// CHECK-NEXT: #include <memory.h>
+// CHECK-NEXT: #include <stdio.h>
+// CHECK-NEXT: #include <string.h>
+// CHECK-NEXT: #include <sys/epoll.h>
+// CHECK-EMPTY:
+// CHECK-EMPTY:
+// CHECK-NEXT: struct TCGenericStruct_int;
+// CHECK-NEXT: struct UserHTCStruct;
+// CHECK-NEXT: struct TCGenericFieldStruct;
+// CHECK-NEXT: struct TCStruct;
+// CHECK-NEXT: enum UserHTCEnum {
+// CHECK-NEXT:   UFIRST,
+// CHECK-NEXT:   USECOND,
+// CHECK-NEXT:   UDIGIT_END
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: typedef struct TCGenericStruct_int TTCGSI;
+// CHECK-EMPTY:
+// CHECK-NEXT: typedef struct TCGenericFieldStruct TCGFS;
+// CHECK-EMPTY:
+// CHECK-NEXT: enum TCEnum {
+// CHECK-NEXT:   FIRST,
+// CHECK-NEXT:   SECOND,
+// CHECK-NEXT:   DIGIT_END
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: enum E {
+// CHECK-NEXT:   TFIRST,
+// CHECK-NEXT:   TSECOND,
+// CHECK-NEXT:   TDIGIT_END
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: typedef enum E TCTEnum;
+// CHECK-EMPTY:
+// CHECK-NEXT: enum {
+// CHECK-NEXT:   ANONFIRST,
+// CHECK-NEXT:   ANONSECOND,
+// CHECK-NEXT:   ANONDIGIT_END
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct TCGenericStruct_int {
+// CHECK-NEXT:   int t;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct UserHTCStruct {
+// CHECK-NEXT:   int a;
+// CHECK-NEXT:   int b;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct TCGenericFieldStruct {
+// CHECK-NEXT:   TTCGSI a;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct TCStruct {
+// CHECK-NEXT:   int a;
+// CHECK-NEXT:   int b;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: static struct TCGenericStruct_int init_int(int t);
+// CHECK-EMPTY:
+// CHECK-NEXT: int x = 1;
+// CHECK-EMPTY:
+// CHECK-NEXT: static void use(void) {
+// CHECK-NEXT:   struct TCGenericStruct_int s = init_int(1);
+// CHECK-NEXT: }
+// CHECK-EMPTY:
+// CHECK-NEXT: int main() {
+// CHECK-NEXT:   int anon = ANONFIRST;
+// CHECK-NEXT:   use();
+// CHECK-NEXT:   return 0;
+// CHECK-NEXT: }
+// CHECK-EMPTY:
+// CHECK-NEXT: static struct TCGenericStruct_int init_int(int t) {
+// CHECK-NEXT:   struct TCGenericStruct_int s = {t};
+// CHECK-NEXT:   return s;
+// CHECK-NEXT: }

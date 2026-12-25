@@ -1,0 +1,214 @@
+// verify_all: expect-error=Requested terms are not an alpha-equivalent sub-multiset of the source terms
+//
+// Negative control for t38_counter_lock_pos.tc: in add_t1, `*cell = *cell + 1;` is mutated to
+// `*cell = *cell + 2;`, so bumps the cell by 2 while the auth/frag ghost update accounts for +1.
+#include "ra/veriftime.th"
+#include "ra/counter.th"
+#include "concur/counter_ra.th"
+#include "concur/mutex.th"
+
+[[tc::global(
+int _t2_handle = (new_const("t2_handle", `:num->hprop`), 0);
+int _t2_handle_hdr = cst_add_const_to_header(`t2_handle:num->hprop`);
+)]];
+
+_Unsafe void newlock(int *lk, int *cell)
+    [[tc::requires(`data_at cell Tint 0i`)]]
+    [[tc::ensures(`is_lock lk (I0 cell) ** frag real_one 0 ** permit ** permit_frozen`)]]
+;
+
+_Unsafe void spawn_add_t2(int *lk, int *cell)
+    [[tc::params(`n:num`)]]
+    [[tc::requires(`is_lock lk (I0 cell) ** frag (real_two / real_three) n ** permit`)]]
+    [[tc::ensures(`t2_handle n`)]]
+;
+
+_Unsafe void join_add_t2(void)
+    [[tc::params(`n:num`)]]
+    [[tc::requires(`t2_handle n`)]]
+    [[tc::ensures(`frag (real_two / real_three) (n + 1)`)]]
+;
+
+_Unsafe void add_t1(int *lk, int *cell)
+    [[tc::params(`n:num`)]]
+    [[tc::requires(`is_lock lk (I0 cell) ** frag (real_one / real_three) n ** permit`)]]
+    [[tc::ensures(`is_lock lk (I0 cell) ** frag (real_one / real_three) (n + 1)`)]]
+{
+    mutex_lock((int *_Borrow)lk);
+
+    [[tc::proof(
+        local_apply_hentail(local_eq_to_entail(I0_at(`cell__pre:addr`)));
+        local_apply_hentail(permit_step);
+    )]];
+
+    *cell = *cell + 2;
+
+    [[tc::proof(
+        term cur_hp =
+            `data_at cell__pre Tint (int_of_num m + 1i) **
+             auth real_one (m + num_of_int 1i) **
+             budget_left (m + num_of_int 1i)`;
+        term packed_hp =
+            `data_at cell__pre Tint (int_of_num (m + num_of_int 1i)) **
+             auth real_one (m + num_of_int 1i) **
+             budget_left (m + num_of_int 1i)`;
+        thm rw_num = local_num_arith_rule(
+            `int_of_num ((m:num) + num_of_int 1i) == int_of_num m + 1i`);
+        thm update = inst_rule(
+            TERM_PAIR_LIST((term_pair){`real_one / real_three`, `q:real`}),
+            auth_frag_incr);
+        local_apply_hentail(update);
+        local_apply_hentail(rewrite_hprop_by_thm(cur_hp, rw_num));
+        local_apply_hentail(local_hentail_trans(
+            local_rewrite_hprop(cur_hp, sym_rule(rw_num)),
+            local_hentail_trans(
+                local_hexists_intro(packed_hp, `m:num`, `m + num_of_int 1i`),
+                local_eq_to_entail(sym_rule(I0_at(`cell__pre:addr`))))));
+    )]];
+
+    [[tc::where(`RI:hprop`, `I0 cell__pre`)]]
+    mutex_unlock((int *_Borrow)lk);
+    return;
+}
+
+_Unsafe void add_t2(int *lk, int *cell)
+    [[tc::params(`n:num`)]]
+    [[tc::requires(`is_lock lk (I0 cell) ** frag (real_two / real_three) n ** permit`)]]
+    [[tc::ensures(`is_lock lk (I0 cell) ** frag (real_two / real_three) (n + 1)`)]]
+{
+    mutex_lock((int *_Borrow)lk);
+
+    [[tc::proof(
+        local_apply_hentail(local_eq_to_entail(I0_at(`cell__pre:addr`)));
+        local_apply_hentail(permit_step);
+    )]];
+
+    *cell = *cell + 1;
+
+    [[tc::proof(
+        term cur_hp =
+            `data_at cell__pre Tint (int_of_num m + 1i) **
+             auth real_one (m + num_of_int 1i) **
+             budget_left (m + num_of_int 1i)`;
+        term packed_hp =
+            `data_at cell__pre Tint (int_of_num (m + num_of_int 1i)) **
+             auth real_one (m + num_of_int 1i) **
+             budget_left (m + num_of_int 1i)`;
+        thm rw_num = local_num_arith_rule(
+            `int_of_num ((m:num) + num_of_int 1i) == int_of_num m + 1i`);
+        thm update = inst_rule(
+            TERM_PAIR_LIST((term_pair){`real_two / real_three`, `q:real`}),
+            auth_frag_incr);
+        local_apply_hentail(update);
+        local_apply_hentail(rewrite_hprop_by_thm(cur_hp, rw_num));
+        local_apply_hentail(local_hentail_trans(
+            local_rewrite_hprop(cur_hp, sym_rule(rw_num)),
+            local_hentail_trans(
+                local_hexists_intro(packed_hp, `m:num`, `m + num_of_int 1i`),
+                local_eq_to_entail(sym_rule(I0_at(`cell__pre:addr`))))));
+    )]];
+
+    [[tc::where(`RI:hprop`, `I0 cell__pre`)]]
+    mutex_unlock((int *_Borrow)lk);
+    return;
+}
+
+_Unsafe int par_add(int *lk, int *cell)
+    [[tc::requires(`data_at cell Tint 0i`)]]
+    [[tc::ensures(`is_lock lk (I0 cell) ** frag real_one 2 ** fact(__return == 2i)`)]]
+{
+    newlock(lk, cell);
+
+    [[tc::proof(
+        thm split_zero = inst_rule(
+            TERM_PAIR_LIST(
+                (term_pair){`real_one / real_three`, `p:real`},
+                (term_pair){`real_two / real_three`, `q:real`},
+                (term_pair){`num_of_int 0i`, `n:num`},
+                (term_pair){`num_of_int 0i`, `m:num`}),
+            frag_split_additive);
+        thm split_shape = meson_solver(
+            THM_LIST(split_zero,
+                     local_real_arith_rule(
+                         `real_one / real_three + real_two / real_three = real_one`),
+                     local_num_arith_rule(`num_of_int 0i + num_of_int 0i = num_of_int 0i`)),
+            `fact(frac_weight_valid (real_one / real_three) <=> T) **
+             fact(frac_weight_valid (real_two / real_three) <=> T) **
+             frag real_one (num_of_int 0i) |--
+             frag (real_one / real_three) (num_of_int 0i) **
+             frag (real_two / real_three) (num_of_int 0i)`);
+        local_add_fact(local_real_arith_rule(
+            `frac_weight_valid (real_one / real_three) <=> T`));
+        local_add_fact(local_real_arith_rule(
+            `frac_weight_valid (real_two / real_three) <=> T`));
+        local_apply_hentail(split_shape);
+        local_apply_hentail(ispecl_rule(
+            TERM_LIST(`lk__pre:addr`, `I0 cell__pre`), is_lock_dup));
+    )]];
+
+    [[tc::where(`n:num`, `num_of_int 0i`)]]
+    spawn_add_t2(lk, cell);
+
+    [[tc::proof(
+        local_apply_hentail(local_eq_to_entail(
+            is_lock_frozen_at(`lk__pre:addr`, `I0 cell__pre`)));
+        local_apply_hentail(local_eq_to_entail(permit_frozen_def));
+    )]];
+
+    [[tc::where(`n:num`, `num_of_int 0i`)]]
+    add_t1(lk, cell);
+
+    [[tc::where(`n:num`, `num_of_int 0i`)]]
+    join_add_t2();
+
+    [[tc::proof(
+        thm merge_one = inst_rule(
+            TERM_PAIR_LIST(
+                (term_pair){`real_two / real_three`, `p:real`},
+                (term_pair){`real_one / real_three`, `q:real`},
+                (term_pair){`num_of_int 0i + num_of_int 1i`, `n:num`},
+                (term_pair){`num_of_int 0i + num_of_int 1i`, `m:num`}),
+            frag_merge_additive);
+        thm merge_shape = meson_solver(
+            THM_LIST(merge_one,
+                     local_real_arith_rule(
+                         `real_two / real_three + real_one / real_three = real_one`),
+                     local_num_arith_rule(
+                         `(num_of_int 0i + num_of_int 1i) + (num_of_int 0i + num_of_int 1i)
+                          = num_of_int 2i`)),
+            `frag (real_two / real_three) (num_of_int 0i + num_of_int 1i) **
+             frag (real_one / real_three) (num_of_int 0i + num_of_int 1i) |--
+             frag real_one (num_of_int 2i)`);
+        local_apply_hentail(merge_shape);
+    )]];
+
+    [[tc::where(`RI:hprop`, `I0 cell__pre`)]]
+    mutex_lock((int *_Borrow)lk);
+
+    [[tc::proof(
+        local_apply_hentail(local_eq_to_entail(I0_at(`cell__pre:addr`)));
+        local_apply_hentail(inst_rule(
+            TERM_PAIR_LIST((term_pair){`num_of_int 2i`, `n:num`}),
+            auth_agree_with_full_frag));
+    )]];
+
+    int x = *cell;
+
+    [[tc::proof(
+        local_apply_hentail(local_hentail_trans(
+            local_hexists_intro(
+                `data_at cell__pre Tint (int_of_num m) ** auth real_one m **
+                 budget_left m`,
+                `k:num`, `m:num`),
+            local_eq_to_entail(sym_rule(I0_at(`cell__pre:addr`)))));
+    )]];
+
+    [[tc::proof(
+        local_add_fact(local_num_arith_rule(`int_of_num (num_of_int 2i) == 2i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `I0 cell__pre`)]]
+    mutex_unlock((int *_Borrow)lk);
+
+    return x;
+}

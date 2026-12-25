@@ -1,0 +1,393 @@
+// verify_all: expect-error=Cannot derive the precondition of function rl_build
+// Source: SVCOMP goblint-regression/09-regions_03-list2_rc (NoDataRace-Main: no-data-race, expected verdict FALSE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+struct rl_node {
+    int datum;
+    struct rl_node *next;
+};
+
+[[tc::global(
+static int _rl_node = (new_const("Trl_node", `:struct_name`), 0);
+static int _rl_datum = (new_const("Fdatum", `:field`), 0);
+static int _rl_next = (new_const("Fnext", `:field`), 0);
+)]];
+
+int gA_mutex;
+int gB_mutex;
+struct rl_node *A;
+struct rl_node *B;
+
+[[tc::global(
+thm rl_sll_def = cst_new_rec_definition(
+    "rl_sll",
+    get_theorem_by_name("list_RECURSION"),
+    `
+      (rl_sll p [] = fact(p == 0i)) &&
+      (rl_sll p (h :: t) =
+        (fact(~(p == 0i)) ** exists q.
+           data_at (field_addr p Trl_node Fdatum) Tint h **
+           data_at (field_addr p Trl_node Fnext) Tptr q **
+           rl_sll q t))
+    `,
+    `:addr->(int)list->hprop`);
+)]];
+
+[[tc::function(
+thm rl_unfold_sll_null_proof(const term goal_tm) {
+    gnode root = gnode_new_with_ccl(goal_tm);
+    gnode g = AUTO_INIT_SLTAC(root)[0];
+    gnode_list cases = CASES_TAC(g, `xs:(int)list`, "C_xs");
+    g = CONV_WITH_ASMP_SLTAC(cases[0], rewrite_conv, THM_LIST(rl_sll_def));
+    g = AUTO_FRAME_SLTAC(g);
+    g = CONV_WITH_ASMP_SLTAC(cases[1], rewrite_conv, THM_LIST(rl_sll_def));
+    g = HANT_SEP_SLTAC(g, "H", "False", "H");
+    CONTR_SLTAC(g, "False");
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(rl_unfold_sll_null,
+    TERM_LIST(`p:addr`),
+    TERM_LIST(`rl_sll (KEY p) (CAPTURE (xs:(int)list))`),
+    TERM_LIST(`p == 0i`),
+    `fact(xs == []:(int)list)`
+);
+)]];
+
+[[tc::function(
+thm rl_fold_sll_null_proof(const term goal_tm) {
+    gnode root = gnode_new_with_ccl(goal_tm);
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(rl_sll_def)));
+    AUTO_INIT_SLTAC(g);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(rl_fold_sll_null,
+    term_list_n(0),
+    TERM_LIST(`emp`),
+    term_list_n(0),
+    `rl_sll 0i []`
+);
+)]];
+
+[[tc::function(
+thm rl_unfold_sll_cons_proof(const term goal_tm) {
+    gnode root = gnode_new_with_ccl(goal_tm);
+    gnode g = AUTO_INIT_SLTAC(root)[0];
+    gnode_list cases = CASES_TAC(g, `xs:(int)list`, "C_xs");
+    g = CONV_WITH_ASMP_SLTAC(cases[0], rewrite_conv, THM_LIST(rl_sll_def));
+    CONTR_SLTAC(g, "H");
+    g = CONV_WITH_ASMP_SLTAC(cases[1], rewrite_conv, THM_LIST(rl_sll_def));
+    g = AUTO_HANT_DESTRUCT_SLTAC(g)[0];
+    g = LIST_EXISTS_SLTAC(g, TERM_LIST(`a0:int`, `a1:(int)list`, `q:addr`));
+    g = CONV_SLTAC(g, simp_conv(thm_list_n(0)));
+    g = AUTO_FRAME_SLTAC(g);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(rl_unfold_sll_cons,
+    TERM_LIST(`p:addr`),
+    TERM_LIST(`rl_sll (KEY p) (CAPTURE (xs:(int)list))`),
+    TERM_LIST(`~(p == 0i)`),
+    `exists h t q.
+       fact(xs == h :: t) **
+       data_at (field_addr p Trl_node Fdatum) Tint h **
+       data_at (field_addr p Trl_node Fnext) Tptr q **
+       rl_sll q t`
+);
+)]];
+
+[[tc::function(
+thm rl_fold_sll_cons_proof(const term goal_tm) {
+    gnode root = gnode_new_with_ccl(goal_tm);
+    gnode g = AUTO_INIT_SLTAC(root)[0];
+    g = CONV_WITH_ASMP_SLTAC(g, rewrite_conv, THM_LIST(rl_sll_def));
+    g = CLEAN_SLTAC(g);
+    g = EXISTS_SLTAC(g, `q:addr`);
+    g = AUTO_FRAME_SLTAC(g);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+decl_operation(rl_fold_sll_cons,
+    TERM_LIST(`p:addr`),
+    TERM_LIST(
+      `data_at (field_addr (KEY p) Trl_node Fdatum) Tint (CAPTURE (h:int))`,
+      `data_at (field_addr (KEY p) Trl_node Fnext) Tptr (CAPTURE (q:addr))`,
+      `rl_sll (KEY q) (CAPTURE (t:(int)list))`),
+    TERM_LIST(`~(p == 0i)`),
+    `rl_sll p (h :: t)`
+);
+)]];
+
+[[tc::global(
+thm rl_inv_def = cst_new_fun_definition(
+    "rl_inv",
+    `rl_inv (a:addr) -|-
+        exists (ha:addr) (q:addr) (xs:(int)list) (d:int).
+            data_at a Tptr ha ** fact(~(ha == 0i)) **
+            data_at (field_addr ha Trl_node Fdatum) Tint d **
+            data_at (field_addr ha Trl_node Fnext) Tptr q **
+            fact(~(q == 0i)) ** rl_sll q xs`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm rl_inv_at(const term a) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`}), rl_inv_def);
+}
+)]];
+
+[[tc::function(
+thm rl_inv_fold_at(const term a, const term wha, const term wq,
+                         const term wxs, const term wd) {
+    thm ent = refl_slrule(
+        `data_at ${a:addr} Tptr ${wha:addr} ** fact(~(${wha:addr} == 0i)) **
+         data_at (field_addr ${wha:addr} Trl_node Fdatum) Tint ${wd:int} **
+         data_at (field_addr ${wha:addr} Trl_node Fnext) Tptr ${wq:addr} **
+         fact(~(${wq:addr} == 0i)) ** rl_sll ${wq:addr} ${wxs:(int)list}`);
+    ent = exists_slrule(
+        `exists (d:int).
+            data_at ${a:addr} Tptr ${wha:addr} ** fact(~(${wha:addr} == 0i)) **
+            data_at (field_addr ${wha:addr} Trl_node Fdatum) Tint d **
+            data_at (field_addr ${wha:addr} Trl_node Fnext) Tptr ${wq:addr} **
+            fact(~(${wq:addr} == 0i)) ** rl_sll ${wq:addr} ${wxs:(int)list}`,
+        wd, ent);
+    ent = exists_slrule(
+        `exists (xs:(int)list) (d:int).
+            data_at ${a:addr} Tptr ${wha:addr} ** fact(~(${wha:addr} == 0i)) **
+            data_at (field_addr ${wha:addr} Trl_node Fdatum) Tint d **
+            data_at (field_addr ${wha:addr} Trl_node Fnext) Tptr ${wq:addr} **
+            fact(~(${wq:addr} == 0i)) ** rl_sll ${wq:addr} xs`,
+        wxs, ent);
+    ent = exists_slrule(
+        `exists (q:addr) (xs:(int)list) (d:int).
+            data_at ${a:addr} Tptr ${wha:addr} ** fact(~(${wha:addr} == 0i)) **
+            data_at (field_addr ${wha:addr} Trl_node Fdatum) Tint d **
+            data_at (field_addr ${wha:addr} Trl_node Fnext) Tptr q **
+            fact(~(q == 0i)) ** rl_sll q xs`,
+        wq, ent);
+    ent = exists_slrule(
+        `exists (ha:addr) (q:addr) (xs:(int)list) (d:int).
+            data_at ${a:addr} Tptr ha ** fact(~(ha == 0i)) **
+            data_at (field_addr ha Trl_node Fdatum) Tint d **
+            data_at (field_addr ha Trl_node Fnext) Tptr q **
+            fact(~(q == 0i)) ** rl_sll q xs`,
+        wha, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(rl_inv_at(a))));
+}
+)]];
+
+[[tc::global(
+thm rl2pre_def = cst_new_fun_definition(
+    "rl2pre",
+    `rl2pre (la:addr) (lb:addr) (a:addr) (b:addr) (y:addr) -|-
+        is_lock la (rl_inv a) ** is_lock lb (rl_inv b)`,
+    `:addr->addr->addr->addr->addr->hprop`);
+thm rl2post_def = cst_new_fun_definition(
+    "rl2post",
+    `rl2post (la:addr) (lb:addr) (a:addr) (b:addr) (y:addr) -|-
+        is_lock_frozen la (rl_inv a) ** is_lock_frozen lb (rl_inv b)`,
+    `:addr->addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm rl2fam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`gA_mutex__addr:addr`, `la:addr`},
+        (term_pair){`gB_mutex__addr:addr`, `lb:addr`},
+        (term_pair){`A__addr:addr`, `a:addr`},
+        (term_pair){`B__addr:addr`, `b:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe struct rl_node *malloc_rl_node(void)
+    [[tc::requires(`emp`)]]
+    [[tc::ensures(`fact(~(__return == 0i)) **
+            undef_data_at (field_addr __return Trl_node Fdatum) Tint **
+            undef_data_at (field_addr __return Trl_node Fnext) Tptr`)]]
+;
+
+_Unsafe int rl_init(struct rl_node *p, int x)
+    [[tc::requires(Hconj(TERM_LIST(`fact(~(p == 0i))`,
+            `undef_data_at (field_addr p Trl_node Fdatum) Tint`,
+            `undef_data_at (field_addr p Trl_node Fnext) Tptr`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`rl_sll p__pre [x__pre]`, `fact(__return == 0i)`)))]]
+{
+    p->datum = x;
+    p->next = (void *)0;
+    [[tc::proof(
+        apply_operation_st(rl_fold_sll_null, term_list_n(0));
+        apply_operation_st(rl_fold_sll_cons, TERM_LIST(`p__pre:addr`));
+    )]];
+    return 0;
+}
+
+_Unsafe int rl_build(struct rl_node **ap, struct rl_node *ha, struct rl_node *q, int x)
+    [[tc::params(`a0:addr`, `xs:(int)list`)]]
+    [[tc::requires(Hconj(TERM_LIST(`data_at ap Tptr a0`,
+            `fact(~(ha == 0i))`,
+            `undef_data_at (field_addr ha Trl_node Fdatum) Tint`,
+            `undef_data_at (field_addr ha Trl_node Fnext) Tptr`,
+            `fact(~(q == 0i))`,
+            `rl_sll q xs`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`rl_inv ap__pre`, `fact(__return == 0i)`)))]]
+{
+    ha->datum = x;
+    ha->next = q;
+    *ap = ha;
+    [[tc::proof(
+        apply_hconv_st(rl_inv_fold_at(`ap__pre:addr`, `ha__pre:addr`,
+                                      `q__pre:addr`, `xs:(int)list`,
+                                      `x__pre:int`));
+    )]];
+    return 0;
+}
+
+_Unsafe int rl_bump(struct rl_node **ap)
+    [[tc::requires(`rl_inv ap`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`rl_inv ap__pre`, `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(rl_inv_at(`ap__pre:addr`)));)]];
+
+    struct rl_node *cur = *ap;
+    struct rl_node *nxt = cur->next;
+
+    [[tc::proof(apply_operation_st(rl_unfold_sll_cons, TERM_LIST(`q:addr`));)]];
+
+    int v = nxt->datum;
+
+    [[tc::proof(
+        add_data_at_range_st(`field_addr q Trl_node Fdatum`, `Tint`, `h:int`);
+    )]];
+
+    if (v < 100) {
+        nxt->datum = v + 1;
+        [[tc::proof(
+            apply_operation_st(rl_fold_sll_cons, TERM_LIST(`q:addr`));
+            apply_hconv_st(rl_inv_fold_at(`ap__pre:addr`, `ha:addr`, `q:addr`,
+                                          `(h + 1i) :: (t:(int)list)`,
+                                          `d:int`));
+        )]];
+    } else {
+        [[tc::proof(
+            apply_operation_st(rl_fold_sll_cons, TERM_LIST(`q:addr`));
+            apply_hconv_st(rl_inv_fold_at(`ap__pre:addr`, `ha:addr`, `q:addr`,
+                                          `(h:int) :: (t:(int)list)`,
+                                          `d:int`));
+        )]];
+    }
+    return 0;
+}
+
+_Unsafe int rl_read(struct rl_node **ap)
+    [[tc::requires(`rl_inv ap`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`rl_inv ap__pre`, `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(rl_inv_at(`ap__pre:addr`)));)]];
+
+    struct rl_node *cur = *ap;
+    struct rl_node *nxt = cur->next;
+
+    [[tc::proof(apply_operation_st(rl_unfold_sll_cons, TERM_LIST(`q:addr`));)]];
+
+    int val = nxt->datum;
+
+    [[tc::proof(
+        apply_operation_st(rl_fold_sll_cons, TERM_LIST(`q:addr`));
+        apply_hconv_st(rl_inv_fold_at(`ap__pre:addr`, `ha:addr`, `q:addr`,
+                                      `(h:int) :: (t:(int)list)`, `d:int`));
+    )]];
+    return 0;
+}
+
+_Unsafe int rl_tfun(int *x)
+    [[tc::requires(`rl2pre gA_mutex__addr gB_mutex__addr A__addr B__addr x`)]]
+    [[tc::ensures(`rl2post gA_mutex__addr gB_mutex__addr A__addr B__addr x **
+            fact(__return == 0i)`)]]
+{
+    [[tc::proof(apply_hconv_st(eq2ent(rl2fam_at(rl2pre_def, `x__pre:addr`)));)]];
+
+    spinlock_lock(&_Mut gA_mutex);
+    rl_bump(&A);
+    [[tc::where(`RI:hprop`, `rl_inv A__addr`)]]
+    spinlock_unlock(&_Mut gA_mutex);
+
+    spinlock_lock(&_Mut gB_mutex);
+    rl_bump(&B);
+    [[tc::where(`RI:hprop`, `rl_inv B__addr`)]]
+    spinlock_unlock(&_Mut gB_mutex);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gA_mutex__addr:addr`, `rl_inv A__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gB_mutex__addr:addr`, `rl_inv B__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(rl2fam_at(rl2post_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int rl_main(int *t)
+    [[tc::params(`a0:addr`, `b0:addr`)]]
+    [[tc::requires(Hconj(TERM_LIST(`data_at A__addr Tptr a0`, `data_at B__addr Tptr b0`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock gA_mutex__addr (rl_inv A__addr)`,
+           `is_lock gB_mutex__addr (rl_inv B__addr)`,
+           `rl2post gA_mutex__addr gB_mutex__addr A__addr B__addr t__pre`,
+           `fact(__return == 0i)`)))]]
+{
+    struct rl_node *pa = malloc_rl_node();
+    rl_init(pa, 9);
+    struct rl_node *a = malloc_rl_node();
+    rl_build(&A, a, pa, 3);
+
+    struct rl_node *b = malloc_rl_node();
+    rl_build(&B, b, pa, 5);
+
+    [[tc::where(`RI:hprop`, `rl_inv A__addr`)]]
+    spinlock_create(&_Mut gA_mutex);
+    [[tc::where(`RI:hprop`, `rl_inv B__addr`)]]
+    spinlock_create(&_Mut gB_mutex);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gA_mutex__addr:addr`, `rl_inv A__addr`), is_lock_dup));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gB_mutex__addr:addr`, `rl_inv B__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(rl2fam_at(rl2pre_def, `t__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `rl2pre gA_mutex__addr gB_mutex__addr A__addr B__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `rl2post gA_mutex__addr gB_mutex__addr A__addr B__addr`)]]
+    int c1 = thread_create(t, rl_tfun, t);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gA_mutex__addr:addr`, `rl_inv A__addr`)));
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gB_mutex__addr:addr`, `rl_inv B__addr`)));
+    )]];
+
+    spinlock_lock(&_Mut gA_mutex);
+    rl_read(&A);
+    [[tc::where(`RI:hprop`, `rl_inv A__addr`)]]
+    spinlock_unlock(&_Mut gA_mutex);
+
+    spinlock_lock(&_Mut gB_mutex);
+    rl_read(&B);
+    [[tc::where(`RI:hprop`, `rl_inv B__addr`)]]
+    spinlock_unlock(&_Mut gB_mutex);
+
+    thread_join(t);
+    return 0;
+}

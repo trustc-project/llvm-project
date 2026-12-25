@@ -1,0 +1,32 @@
+#pragma once
+
+#include "../userlib_v3/veriftime.th"
+
+[[tc::global(
+int _thread_handle = (new_const("thread_handle", `:addr->hprop->hprop`), 0);
+int _thread_handle_hdr =
+    cst_add_const_to_header(`thread_handle:addr->hprop->hprop`);
+)]];
+
+[[tc::function(
+static term ThreadHconj(const term_list hconjs) {
+    return list_mk_sl_sep(hconjs);
+}
+)]];
+
+_Unsafe int thread_create(int *t, int (*body)(int *), int *arg)
+    [[tc::params(`P:addr->hprop`, `Q:addr->hprop`)]]
+    [[tc::requires(ThreadHconj(TERM_LIST(
+        `fnspec body (Tfun ["x"] [Tptr] Tint)
+                ((P:addr->hprop) x)
+                ((Q:addr->hprop) x ** fact(__return == 0i))`,
+        `(P:addr->hprop) arg`)))]]
+    [[tc::ensures(ThreadHconj(TERM_LIST(
+        `thread_handle t ((Q:addr->hprop) arg)`)))]]
+;
+
+_Unsafe void thread_join(int *t)
+    [[tc::params(`Q:hprop`)]]
+    [[tc::requires(ThreadHconj(TERM_LIST(`thread_handle t (Q:hprop)`)))]]
+    [[tc::ensures(ThreadHconj(TERM_LIST(`Q:hprop`)))]]
+;

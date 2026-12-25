@@ -1,0 +1,15 @@
+#include <stdio.h>
+race_simple(void* key) {
+
+	event lock(void* key){}
+	event unlock(void* key){}
+	event write(void* key){}
+	pattern:  unlock write
+
+	@violation
+	{
+		printf("[VIOLATION] unlock -> write detected (potential data race) at loc=%s\n", loc);
+		__RESET;
+	}
+
+}

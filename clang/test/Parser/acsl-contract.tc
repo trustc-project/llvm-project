@@ -1,0 +1,35 @@
+// RUN: %clang_cc1 -fverify-acsl -fsyntax-only -verify -x tc %s
+
+// Unsupported clauses are a hard error: the whole comment is abandoned and
+// no later clause of the same comment is used.
+// expected-error@+1 {{unsupported ACSL clause 'forall'}}
+/*@ forall i; i > 0; */
+int f(int a) { return a; }
+
+// A missing ';' is a hard error as well.
+// expected-error@+1 {{expected ';' after ACSL clause}}
+/*@ requires a > 0 */
+int g(int a) { return a; }
+
+// Statement annotations inside a function body are accepted.
+int h(int x) {
+  //@ assert x > 0;
+  //@ check x < 10;
+  //@ admit x < 20;
+  //@ assert x < 20;
+  return x;
+}
+
+// A contract comment that does not precede a function is rejected.
+// expected-error@+1 {{ACSL function contract must precede a function declaration}}
+/*@ requires x > 0; */
+int global_value;
+
+// An unsupported clause is a hard error even when a supported clause follows
+// it in the same comment.
+// expected-error@+2 {{unsupported ACSL clause 'assigns'}}
+/*@
+  assigns \nothing;
+  ensures \result > 0;
+*/
+int k(int a) { return a; }

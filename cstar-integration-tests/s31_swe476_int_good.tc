@@ -1,0 +1,40 @@
+// verify_all: expect-vcs=0
+// Source: Juliet CWE476_NULL_Pointer_Dereference__int_01.c, both `good` variants.
+#include "userlib_v3/veriftime.th"
+
+_Unsafe int cwe476_int_goodG2B(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 5i)`)))]]
+{
+    int *data;
+    int tmpData = 5;
+    data = &tmpData;
+    int value = *data;
+    return value;
+}
+
+_Unsafe int cwe476_int_goodB2G(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+    int *data;
+    data = (void *)0;
+    if (data != (void *)0)
+    {
+        int value = *data;
+        return value;
+    }
+    else
+    {
+        return 0;
+    }
+}
+
+_Unsafe int cwe476_int_good(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 5i)`)))]]
+{
+    int a = cwe476_int_goodG2B();
+    int b = cwe476_int_goodB2G();
+    return a + b;
+}

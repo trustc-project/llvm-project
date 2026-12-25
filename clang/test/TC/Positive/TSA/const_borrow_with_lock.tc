@@ -1,0 +1,127 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+//
+// A const borrow may be created under either shared or exclusive ownership of
+// its guard, and unannotated data does not acquire an implicit lock requirement.
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+#define PT_GUARDED_BY(x) __attribute__((pt_guarded_by(x)))
+#define EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
+#define REQUIRES_SHARED(...) __attribute__((requires_shared_capability(__VA_ARGS__)))
+
+struct Lock { int state; } __attribute__((capability("mutex")));
+_Safe void struct Lock::lock(const struct Lock *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void struct Lock::unlock(const struct Lock *_Borrow this)
+    __attribute__((release_capability(*this)));
+_Safe void struct Lock::read_lock(const struct Lock *_Borrow this)
+    __attribute__((acquire_shared_capability(*this)));
+_Safe void struct Lock::read_unlock(const struct Lock *_Borrow this)
+    __attribute__((release_shared_capability(*this)));
+
+struct Lock GLOBAL_LOCK;
+int GLOBAL_DATA GUARDED_BY(GLOBAL_LOCK);
+
+struct Counter { int value; };
+_Safe int struct Counter::get(const struct Counter *_Borrow this);
+
+struct Data {
+  struct Lock mu;
+  int value GUARDED_BY(mu);
+  int *_Owned ptr PT_GUARDED_BY(mu);
+  struct Counter counter GUARDED_BY(mu);
+  struct Counter *_Owned counter_ptr PT_GUARDED_BY(mu);
+};
+
+_Safe int exclusive_global(void) EXCLUDES(GLOBAL_LOCK) {
+  GLOBAL_LOCK.lock();
+  const int *_Borrow p = &_Const GLOBAL_DATA;
+  int result = *p;
+  GLOBAL_LOCK.unlock();
+  return result;
+}
+
+_Safe int shared_global(void) EXCLUDES(GLOBAL_LOCK) {
+  GLOBAL_LOCK.read_lock();
+  const int *_Borrow p = &_Const GLOBAL_DATA;
+  int result = *p;
+  GLOBAL_LOCK.read_unlock();
+  return result;
+}
+
+_Safe int exclusive_field(const struct Data *_Borrow d) {
+  d->mu.lock();
+  const int *_Borrow p = &_Const d->value;
+  int result = *p;
+  d->mu.unlock();
+  return result;
+}
+
+_Safe int shared_field(const struct Data *_Borrow d) {
+  d->mu.read_lock();
+  const int *_Borrow p = &_Const d->value;
+  int result = *p;
+  d->mu.read_unlock();
+  return result;
+}
+
+_Safe int required_shared(const struct Data *_Borrow d)
+    REQUIRES_SHARED(d->mu) {
+  const int *_Borrow p = &_Const d->value;
+  return *p;
+}
+
+_Safe int shared_pointee(const struct Data *_Borrow d) {
+  d->mu.read_lock();
+  const int *_Borrow p = &_Const *d->ptr;
+  int result = *p;
+  d->mu.read_unlock();
+  return result;
+}
+
+_Safe int exclusive_pointee(const struct Data *_Borrow d) {
+  d->mu.lock();
+  const int *_Borrow p = &_Const *d->ptr;
+  int result = *p;
+  d->mu.unlock();
+  return result;
+}
+
+_Safe int unguarded_borrow(const int *_Borrow source) {
+  int local = 7;
+  const int *_Borrow p = &_Const local;
+  const int *_Borrow q = &_Const *source;
+  return *p + *q;
+}
+
+// Shared ownership also authorizes the implicit borrow of a const receiver.
+_Safe int shared_implicit_receiver(const struct Data *_Borrow d) {
+  d->mu.read_lock();
+  int result = d->counter.get();
+  d->mu.read_unlock();
+  return result;
+}
+
+_Safe int shared_implicit_pointee_receiver(const struct Data *_Borrow d) {
+  d->mu.read_lock();
+  int result = d->counter_ptr->get();
+  d->mu.read_unlock();
+  return result;
+}
+
+// Reading the pointer and borrowing its pointee require independent locks.
+struct GuardedPointer {
+  struct Lock slot_mu;
+  struct Lock data_mu;
+  int *_Owned ptr GUARDED_BY(slot_mu) PT_GUARDED_BY(data_mu);
+};
+
+_Safe int pointer_and_pointee_guards(const struct GuardedPointer *_Borrow d) {
+  d->slot_mu.read_lock();
+  d->data_mu.read_lock();
+  const int *_Borrow p = &_Const *d->ptr;
+  int result = *p;
+  d->data_mu.read_unlock();
+  d->slot_mu.read_unlock();
+  return result;
+}

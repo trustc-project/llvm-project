@@ -1,0 +1,106 @@
+// RUN: %clang_cc1 -verify %s
+//
+// A const borrow grants read access to its source. Check its guard when the
+// borrow is created, not only after a later release or a direct value read.
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+#define PT_GUARDED_BY(x) __attribute__((pt_guarded_by(x)))
+#define EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
+
+struct Lock { int state; } __attribute__((capability("mutex")));
+_Safe void struct Lock::lock(const struct Lock *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void struct Lock::unlock(const struct Lock *_Borrow this)
+    __attribute__((release_capability(*this)));
+
+struct Lock GLOBAL_LOCK;
+struct Lock OTHER_LOCK;
+int GLOBAL_DATA GUARDED_BY(GLOBAL_LOCK);
+
+struct Counter { int value; };
+_Safe int struct Counter::get(const struct Counter *_Borrow this);
+
+struct Data {
+  struct Lock mu;
+  int value GUARDED_BY(mu);
+  int *_Owned ptr PT_GUARDED_BY(mu);
+  struct Counter counter GUARDED_BY(mu);
+  struct Counter *_Owned counter_ptr PT_GUARDED_BY(mu);
+};
+
+_Safe int global_borrow(void) EXCLUDES(GLOBAL_LOCK) {
+  const int *_Borrow p = &_Const GLOBAL_DATA; // expected-error {{reading variable 'GLOBAL_DATA' requires holding mutex 'GLOBAL_LOCK'}}
+  return *p;
+}
+
+_Safe int field_borrow(const struct Data *_Borrow d) {
+  const int *_Borrow p = &_Const d->value; // expected-error {{reading variable 'value' requires holding mutex 'd->mu'}}
+  return *p;
+}
+
+// Control: direct reads already require the same permission.
+_Safe int direct_read(void) EXCLUDES(GLOBAL_LOCK) {
+  return GLOBAL_DATA; // expected-error {{reading variable 'GLOBAL_DATA' requires holding mutex 'GLOBAL_LOCK'}}
+}
+
+// Acquiring the lock after taking the borrow cannot authorize its creation.
+_Safe int borrow_before_lock(void) EXCLUDES(GLOBAL_LOCK) {
+  const int *_Borrow p = &_Const GLOBAL_DATA; // expected-error {{reading variable 'GLOBAL_DATA' requires holding mutex 'GLOBAL_LOCK'}}
+  GLOBAL_LOCK.lock();
+  int result = *p;
+  GLOBAL_LOCK.unlock();
+  return result;
+}
+
+_Safe int borrow_after_release(const struct Data *_Borrow d) {
+  d->mu.lock();
+  d->mu.unlock();
+  const int *_Borrow p = &_Const d->value; // expected-error {{reading variable 'value' requires holding mutex 'd->mu'}}
+  return *p;
+}
+
+_Safe int different_lock(void) EXCLUDES(GLOBAL_LOCK, OTHER_LOCK) {
+  OTHER_LOCK.lock();
+  const int *_Borrow p = &_Const GLOBAL_DATA; // expected-error {{reading variable 'GLOBAL_DATA' requires holding mutex 'GLOBAL_LOCK'}}
+  int result = *p;
+  OTHER_LOCK.unlock();
+  return result;
+}
+
+// The combined &_Const * form must check the pointer's pointee guard.
+_Safe int pointee_borrow(const struct Data *_Borrow d) {
+  const int *_Borrow p = &_Const *d->ptr; // expected-error {{reading the value pointed to by 'ptr' requires holding mutex 'd->mu'}}
+  return *p;
+}
+
+// Calling a const method also creates a borrow of its receiver.
+_Safe int implicit_receiver(const struct Data *_Borrow d) {
+  return d->counter.get(); // expected-error {{reading variable 'counter' requires holding mutex 'd->mu'}}
+}
+
+_Safe int implicit_pointee_receiver(const struct Data *_Borrow d) {
+  return d->counter_ptr->get(); // expected-error {{reading the value pointed to by 'counter_ptr' requires holding mutex 'd->mu'}}
+}
+
+// Reading the pointer and borrowing its pointee require independent locks.
+struct GuardedPointer {
+  struct Lock slot_mu;
+  struct Lock data_mu;
+  int *_Owned ptr GUARDED_BY(slot_mu) PT_GUARDED_BY(data_mu);
+};
+
+_Safe int pointer_guard_missing(const struct GuardedPointer *_Borrow d) {
+  d->data_mu.lock();
+  const int *_Borrow p = &_Const *d->ptr; // expected-error {{reading variable 'ptr' requires holding mutex 'd->slot_mu'}}
+  int result = *p;
+  d->data_mu.unlock();
+  return result;
+}
+
+_Safe int pointee_guard_missing(const struct GuardedPointer *_Borrow d) {
+  d->slot_mu.lock();
+  const int *_Borrow p = &_Const *d->ptr; // expected-error {{reading the value pointed to by 'ptr' requires holding mutex 'd->data_mu'}}
+  int result = *p;
+  d->slot_mu.unlock();
+  return result;
+}

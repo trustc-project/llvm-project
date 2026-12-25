@@ -1,0 +1,113 @@
+#pragma once
+
+#include "../cstarstd.th"
+
+[[tc::function(
+gnode MESON_TAC(const gnode g, const thm_list rules)
+{
+    if(!IS_NULL(g->solved))
+    {
+        return g;
+    }
+    gnode moved = AUTO_INTROS_TAC(g);
+    moved = UNDISCH_ALL_TAC(moved);
+    thm solved = meson_solver(rules, goal_ccl(moved->g));
+    ACCEPT_TAC(moved, solved);
+    return moved;
+}
+)]];
+
+[[tc::function(
+gnode METIS_TAC(const gnode g, const thm_list rules)
+{
+    if(!IS_NULL(g->solved))
+    {
+        return g;
+    }
+    gnode moved = AUTO_INTROS_TAC(g);
+    moved = UNDISCH_ALL_TAC(moved);
+    thm solved = metis_solver(rules, goal_ccl(moved->g));
+    ACCEPT_TAC(moved, solved);
+    return moved;
+}
+)]];
+
+[[tc::function(
+gnode REWRITE_MESON_TAC(const gnode g, const thm_list rules)
+{
+    if(!IS_NULL(g->solved))
+    {
+        return g;
+    }
+    gnode rewritten = CONV_WITH_ASMP_TAC(g, rewrite_conv, rules);
+    return MESON_TAC(rewritten, rules);
+}
+)]];
+
+[[tc::function(
+gnode REWRITE_METIS_TAC(const gnode g, const thm_list rules)
+{
+    if(!IS_NULL(g->solved))
+    {
+        return g;
+    }
+    gnode rewritten = CONV_WITH_ASMP_TAC(g, rewrite_conv, rules);
+    return METIS_TAC(rewritten, rules);
+}
+)]];
+
+[[tc::function(
+void REWRITE_MESON_ALL_TAC(const gnode_list gns,
+                                    const thm_list rules)
+{
+    for(size_t i = 0; i < vector_size(gns); ++i)
+    {
+        REWRITE_MESON_TAC(gns[i], rules);
+    }
+}
+)]];
+
+[[tc::function(
+void REWRITE_METIS_ALL_TAC(const gnode_list gns,
+                                    const thm_list rules)
+{
+    for(size_t i = 0; i < vector_size(gns); ++i)
+    {
+        REWRITE_METIS_TAC(gns[i], rules);
+    }
+}
+)]];
+
+[[tc::function(
+gnode_list CASES_LIST_TAC(const gnode_list gns, const term x,
+                                const char* lb)
+{
+    gnode_list res = (gnode*)vector_create();
+    for(size_t i = 0; i < vector_size(gns); ++i)
+    {
+        gnode_list cases = CASES_TAC(gns[i], x, lb);
+        for(size_t j = 0; j < vector_size(cases); ++j)
+        {
+            vector_add(&res, cases[j]);
+        }
+    }
+    return res;
+}
+)]];
+
+[[tc::function(
+gnode_list BOOL_CASES_LIST_TAC(const gnode_list gns, const term p,
+                                     const char* lb)
+{
+    gnode_list res = (gnode*)vector_create();
+    for(size_t i = 0; i < vector_size(gns); ++i)
+    {
+        gnode_list cases = BOOL_CASES_TAC(gns[i], p, lb);
+        for(size_t j = 0; j < vector_size(cases); ++j)
+        {
+            vector_add(&res, cases[j]);
+        }
+    }
+    return res;
+}
+)]];

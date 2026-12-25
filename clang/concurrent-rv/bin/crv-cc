@@ -1,0 +1,506 @@
+#!/bin/bash
+# crv-cc: transparent C compiler wrapper for concurrent-rv instrumentation.
+#
+# The project's original flags are passed to clang verbatim; this wrapper only
+# APPENDS the instrumentation flags (compile) or the runtime archives (link).
+# It never replaces CFLAGS/LDFLAGS, so the resulting build keeps the project's
+# own -O/-I/-D/-std.  This is the same model as ikos-scan-cc: run the real
+# command first, then add what we need.
+#
+# Modes (decided from the command line):
+#   compile (-c/-S/-emit-llvm)  argv + -frv... + -frv-aspect-dir=...
+#   link (no source files)      argv (minus -frv*) + libaspect.a + librv_monitor.a
+#   combined (sources, no -c)   split: compile each source, then link in place
+#   pass-through (-E/-M/--version/-fsyntax-only/info)  argv untouched
+#
+# Environment (all optional unless noted):
+#   RV_MOP              property .mop; required unless a built-in detector is on
+#   RV_ASPECT_DIR       shared aspect dir (default: $PWD/crv-aspect)
+#   RV_CONCURRENT=1     -frv-concurrent
+#   RV_DEADLOCK=1       -frv-deadlock
+#   RV_DATARACE=1       -frv-datarace
+#   RV_IKOS=1           per-TU ikos analysis (-frv-ikos)
+#   RV_IKOS_REPORT=...  pre-computed whole-program report (takes precedence)
+#   RV_PRINT=1          -frv-print (keep instrumented source)
+#   RV_GC=1             -ffunction-sections/-fdata-sections + --gc-sections
+#   RV_WERROR_STRICT=1  keep -Werror as-is (default: append -Wno-error)
+#   CRV_INSTRUMENT=0    full pass-through (used by crv-scan for ./configure)
+#   CRV_CXX=1           invoked as C++ (set by crv-c++)
+#   CRV_RESOURCE_DIR    clang resource dir (cached by crv-scan)
+#   CRV_DEBUG=1         print the final argv to stderr
+#   CRV_DRY_RUN=1       print the final argv instead of executing
+#
+# EXTRA_CFLAGS is deliberately rejected: the project's own CFLAGS are preserved
+# now, so there is nothing to "add back".
+set -uo pipefail
+
+prog=${0##*/}
+err() { printf '%s: %s\n' "$prog" "$*" >&2; }
+die() { err "$*"; exit 1; }
+
+if [ -n "${EXTRA_CFLAGS:-}" ]; then
+  err "EXTRA_CFLAGS is no longer supported."
+  err "crv no longer replaces the project's CFLAGS, so the flags a project needs"
+  err "must come from its own Makefile/configure. Remove EXTRA_CFLAGS (and any"
+  err "crv.env that only sets it)."
+  exit 2
+fi
+
+# --- driver selection ---------------------------------------------------------
+CLANG=${CLANG:-clang}
+case "$CLANG" in
+  *" "*) die "CLANG must be a single executable path (got '$CLANG'); use CC=\"ccache $0\" instead" ;;
+esac
+# Resolve a bare name ("clang") so we can derive clang++ reliably below.
+CLANG_PATH=$(command -v -- "$CLANG" 2>/dev/null || printf '%s' "$CLANG")
+
+if [ "${CRV_CXX:-0}" = 1 ]; then
+  if [ -n "${CLANG_CXX:-}" ]; then
+    DRIVER=$CLANG_CXX
+  else
+    dir=$(dirname -- "$CLANG_PATH"); base=$(basename -- "$CLANG_PATH")
+    case "$base" in
+      clang)        DRIVER="$dir/clang++" ;;
+      clang-[0-9]*) DRIVER="$dir/${base/clang/clang++}" ;;
+      gcc)          DRIVER="$dir/g++" ;;
+      gcc-[0-9]*)   DRIVER="$dir/${base/gcc/g++}" ;;
+      cc)           DRIVER=c++ ;;
+      *)            DRIVER=clang++ ;;
+    esac
+  fi
+else
+  DRIVER=$CLANG
+fi
+
+RESOURCE=${CRV_RESOURCE_DIR:-$("$DRIVER" --print-resource-dir 2>/dev/null)}
+[ -n "$RESOURCE" ] || die "cannot determine the clang resource directory"
+
+# --- pass-through -------------------------------------------------------------
+if [ "${CRV_INSTRUMENT:-1}" = 0 ]; then
+  exec "$DRIVER" "$@"
+fi
+
+# --- parse the command line ---------------------------------------------------
+declare -a argv=("$@")
+n=${#argv[@]}
+declare -a kind=()
+declare -a src_lang=()
+declare -a non_instr=()
+for ((i = 0; i < n; i++)); do kind[i]=arg; done
+
+cur_lang=""
+i=0
+while ((i < n)); do
+  a=${argv[i]}
+  case "$a" in
+    # options that consume the next token
+    -o|-I|-D|-U|-include|-imacros|-isystem|-iquote|-idirafter|-iprefix|\
+    -iwithprefix|-iwithprefixbefore|-isysroot|--sysroot|-MF|-MT|-MQ|\
+    -Xclang|-Xpreprocessor|-Xassembler|-Xlinker|-mllvm|-target|--target|\
+    -arch|-B|-L|-T|-u|-z|-framework|-weak_framework|-install_name|\
+    -compatibility_version|-current_version|-e|-dependency-file|\
+    -serialize-diagnostics|-resource-dir)
+      kind[i]=opt; [ $((i + 1)) -lt $n ] && kind[i + 1]=opt
+      i=$((i + 2)); continue ;;
+    -x)
+      kind[i]=opt
+      if [ $((i + 1)) -lt $n ]; then
+        cur_lang=${argv[i + 1]}; kind[i + 1]=opt
+        i=$((i + 2)); continue
+      fi
+      i=$((i + 1)); continue ;;
+    -x?*)
+      kind[i]=opt; cur_lang=${a#-x}; i=$((i + 1)); continue ;;
+    # joined forms of the options above
+    -I?*|-D?*|-U?*|-o?*|-L?*|-l?*|-T?*|-u?*|-MF?*|-MT?*|-MQ?*|\
+    --sysroot=?*|-isystem?*|-include?*|-resource-dir=?*)
+      kind[i]=opt; i=$((i + 1)); continue ;;
+  esac
+
+  case "$a" in
+    *.c|*.cc|*.cp|*.cpp|*.cxx|*.c++|*.C)
+      kind[i]=src; src_lang[i]=$cur_lang ;;
+    *.i|*.ii|*.m|*.mi|*.mm|*.M|*.mii|*.s|*.S|*.sx)
+      kind[i]=src; src_lang[i]=$cur_lang; non_instr[i]=1 ;;
+    *.o|*.obj|*.lo|*.os|*.So|*.po|*.a|*.so|*.dylib)
+      kind[i]=obj ;;
+    -)
+      kind[i]=stdin ;;
+    *)
+      kind[i]=arg ;;
+  esac
+  i=$((i + 1))
+done
+
+# --- mode detection -----------------------------------------------------------
+sources=0; instr_sources=0
+for ((i = 0; i < n; i++)); do
+  if [ "${kind[i]}" = src ]; then
+    sources=$((sources + 1))
+    [ -z "${non_instr[i]:-}" ] && instr_sources=$((instr_sources + 1))
+  fi
+done
+
+has_c=0 has_S=0 has_E=0 has_M=0 has_syntax=0 has_info=0 has_emit=0
+has_reloc=0 has_nostdlib=0 has_frv=0 has_other_input=0
+for ((i = 0; i < n; i++)); do
+  a=${argv[i]}
+  case "$a" in
+    -c) has_c=1 ;;
+    -S) has_S=1 ;;
+    -E) has_E=1 ;;
+    -M|-MM) has_M=1 ;;
+    -fsyntax-only) has_syntax=1 ;;
+    --version|-dumpversion|-dumpmachine|-###|--help|-help)
+      [ "${kind[i]}" = arg ] && has_info=1 ;;
+    -print-*|--print-*|-dump*) has_info=1 ;;
+    -emit-llvm|-emit-ast) has_emit=1 ;;
+    -r) has_reloc=1 ;;
+    -nostdlib|-nodefaultlibs) has_nostdlib=1 ;;
+    -frv|-frv=*|-frv-aspect-dir|-frv-aspect-dir=*) has_frv=1 ;;
+    *.o|*.obj|*.lo|*.os|*.So|*.po|*.a|*.so|*.dylib)
+      has_other_input=1 ;;
+  esac
+done
+
+# No input at all: compiler probe / version / help -> verbatim.
+if [ "$sources" -eq 0 ] && [ "$has_other_input" -eq 0 ]; then
+  exec "$DRIVER" "$@"
+fi
+
+# Preprocessing, dependency generation, syntax-only, and info queries are never
+# instrumented.  Keep them byte-for-byte identical to a plain clang run.
+if [ "$has_E" = 1 ] || [ "$has_M" = 1 ] || [ "$has_syntax" = 1 ] || [ "$has_info" = 1 ]; then
+  exec "$DRIVER" "$@"
+fi
+
+if [ "$has_frv" = 1 ]; then
+  err "the command line already contains -frv*; leaving it untouched (no injection)"
+  exec "$DRIVER" "$@"
+fi
+
+# --- aspect directory ---------------------------------------------------------
+ASPECT=""
+RV_ASPECT_READY=0
+
+patch_monitor_headers() {
+  local dir=$1 h
+  for h in "$dir"/__RVC_*_Monitor.h; do
+    [ -f "$h" ] || continue
+    sed -i \
+      -e '1i #ifndef _GNU_SOURCE\n#define _GNU_SOURCE\n#endif\n#if defined(HAVE_CONFIG_H) && __has_include(<config.h>)\n#include <config.h>\n#endif' \
+      -e 's/RVC_dump();/RVC_dump(void);/' "$h"
+    # <stdbool.h> redefines bool to _Bool, which breaks projects that typedef
+    # their own bool (e.g. tree.h).  Drop it when the header does not use bool.
+    if ! grep -v '#include <stdbool.h>' "$h" | grep -qw bool; then
+      sed -i '/#include <stdbool.h>/d' "$h"
+    fi
+  done
+}
+
+resolve_mop() {
+  MOP=${RV_MOP:-}
+  if [ -z "$MOP" ] && { [ "${RV_DEADLOCK:-0}" = 1 ] || [ "${RV_DATARACE:-0}" = 1 ]; }; then
+    MOP="$RESOURCE/concurrent-rv/mop/crv_default.mop"
+  fi
+  [ -n "$MOP" ] || die "RV_MOP is not set (and no built-in detector was requested)"
+  [ -f "$MOP" ] || die "mop file not found: $MOP"
+  MOP=$(readlink -f -- "$MOP")
+  PREFIX=$(basename -- "$MOP" .mop)
+}
+
+ensure_aspect() {
+  [ "$RV_ASPECT_READY" = 1 ] && return 0
+  resolve_mop
+
+  ASPECT=${RV_ASPECT_DIR:-$PWD/crv-aspect}
+  mkdir -p "$ASPECT" || die "cannot create aspect dir: $ASPECT"
+  ASPECT=$(cd "$ASPECT" && pwd)
+
+  local stamp="$ASPECT/.crv-aspect.stamp"
+  local want
+  want="format=1
+mop=$MOP
+concurrent=${RV_CONCURRENT:-0}
+deadlock=${RV_DEADLOCK:-0}
+datarace=${RV_DATARACE:-0}"
+
+  valid_aspect() {
+    [ -f "$stamp" ] || return 1
+    [ "$(cat "$stamp" 2>/dev/null)" = "$want" ] || return 1
+    [ -f "$ASPECT/libaspect.a" ] || return 1
+    compgen -G "$ASPECT/__RVC_*_Monitor.h" >/dev/null || return 1
+    [ -f "$ASPECT/${PREFIX}MonitorAspect.ah" ] || return 1
+  }
+
+  valid_aspect && { RV_ASPECT_READY=1; return 0; }
+
+  local lock="$ASPECT/.crv-lock"
+  local deadline=$((SECONDS + ${RV_ASPECT_LOCK_TIMEOUT:-600}))
+  while ! mkdir "$lock" 2>/dev/null; do
+    valid_aspect && { RV_ASPECT_READY=1; return 0; }
+    if [ -f "$lock/pid" ]; then
+      if ! kill -0 "$(cat "$lock/pid" 2>/dev/null)" 2>/dev/null; then
+        rm -rf "$lock"; continue
+      fi
+    else
+      # lock owner died before recording its pid
+      local age
+      age=$(( $(date +%s) - $(stat -c %Y "$lock" 2>/dev/null || date +%s) ))
+      [ "$age" -gt 60 ] && { rm -rf "$lock"; continue; }
+    fi
+    if [ "$SECONDS" -gt "$deadline" ]; then
+      die "timed out waiting for the aspect lock: $lock"
+    fi
+    sleep 0.1
+  done
+  echo $$ > "$lock/pid"
+  trap 'rm -rf "$lock"' EXIT INT TERM
+
+  valid_aspect && { rm -rf "$lock"; trap - EXIT INT TERM; RV_ASPECT_READY=1; return 0; }
+
+  # Generate outside $ASPECT: the install step clears $ASPECT's contents, and
+  # a generation dir living there could be deleted while another (or this)
+  # process is still cwd'd inside it -- Java's cmop then dies with
+  # "getcwd() failed" and the aspect never appears.
+  local gen
+  gen=$(mktemp -d "${TMPDIR:-/tmp}/crv-aspect.XXXXXX") || { rm -rf "$lock"; trap - EXIT INT TERM; die "cannot create a temp dir for the aspect"; }
+  printf 'int main(void){return 0;}\n' > "$gen/_dummy.c"
+
+  local -a genflags=(-frv="$MOP")
+  [ "${RV_CONCURRENT:-0}" = 1 ] && genflags+=(-frv-concurrent)
+  [ "${RV_DEADLOCK:-0}" = 1 ] && genflags+=(-frv-deadlock)
+  [ "${RV_DATARACE:-0}" = 1 ] && genflags+=(-frv-datarace)
+
+  if ! ( cd "$gen" && "$DRIVER" "${genflags[@]}" _dummy.c -c -o _dummy.o ); then
+    rm -rf "$gen" "$lock"; trap - EXIT INT TERM
+    die "aspect generation failed (mop: $MOP)"
+  fi
+
+  local emitted="$gen/${PREFIX}aspect"
+  if [ ! -f "$emitted/${PREFIX}MonitorAspect.ah" ]; then
+    rm -rf "$gen" "$lock"; trap - EXIT INT TERM
+    die "aspect generation produced no ${PREFIX}MonitorAspect.ah"
+  fi
+
+  # Replace the old contents; keep the lock only.
+  find "$ASPECT" -mindepth 1 -maxdepth 1 ! -name '.crv-lock' -exec rm -rf {} +
+  cp -a "$emitted"/. "$ASPECT"/ || { rm -rf "$gen" "$lock"; trap - EXIT INT TERM; die "cannot install the aspect into $ASPECT"; }
+  patch_monitor_headers "$ASPECT"
+
+  # The stamp is written last: its presence means the aspect is complete.
+  printf '%s\n' "$want" > "$stamp.tmp.$$"
+  mv "$stamp.tmp.$$" "$stamp"
+
+  rm -rf "$gen" "$lock"
+  trap - EXIT INT TERM
+  RV_ASPECT_READY=1
+}
+
+# --- injected flags -----------------------------------------------------------
+build_rv_flags() {
+  RV_FLAGS=(-frv="$MOP" -frv-aspect-dir="$ASPECT")
+  [ "${RV_CONCURRENT:-0}" = 1 ] && RV_FLAGS+=(-frv-concurrent)
+  [ "${RV_DEADLOCK:-0}" = 1 ] && RV_FLAGS+=(-frv-deadlock)
+  [ "${RV_DATARACE:-0}" = 1 ] && RV_FLAGS+=(-frv-datarace)
+  if [ -n "${RV_IKOS_REPORT:-}" ]; then
+    if [ -f "$RV_IKOS_REPORT" ]; then
+      RV_FLAGS+=(-frv-ikos-report="$(readlink -f -- "$RV_IKOS_REPORT")")
+    else
+      err "RV_IKOS_REPORT does not exist: $RV_IKOS_REPORT (keeping full instrumentation)"
+    fi
+  elif [ "${RV_IKOS:-0}" = 1 ]; then
+    RV_FLAGS+=(-frv-ikos)
+  fi
+  [ "${RV_PRINT:-0}" = 1 ] && RV_FLAGS+=(-frv-print)
+  [ "${RV_GC:-0}" = 1 ] && RV_FLAGS+=(-ffunction-sections -fdata-sections)
+  [ "${RV_WERROR_STRICT:-0}" = 1 ] || RV_FLAGS+=(-Wno-error)
+  RV_FLAGS+=(-Wno-unused-command-line-argument)
+}
+
+build_link_flags() {
+  LINK_FLAGS=()
+  local already=0
+  local a
+  for a in "${argv[@]}"; do
+    case "$a" in
+      *libaspect.a*|*librv_monitor.a*) already=1 ;;
+    esac
+  done
+  if [ "$already" = 0 ] && [ "$has_reloc" = 0 ] && [ "$has_nostdlib" = 0 ]; then
+    LINK_FLAGS=(
+      -Wl,--whole-archive "$ASPECT/libaspect.a" "$RESOURCE/librv_monitor.a"
+      -Wl,--no-whole-archive -lpthread
+    )
+    [ "${CRV_CXX:-0}" = 1 ] || LINK_FLAGS+=(-lstdc++)
+    [ "${RV_GC:-0}" = 1 ] && LINK_FLAGS+=(-Wl,--gc-sections)
+  elif [ "$has_reloc" = 1 ] || [ "$has_nostdlib" = 1 ]; then
+    err "partial/freestanding link (-r/-nostdlib/-nodefaultlibs): runtime archives not added"
+  fi
+  LINK_FLAGS+=(-Wno-unused-command-line-argument)
+}
+
+# strip -frv* from an argv array (both joined and separate forms)
+strip_frv() {
+  local out=() a
+  local -a in=("$@")
+  local j=0 m=${#in[@]}
+  while [ "$j" -lt "$m" ]; do
+    a=${in[j]}
+    case "$a" in
+      -frv)
+        j=$((j + 2)); continue ;;
+      -frv-aspect-dir|-frv-ikos-report)
+        j=$((j + 2)); continue ;;
+      -frv=*|-frv-aspect-dir=*|-frv-ikos-report=*|-frv-concurrent|\
+      -frv-deadlock|-frv-datarace|-frv-ikos|-frv-print)
+        j=$((j + 1)); continue ;;
+    esac
+    out+=("$a"); j=$((j + 1))
+  done
+  [ "${#out[@]}" -gt 0 ] && printf '%s\n' "${out[@]}"
+  return 0
+}
+
+# --- main ---------------------------------------------------------------------
+exec_or_report() {
+  if [ "${CRV_DRY_RUN:-0}" = 1 ]; then
+    printf '%s' "$DRIVER"; printf ' %q' "$@"; printf '\n'
+    exit 0
+  fi
+  if [ "${CRV_DEBUG:-0}" = 1 ]; then
+    printf '%s[exec]:' "$prog" >&2
+    printf ' %q' "$DRIVER" "$@" >&2
+    printf '\n' >&2
+  fi
+  exec "$DRIVER" "$@"
+}
+
+ensure_aspect
+build_rv_flags
+
+if [ "$has_c" = 1 ] || [ "$has_S" = 1 ] || [ "$has_emit" = 1 ]; then
+  # Compile-only.  A preprocessed/assembly source cannot take -include; if the
+  # invocation mixes them, leave the whole command alone rather than half-apply.
+  if [ "$sources" -gt 0 ] && [ "$instr_sources" -eq 0 ]; then
+    exec "$DRIVER" "$@"
+  fi
+  if [ "$instr_sources" -ne "$sources" ]; then
+    err "mixed instrumentable/non-instrumentable sources; no instrumentation applied"
+    exec "$DRIVER" "$@"
+  fi
+  exec_or_report "$@" "${RV_FLAGS[@]}"
+fi
+
+# Link-only.
+if [ "$sources" -eq 0 ]; then
+  build_link_flags
+  mapfile -t stripped < <(strip_frv "${argv[@]}")
+  exec_or_report "${stripped[@]}" "${LINK_FLAGS[@]}"
+fi
+
+# Combined compile+link: fall back to a single invocation for cases where
+# splitting would change behaviour.
+for ((i = 0; i < n; i++)); do
+  case "${argv[i]}" in
+    -|@*|-save-temps|-save-temps=*|--coverage|-fprofile-arcs|-ftest-coverage)
+      build_link_flags
+      exec_or_report "$@" "${RV_FLAGS[@]}" "${LINK_FLAGS[@]}"
+      ;;
+  esac
+done
+
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/crv-cc.XXXXXXXX") || die "cannot create a temp dir"
+cleanup() { rm -rf "$tmpdir"; }
+trap cleanup EXIT INT TERM
+
+# Arguments shared by every compile step: original argv minus sources, minus
+# -o and its value, minus -x and its value.
+declare -a base=()
+i=0
+while ((i < n)); do
+  a=${argv[i]}
+  case "$a" in
+    -o) i=$((i + 2)); continue ;;
+    -o?*) i=$((i + 1)); continue ;;
+    -x) i=$((i + 2)); continue ;;
+    -x?*) i=$((i + 1)); continue ;;
+  esac
+  [ "${kind[i]}" = src ] && { i=$((i + 1)); continue; }
+  base+=("$a")
+  i=$((i + 1))
+done
+
+declare -A obj_for=()
+si=0
+for ((i = 0; i < n; i++)); do
+  [ "${kind[i]}" = src ] || continue
+  src=${argv[i]}
+  obj="$tmpdir/$(printf '%03d' "$si")_$(basename -- "$src" | tr -c 'A-Za-z0-9._-' '_').o"
+  lang=${src_lang[i]:-}
+  langflags=()
+  [ -n "$lang" ] && langflags=(-x "$lang")
+
+  if [ "${CRV_DRY_RUN:-0}" = 1 ]; then
+    printf '%s' "$DRIVER"; printf ' %q' "${base[@]}" "${langflags[@]}" -c "$src" -o "$obj"
+    [ -z "${non_instr[i]:-}" ] && printf ' %q' "${RV_FLAGS[@]}"
+    printf '\n'
+    obj_for[$i]=$obj
+    si=$((si + 1))
+    continue
+  fi
+  if [ "${CRV_DEBUG:-0}" = 1 ]; then
+    printf '%s[compile]:' "$prog" >&2
+    printf ' %q' "$DRIVER" "${base[@]}" "${langflags[@]}" -c "$src" -o "$obj" >&2
+    [ -z "${non_instr[i]:-}" ] && printf ' %q' "${RV_FLAGS[@]}" >&2
+    printf '\n' >&2
+  fi
+
+  if [ -z "${non_instr[i]:-}" ]; then
+    "$DRIVER" "${base[@]}" "${langflags[@]}" -c "$src" -o "$obj" "${RV_FLAGS[@]}" || exit $?
+  else
+    "$DRIVER" "${base[@]}" "${langflags[@]}" -c "$src" -o "$obj" || exit $?
+  fi
+  obj_for[$i]=$obj
+  si=$((si + 1))
+done
+
+build_link_flags
+declare -a link=()
+i=0
+while ((i < n)); do
+  a=${argv[i]}
+  case "$a" in
+    -x) i=$((i + 2)); continue ;;
+    -x?*) i=$((i + 1)); continue ;;
+    -frv|-frv-aspect-dir|-frv-ikos-report) i=$((i + 2)); continue ;;
+    -frv=*|-frv-aspect-dir=*|-frv-ikos-report=*|-frv-concurrent|\
+    -frv-deadlock|-frv-datarace|-frv-ikos|-frv-print)
+      i=$((i + 1)); continue ;;
+  esac
+  if [ "${kind[i]}" = src ]; then
+    link+=("${obj_for[$i]:-}")
+  else
+    link+=("$a")
+  fi
+  i=$((i + 1))
+done
+link+=("${LINK_FLAGS[@]}")
+
+if [ "${CRV_DRY_RUN:-0}" = 1 ]; then
+  printf '%s' "$DRIVER"; printf ' %q' "${link[@]}"; printf '\n'
+  trap - EXIT INT TERM
+  rm -rf "$tmpdir"
+  exit 0
+fi
+if [ "${CRV_DEBUG:-0}" = 1 ]; then
+  printf '%s[link]:' "$prog" >&2
+  printf ' %q' "$DRIVER" "${link[@]}" >&2
+  printf '\n' >&2
+fi
+
+"$DRIVER" "${link[@]}"
+rc=$?
+trap - EXIT INT TERM
+rm -rf "$tmpdir"
+exit $rc

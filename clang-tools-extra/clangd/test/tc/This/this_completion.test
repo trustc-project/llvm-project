@@ -1,0 +1,27 @@
+# RUN: clangd -lit-test < %s | FileCheck -strict-whitespace %s
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"clangd","capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}},"trace":"off"}}
+---
+# 场景1：在成员函数第一个参数名位置补全 "this"（指针接收者：void int::foo(This* thi）
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"test:///main.tc","languageId":"tc","version":1,"text":"void int::foo(This* thi"}}}
+---
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":0,"character":22}}}
+# CHECK:       "id": 1,
+# CHECK:       "insertText": "this",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "kind": 14,
+# CHECK:       "label": " this"
+---
+# 场景2：在 _Trait 方法签名第一个参数名位置补全 "this"（强制要求 This* this）
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"test:///main.tc","version":2},"contentChanges":[{"text":"_Trait Drawable {\n  void draw(This* thi\n};\n"}]}}
+---
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///main.tc"},"position":{"line":1,"character":19}}}
+# CHECK:       "id": 2,
+# CHECK:       "insertText": "this",
+# CHECK:       "insertTextFormat": 1,
+# CHECK:       "kind": 14,
+# CHECK:       "label": " this"
+---
+{"jsonrpc":"2.0","id":3,"method":"shutdown"}
+---
+{"jsonrpc":"2.0","method":"exit"}

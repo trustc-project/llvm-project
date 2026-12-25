@@ -1,0 +1,5 @@
+add_subdirectory(googletest-1.17.0)
+add_subdirectory(CLI11-2.6.1)
+add_subdirectory(abseil-cpp)
+add_subdirectory(fmt-12.2.0)
+add_subdirectory(z3-4.16.0)

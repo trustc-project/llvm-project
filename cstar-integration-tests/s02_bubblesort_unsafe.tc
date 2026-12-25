@@ -1,0 +1,33 @@
+// verify_all: expect-error=GetDataAtValue returned NULL
+// Source: SVCOMP `array-memsafety/bubblesort_unsafe.c`.
+#include "userlib_v3/array.th"
+
+[[tc::global(
+static int _BUBBLE_QCP = install_array_qcp_interface();
+)]];
+
+_Safe int ms_nondet_int(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Unsafe void ms_bubble_sort(int *numbers, int array_size)
+  [[tc::params(`xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`int_array numbers xs`,
+          `fact(&(LENGTH (xs:(int)list)) = array_size)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ys:(int)list`),
+    TERM_LIST(`int_array numbers ys`,
+    `fact(&(LENGTH (ys:(int)list)) = array_size)`)))]]
+;
+
+_Unsafe int bubblesort_unsafe_main(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+  int *numbers;
+  int array_size = ms_nondet_int();
+
+  ms_bubble_sort(numbers, array_size);
+
+  return 0;
+}

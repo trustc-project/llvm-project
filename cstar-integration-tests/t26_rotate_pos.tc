@@ -1,0 +1,257 @@
+// verify_all: expect-vcs=0
+#include "avl.th"
+
+_Safe void imax_p(int u, int v, int *_Borrow out)
+    [[tc::requires(`undef_data_at out Tint`)]]
+    [[tc::ensures(`data_at out Tint (imax u v)`)]]
+{
+  if (u <= v) {
+    *out = v;
+    [[tc::proof(
+      refold_chunk(`data_at (out__pre:addr) Tint (imax (u__pre:int) (v__pre:int))`,
+                   THM_LIST(imax_def, assume_rule(`(u__pre:int) <= (v__pre:int)`)));
+    )]];
+    return;
+  };
+  *out = u;
+  [[tc::proof(
+    thm neg = mp_rule(int_arith_rule(`(u__pre:int) > (v__pre:int) ==> ~((u__pre:int) <= (v__pre:int))`),
+                       assume_rule(`(u__pre:int) > (v__pre:int)`));
+    refold_chunk(`data_at (out__pre:addr) Tint (imax (u__pre:int) (v__pre:int))`,
+                 THM_LIST(imax_def, neg));
+  )]];
+}
+
+_Safe void node_height_p(struct tree *_Borrow nd, int *_Borrow out)
+    [[tc::params(`t0:tree`)]]
+    [[tc::requires(`store_tree nd t0 ** undef_data_at out Tint`)]]
+    [[tc::ensures(`store_tree nd t0 ** data_at out Tint (theight t0)`)]]
+{
+  if (nd == 0) {
+    *out = 0;
+    [[tc::proof(
+      apply_ent(specl_rule(TERM_LIST(`nd__pre:addr`, `t0:tree`), store_tree_null));
+      refold_chunk(`data_at (out__pre:addr) Tint (theight (t0:tree))`,
+                   THM_LIST(theight_def, assume_rule(`(t0:tree) == Leaf`)));
+    )]];
+    return;
+  };
+  [[tc::proof(
+    apply_ent(specl_rule(TERM_LIST(`nd__pre:addr`, `t0:tree`), store_tree_unfold));
+  )]];
+  *out = nd->height;
+  [[tc::proof(
+    refold_chunk(`data_at (out__pre:addr) Tint (theight (t0:tree))`,
+                 THM_LIST(assume_rule(`(t0:tree) == Node (l_:tree) (x_:int) (r_:tree)`)));
+    apply_ent(specl_rule(
+        TERM_LIST(`nd__pre:addr`, `x_:int`, `l_:tree`, `r_:tree`, `lp_:addr`, `rp_:addr`),
+        store_tree_fold));
+  )]];
+}
+
+_Unsafe void left_rotate(struct tree **root)
+    [[tc::params(`a:tree`, `x:int`, `b:tree`, `y:int`, `c:tree`)]]
+    [[tc::requires(`exists pv.
+                      data_at root Tptr pv **
+                      store_tree pv (Node a x (Node b y c)) **
+                      fact(theight (Node (Node a x b) y c) <= 2147483647i)`)]]
+    [[tc::ensures(`exists lrv.
+                     data_at root Tptr lrv **
+                     store_tree lrv (Node (Node a x b) y c)`)]]
+{
+  struct tree *nd = *root;
+  [[tc::proof(
+    apply_ent(specl_rule(
+        TERM_LIST(`pv:addr`, `a:tree`, `x:int`, `Node (b:tree) (y:int) (c:tree)`),
+        unfold_node1));
+  )]];
+  struct tree *rc = nd->right;
+  [[tc::proof(
+    apply_ent(specl_rule(TERM_LIST(`rp1_:addr`, `b:tree`, `y:int`, `c:tree`), unfold_node2));
+  )]];
+  struct tree *bp = rc->left;
+  struct tree *lc = nd->left;
+  struct tree *rr = rc->right;
+  nd->right = bp;
+  rc->left = nd;
+  int ha;
+  int hb;
+  int hc;
+  int hm;
+  int hn;
+  int h2;
+  int h3;
+  node_height_p((struct tree *_Borrow)lc, &_Mut ha);
+  node_height_p((struct tree *_Borrow)bp, &_Mut hb);
+  node_height_p((struct tree *_Borrow)rr, &_Mut hc);
+  imax_p(ha, hb, &_Mut hm);
+  [[tc::proof(
+    thm precond = assume_rule(
+        `theight (Node (Node (a:tree) (x:int) (b:tree)) (y:int) (c:tree)) <= 2147483647i`);
+    thm tn_ab = th_node(`a:tree`, `x:int`, `b:tree`);
+    thm tn_full = th_node(`Node (a:tree) (x:int) (b:tree)`, `y:int`, `c:tree`);
+    thm ge_full = imax_f(`theight (Node (a:tree) (x:int) (b:tree))`, `theight (c:tree)`);
+    thm pos_a = specl_rule(TERM_LIST(`a:tree`), theight_pos);
+    thm ge_ab = imax_f(`theight (a:tree)`, `theight (b:tree)`);
+    thm pos_full_ab = specl_rule(TERM_LIST(`Node (a:tree) (x:int) (b:tree)`), theight_pos);
+    thm pos_c = specl_rule(TERM_LIST(`c:tree`), theight_pos);
+
+    add_fact(arith_mp(
+        `imax (theight (a:tree)) (theight (b:tree)) + 1i <= 2147483647i`,
+        THM_LIST(precond, tn_ab, tn_full, ge_full)));
+    add_fact(arith_mp(
+        `-- 2147483648i <= imax (theight (a:tree)) (theight (b:tree)) + 1i`,
+        THM_LIST(pos_a, ge_ab)));
+
+    thm t2_upper = arith_mp(
+        `imax (theight (Node (a:tree) (x:int) (b:tree))) (theight (c:tree)) + 1i <= 2147483647i`,
+        THM_LIST(precond, tn_full));
+    thm bridge1 = arith_mp(
+        `imax (theight (a:tree)) (theight (b:tree)) + 1i == theight (Node a x b)`,
+        THM_LIST(tn_ab));
+    thm t2_upper_eq = apply_conversion(rewrite_conv(THM_LIST(sym_rule(bridge1))), concl(t2_upper));
+    add_fact(eq_mp_rule(t2_upper_eq, t2_upper));
+    thm t2_lower = arith_mp(
+        `-- 2147483648i <= imax (theight (Node (a:tree) (x:int) (b:tree))) (theight (c:tree)) + 1i`,
+        THM_LIST(pos_full_ab, pos_c, ge_full));
+    thm t2_lower_eq = apply_conversion(rewrite_conv(THM_LIST(sym_rule(bridge1))), concl(t2_lower));
+    add_fact(eq_mp_rule(t2_lower_eq, t2_lower));
+  )]];
+  hn = hm + 1;
+  nd->height = hn;
+  imax_p(hn, hc, &_Mut h2);
+  h3 = h2 + 1;
+  rc->height = h3;
+  *root = rc;
+  [[tc::proof(
+    thm bridge1 = arith_mp(
+        `imax (theight (a:tree)) (theight (b:tree)) + 1i == theight (Node a x b)`,
+        THM_LIST(th_node(`a:tree`, `x:int`, `b:tree`)));
+    thm step2 = apply_conversion(
+        rewrite_conv(THM_LIST(th_node(`Node (a:tree) (x:int) (b:tree)`, `y:int`, `c:tree`),
+                               sym_rule(bridge1))),
+        `theight (Node (Node (a:tree) (x:int) (b:tree)) (y:int) (c:tree))`);
+    thm comm2 = int_arith_rule(
+        `1i + imax (imax (theight (a:tree)) (theight (b:tree)) + 1i) (theight (c:tree)) ==
+         imax (imax (theight (a:tree)) (theight (b:tree)) + 1i) (theight (c:tree)) + 1i`);
+    thm bridge2 = trans_rule(step2, comm2);
+
+    refold_chunk(`data_at (field_addr (pv:addr) Ttree Fheight) Tint
+                    (theight (Node (a:tree) (x:int) (b:tree)))`,
+                 THM_LIST(sym_rule(bridge1)));
+    apply_ent(specl_rule(
+        TERM_LIST(`pv:addr`, `x:int`, `a:tree`, `b:tree`, `lp1_:addr`, `lp2_:addr`),
+        store_tree_fold));
+
+    refold_chunk(
+        `data_at (field_addr (rp1_:addr) Ttree Fheight) Tint
+           (theight (Node (Node (a:tree) (x:int) (b:tree)) (y:int) (c:tree)))`,
+        THM_LIST(bridge2));
+    apply_ent(specl_rule(
+        TERM_LIST(`rp1_:addr`, `y:int`, `Node (a:tree) (x:int) (b:tree)`, `c:tree`, `pv:addr`, `rp2_:addr`),
+        store_tree_fold));
+  )]];
+}
+
+_Unsafe void right_rotate(struct tree **root)
+    [[tc::params(`a:tree`, `x:int`, `b:tree`, `y:int`, `c:tree`)]]
+    [[tc::requires(`exists pv.
+                      data_at root Tptr pv **
+                      store_tree pv (Node (Node a x b) y c) **
+                      fact(theight (Node a x (Node b y c)) <= 2147483647i)`)]]
+    [[tc::ensures(`exists rrv.
+                     data_at root Tptr rrv **
+                     store_tree rrv (Node a x (Node b y c))`)]]
+{
+  struct tree *nd = *root;
+  [[tc::proof(
+    apply_ent(specl_rule(
+        TERM_LIST(`pv:addr`, `Node (a:tree) (x:int) (b:tree)`, `y:int`, `c:tree`),
+        unfold_node1));
+  )]];
+  struct tree *lc = nd->left;
+  [[tc::proof(
+    apply_ent(specl_rule(TERM_LIST(`lp1_:addr`, `a:tree`, `x:int`, `b:tree`), unfold_node2));
+  )]];
+  struct tree *bp = lc->right;
+  struct tree *ll = lc->left;
+  struct tree *rr = nd->right;
+  nd->left = bp;
+  lc->right = nd;
+  int ha;
+  int hb;
+  int hc;
+  int hm;
+  int hn;
+  int h2;
+  int h3;
+  node_height_p((struct tree *_Borrow)bp, &_Mut hb);
+  node_height_p((struct tree *_Borrow)rr, &_Mut hc);
+  node_height_p((struct tree *_Borrow)ll, &_Mut ha);
+  imax_p(hb, hc, &_Mut hm);
+  [[tc::proof(
+    thm precond = assume_rule(
+        `theight (Node (a:tree) (x:int) (Node (b:tree) (y:int) (c:tree))) <= 2147483647i`);
+    thm tn_bc = th_node(`b:tree`, `y:int`, `c:tree`);
+    thm tn_full = th_node(`a:tree`, `x:int`, `Node (b:tree) (y:int) (c:tree)`);
+    thm ge_full = imax_f(`theight (a:tree)`, `theight (Node (b:tree) (y:int) (c:tree))`);
+    thm pos_c = specl_rule(TERM_LIST(`c:tree`), theight_pos);
+    thm ge_bc = imax_f(`theight (b:tree)`, `theight (c:tree)`);
+    thm pos_full_bc = specl_rule(TERM_LIST(`Node (b:tree) (y:int) (c:tree)`), theight_pos);
+    thm pos_a = specl_rule(TERM_LIST(`a:tree`), theight_pos);
+
+    add_fact(arith_mp(
+        `imax (theight (b:tree)) (theight (c:tree)) + 1i <= 2147483647i`,
+        THM_LIST(precond, tn_bc, tn_full, ge_full)));
+    add_fact(arith_mp(
+        `-- 2147483648i <= imax (theight (b:tree)) (theight (c:tree)) + 1i`,
+        THM_LIST(pos_c, ge_bc)));
+
+    thm t2_upper = arith_mp(
+        `imax (theight (a:tree)) (theight (Node (b:tree) (y:int) (c:tree))) + 1i <= 2147483647i`,
+        THM_LIST(precond, tn_full));
+    thm bridge1 = arith_mp(
+        `imax (theight (b:tree)) (theight (c:tree)) + 1i == theight (Node b y c)`,
+        THM_LIST(tn_bc));
+    thm t2_upper_eq = apply_conversion(rewrite_conv(THM_LIST(sym_rule(bridge1))), concl(t2_upper));
+    add_fact(eq_mp_rule(t2_upper_eq, t2_upper));
+    thm t2_lower = arith_mp(
+        `-- 2147483648i <= imax (theight (a:tree)) (theight (Node (b:tree) (y:int) (c:tree))) + 1i`,
+        THM_LIST(pos_a, pos_full_bc, ge_full));
+    thm t2_lower_eq = apply_conversion(rewrite_conv(THM_LIST(sym_rule(bridge1))), concl(t2_lower));
+    add_fact(eq_mp_rule(t2_lower_eq, t2_lower));
+  )]];
+  hn = hm + 1;
+  nd->height = hn;
+  imax_p(ha, hn, &_Mut h2);
+  h3 = h2 + 1;
+  lc->height = h3;
+  *root = lc;
+  [[tc::proof(
+    thm bridge1 = arith_mp(
+        `imax (theight (b:tree)) (theight (c:tree)) + 1i == theight (Node b y c)`,
+        THM_LIST(th_node(`b:tree`, `y:int`, `c:tree`)));
+
+    refold_chunk(`data_at (field_addr (pv:addr) Ttree Fheight) Tint
+                    (theight (Node (b:tree) (y:int) (c:tree)))`,
+                 THM_LIST(sym_rule(bridge1)));
+    apply_ent(specl_rule(
+        TERM_LIST(`pv:addr`, `y:int`, `b:tree`, `c:tree`, `rp2_:addr`, `rp1_:addr`),
+        store_tree_fold));
+
+    thm congr2 = ap_term_rule(`imax (theight (a:tree))`, bridge1);
+    thm tn_full = th_node(`a:tree`, `x:int`, `Node (b:tree) (y:int) (c:tree)`);
+    thm bridge2 = arith_mp(
+        `imax (theight (a:tree)) (imax (theight (b:tree)) (theight (c:tree)) + 1i) + 1i ==
+         theight (Node (a:tree) (x:int) (Node (b:tree) (y:int) (c:tree)))`,
+        THM_LIST(congr2, tn_full));
+
+    refold_chunk(`data_at (field_addr (lp1_:addr) Ttree Fheight) Tint
+                    (theight (Node (a:tree) (x:int) (Node (b:tree) (y:int) (c:tree))))`,
+                 THM_LIST(sym_rule(bridge2)));
+    apply_ent(specl_rule(
+        TERM_LIST(`lp1_:addr`, `x:int`, `a:tree`, `Node (b:tree) (y:int) (c:tree)`,
+                   `lp2_:addr`, `pv:addr`),
+        store_tree_fold));
+  )]];
+}

@@ -1,0 +1,22 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Trait BorrowPrint {
+  void print(This* _Borrow this);
+};
+
+void int::print(int _Borrow this) {} // expected-error {{_Borrow type requires a pointer or reference ('int' is invalid)}}
+_Impl _Trait BorrowPrint for int;
+
+_Trait RawPrint {
+  void raw_print(This* this);
+};
+
+void int::raw_print(int this) {}
+_Impl _Trait RawPrint for int; // expected-error {{type of 'raw_print' conflicts with that of '_Trait RawPrint'}}
+
+_Trait ThisPrint {
+  void this_print(This* this);
+};
+
+void int::this_print(This this) {}
+_Impl _Trait ThisPrint for int; // expected-error {{type of 'this_print' conflicts with that of '_Trait ThisPrint'}}

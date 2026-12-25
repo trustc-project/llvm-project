@@ -1,0 +1,73 @@
+#pragma once
+
+#include "../userlib_v3/veriftime.th"
+#include "../userlib_v3/operational.th"
+#include "../userlib_v3/proof_patterns.th"
+
+[[tc::global(
+static size_t TP_AXIOMS_BEFORE = vector_size(get_all_axioms());
+
+struct new_datatype_definition_results tp_event_definition =
+    new_datatype_definition("tp_event = TpAcq | TpRel | TpOpen | TpClose");
+
+static int _tp_trace =
+    (new_const("tp_trace", `:(tp_event)list->hprop`), 0);
+)]];
+
+[[tc::function(
+int install_tp_trace_qcp_interface(void) {
+  static bool installed = false;
+  if (installed) return 0;
+  ENSURE_COND(cst_add_type_to_header("tp_event", 0) == 0,
+              "Could not export tp_event");
+  ENSURE_COND(cst_add_const_to_header(`TpAcq:tp_event`) == 0,
+              "Could not export TpAcq");
+  ENSURE_COND(cst_add_const_to_header(`TpRel:tp_event`) == 0,
+              "Could not export TpRel");
+  ENSURE_COND(cst_add_const_to_header(`TpOpen:tp_event`) == 0,
+              "Could not export TpOpen");
+  ENSURE_COND(cst_add_const_to_header(`TpClose:tp_event`) == 0,
+              "Could not export TpClose");
+  ENSURE_COND(cst_add_const_to_header(
+                  `APPEND:(tp_event)list->(tp_event)list->(tp_event)list`) == 0,
+              "Could not export APPEND at tp_event");
+  ENSURE_COND(cst_add_const_to_header(`tp_trace:(tp_event)list->hprop`) == 0,
+              "Could not export tp_trace");
+  installed = true;
+  return 0;
+err:
+  ERR_FUN_PUTS("install_tp_trace_qcp_interface");
+  return -1;
+}
+)]];
+
+[[tc::global(
+static int _TP_TRACE_QCP = install_tp_trace_qcp_interface();
+
+static int _TP_DEFS_AUDIT = audit_closed_proof_unit(
+    "temporal_evtrace_defs", TP_AXIOMS_BEFORE, thm_list_n(0));
+)]];
+
+_Safe void tp_acquire(void)
+  [[tc::params(`tr:(tp_event)list`)]]
+  [[tc::requires(`tp_trace tr`)]]
+  [[tc::ensures(`tp_trace (tr ++ [TpAcq])`)]]
+;
+
+_Safe void tp_release(void)
+  [[tc::params(`tr:(tp_event)list`)]]
+  [[tc::requires(`tp_trace tr`)]]
+  [[tc::ensures(`tp_trace (tr ++ [TpRel])`)]]
+;
+
+_Safe int tp_fopen(void)
+  [[tc::params(`tr:(tp_event)list`)]]
+  [[tc::requires(`tp_trace tr`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`tp_trace (tr ++ [TpOpen])`, `fact(~(__return == 0i))`)))]]
+;
+
+_Safe void tp_fclose(int f)
+  [[tc::params(`tr:(tp_event)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`tp_trace tr`, `fact(~(f == 0i))`)))]]
+  [[tc::ensures(`tp_trace (tr ++ [TpClose])`)]]
+;

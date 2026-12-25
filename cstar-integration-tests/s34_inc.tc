@@ -1,0 +1,211 @@
+// verify_all: expect-vcs=0
+// Source: SV-COMP `pthread-ext/01_inc.c`.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "relational/exec.th"
+
+int inc_value;
+
+[[tc::global(
+thm inc_rely_def = cst_new_fun_definition(
+    "inc_rely", `inc_rely (s0:int) (s1:int) : bool = (s0 <= s1)`,
+    `:int->int->bool`);
+
+thm inc_inv_def = cst_new_fun_definition(
+    "inc_inv",
+    `inc_inv (a:addr) (s:int) -|-
+       data_at a Tint s ** fact(0i <= s) ** fact(s <= 2147483646i)`,
+    `:addr->int->hprop`);
+)]];
+
+[[tc::function(
+static thm inc_inv_at(const term a, const term s) {
+  return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`},
+                                  (term_pair){s, `s:int`}),
+                   inc_inv_def);
+}
+)]];
+
+[[tc::global(
+thm inc_inside_def = cst_new_fun_definition(
+    "inc_inside", `inc_inside (l:int) -|- InsideCritical l`, `:int->hprop`);
+thm inc_outside_def = cst_new_fun_definition(
+    "inc_outside", `inc_outside (l:int) -|- OutsideCritical l`, `:int->hprop`);
+
+thm inc_incr_def = cst_new_fun_definition(
+    "inc_incr",
+    `inc_incr (sp:int->bool) (r:int) (sq:int->bool) : bool =
+       (exists s0. sp s0 /\ r = s0 + 1i /\
+                   LastSeen inc_rely (s0 + 1i) sq)`,
+    `:(int->bool)->int->(int->bool)->bool`);
+
+thm inc_stut_def = cst_new_fun_definition(
+    "inc_stut",
+    `inc_stut (sp:int->bool) (r:int) (sq:int->bool) : bool =
+       (exists s0. sp s0 /\ r = 0i /\ LastSeen inc_rely s0 sq)`,
+    `:(int->bool)->int->(int->bool)->bool`);
+
+thm inc_abs_def = cst_new_fun_definition(
+    "inc_abs",
+    `inc_abs : (int->bool)->int->(int->bool)->bool =
+       Achoice inc_incr inc_stut`,
+    `:(int->bool)->int->(int->bool)->bool`);
+
+thm inc_pre_def = cst_new_fun_definition(
+    "inc_pre",
+    `inc_pre (l:int) (X:int->(int->bool)->bool) : bool =
+       safeExec (LastSeen inc_rely l) inc_abs X`,
+    `:int->(int->(int->bool)->bool)->bool`);
+
+thm inc_post_def = cst_new_fun_definition(
+    "inc_post",
+    `inc_post (r:int) (l:int) (X:int->(int->bool)->bool) : bool =
+       safeExec (LastSeen inc_rely l) (Areturn r) X`,
+    `:int->int->(int->(int->bool)->bool)->bool`);
+)]];
+
+_Safe void inc_enter(void)
+  [[tc::params(`l:int`)]]
+  [[tc::requires(`inc_outside l`)]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`l0:int`),
+    TERM_LIST(`fact(inc_rely l l0)`,
+    `inc_inside l0`,
+    `inc_inv inc_value__addr l0`))))]]
+;
+
+_Safe void inc_exit(void)
+  [[tc::params(`l1:int`, `l2:int`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`fact(inc_rely l1 l2)`,
+          `inc_inside l1`,
+          `inc_inv inc_value__addr l2`))))]]
+  [[tc::ensures(`inc_outside l2`)]]
+;
+
+[[tc::function(
+static thm inc_rely_fact(const term a, const term b, const thm le) {
+  thm at = inst_rule(TERM_PAIR_LIST((term_pair){a, `s0:int`},
+                                    (term_pair){b, `s1:int`}),
+                     inc_rely_def);
+  return eq_mp_rule(sym_rule(at), le);
+}
+)]];
+
+[[tc::function(
+static thm inc_step_lemma(const term goal_tm, const thm_list defs) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, rewrite_conv(defs));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+static thm prove_inc_incr_step(void) {
+  return inc_step_lemma(
+      `forall l v:int.
+         inc_rely l v ==>
+         hs_eval (LastSeen inc_rely l) inc_incr (v + 1i)
+                 (LastSeen inc_rely (v + 1i))`,
+      THM_LIST(hs_eval_def, lastseen_eq, inc_incr_def));
+}
+)]];
+
+[[tc::global(
+thm INC_INCR_STEP = prove_inc_incr_step();
+)]];
+
+[[tc::function(
+static thm prove_inc_stut_step(void) {
+  return inc_step_lemma(
+      `forall l v:int.
+         inc_rely l v ==>
+         hs_eval (LastSeen inc_rely l) inc_stut 0i (LastSeen inc_rely v)`,
+      THM_LIST(hs_eval_def, lastseen_eq, inc_stut_def));
+}
+)]];
+
+[[tc::global(
+thm INC_STUT_STEP = prove_inc_stut_step();
+)]];
+
+[[tc::function(
+static void inc_commit(const term r, const term l2, const thm step,
+                       const thm commit) {
+  thm rule = ispecl_rule(
+      TERM_LIST(`LastSeen inc_rely (l:int)`, `inc_incr`, r,
+                `LastSeen inc_rely ${l2:int}`, `inc_stut`),
+      commit);
+  thm t_ch = mp_rule(rule, step);
+  thm t_step = conv_rule(rewrite_conv(THM_LIST(sym_rule(inc_abs_def))), t_ch);
+
+  thm pre = eq_mp_rule(
+      inst_rule(TERM_PAIR_LIST((term_pair){`l:int`, `l:int`}),
+                inc_pre_def),
+      assume_rule(`inc_pre l (X:int->(int->bool)->bool)`));
+
+  thm post = match_mp_rule(match_mp_rule(highstep_endret, t_step), pre);
+  add_fact_st(eq_mp_rule(
+      sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){r, `r:int`},
+                                        (term_pair){l2, `l:int`}),
+                         inc_post_def)),
+      post));
+}
+)]];
+
+_Safe int inc_step(void)
+  [[tc::params(`l:int`, `X:int->(int->bool)->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`fact(inc_pre l X)`, `inc_outside l`))))]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`l2:int`),
+    TERM_LIST(`fact(inc_post __return l2 X)`,
+    `inc_outside l2`))))]]
+{
+  inc_enter();
+
+  [[tc::proof(apply_hconv_st(eq2ent(inc_inv_at(`inc_value__addr:addr`, `l0:int`)));)]];
+
+  int v = inc_value;
+
+  if (v == 2147483646)
+  {
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            inc_inv_at(`inc_value__addr:addr`, `l0:int`))));
+        add_fact_st(inc_rely_fact(`l0:int`, `l0:int`,
+                                  int_arith_rule(`(l0:int) <= l0`)));
+    )]];
+    inc_exit();
+    [[tc::proof(inc_commit(`0i`, `l0:int`,
+                     mp_rule(ispecl_rule(TERM_LIST(`l:int`, `l0:int`),
+                                         INC_STUT_STEP),
+                             assume_rule(`inc_rely l l0`)),
+                     hseval_choice_right);)]];
+    return 0;
+  }
+  else
+  {
+    inc_value = v + 1;
+
+    [[tc::proof(
+        add_fact_st(mp_rule(
+            int_arith_rule(`0i <= (l0:int) ==> 0i <= l0 + 1i`),
+            assume_rule(`0i <= (l0:int)`)));
+        add_fact_st(mp_rule(
+            int_arith_rule(`(l0:int) <= 2147483646i /\ ~(l0 == 2147483646i)
+                            ==> l0 + 1i <= 2147483646i`),
+            conj_rule(assume_rule(`(l0:int) <= 2147483646i`),
+                      assume_rule(`~((l0:int) == 2147483646i)`))));
+        apply_hconv_st(eq2ent(sym_rule(
+            inc_inv_at(`inc_value__addr:addr`, `(l0:int) + 1i`))));
+        add_fact_st(inc_rely_fact(`l0:int`, `(l0:int) + 1i`,
+                                  int_arith_rule(`(l0:int) <= l0 + 1i`)));
+    )]];
+    inc_exit();
+    [[tc::proof(inc_commit(`(l0:int) + 1i`, `(l0:int) + 1i`,
+                     mp_rule(ispecl_rule(TERM_LIST(`l:int`, `l0:int`),
+                                         INC_INCR_STEP),
+                             assume_rule(`inc_rely l l0`)),
+                     hseval_choice_left);)]];
+    return v + 1;
+  }
+}

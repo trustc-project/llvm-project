@@ -1,0 +1,19 @@
+#include <stdio.h>
+
+race_simple(void* key) {
+    event lock before(void* key) :
+              call(% pthread_mutex_lock(...)) && args(key) {}
+
+    event unlock after(void* key) :
+              call(% pthread_mutex_unlock(...)) && args(key) {}
+
+    event write before(void* key) :
+              assign(key) {}
+
+    pattern: unlock write
+
+    @violation {
+        printf("[VIOLATION] unlock -> write detected (potential data race) at loc=%s\n", loc);
+        __RESET;
+    }
+}

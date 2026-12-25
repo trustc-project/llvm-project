@@ -1,0 +1,27 @@
+// verify_all: expect-vcs=0
+//
+// Positive counterpart of t71_no_00_neg.tc: the loop counter actually
+// advances (i = i + 1) and the invariant ties remaining fuel to the
+// remaining iterations, so every tk_tick() has fuel and the loop terminates.
+#include "temporal/tick.th"
+
+_Safe int no_00(void)
+  [[tc::requires(`tk_fuel 100i`)]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`), TERM_LIST(`tk_fuel m`)))]]
+{
+  int i = 0;
+
+  while (i < 100)
+      [[tc::invariant(`exists k i_v.
+        tk_fuel k **
+        data_at i__addr Tint i_v **
+        fact(i_v + k == 100i) **
+        fact(0i <= i_v) **
+        fact(i_v <= 100i)`)]]
+  {
+    tk_tick();
+    i = i + 1;
+  }
+
+  return 0;
+}

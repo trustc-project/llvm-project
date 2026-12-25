@@ -1,0 +1,379 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "relational/exec.th"
+
+struct list {
+  int head;
+  struct list *tail;
+};
+
+[[tc::global(
+thm sll_def;
+)]];
+
+[[tc::function(
+static int define_sll() {
+  new_const("Tlist", `:struct_name`);
+  new_const("Fhead", `:field`);
+  new_const("Ftail", `:field`);
+  sll_def = new_rec_definition(
+    get_theorem_by_name("list_RECURSION"),
+    `
+      (sll p [] -|- fact(p = 0i)) &&
+      (sll p (h :: t) -|-
+        fact(~(p = 0i)) ** exists q.
+          data_at (field_addr p Tlist Fhead) Tint h **
+          data_at (field_addr p Tlist Ftail) Tptr q **
+          sll q t)
+  `);
+  cst_add_const_to_header(`sll`);
+  cst_add_const_to_header(`APPEND:(int)list->(int)list->(int)list`);
+  cst_add_const_to_header(`REVERSE:(int)list->(int)list`);
+  return 0;
+}
+)]];
+
+[[tc::global(
+static int _define_sll_dummy = define_sll();
+)]];
+
+[[tc::function(
+static int fa_export_selectors(void) {
+  cst_add_const_to_header(`HD:(int)list->int`);
+  cst_add_const_to_header(`TL:(int)list->(int)list`);
+  return 0;
+}
+)]];
+
+[[tc::global(
+static int _FA_EXPORT_SELECTORS = fa_export_selectors();
+
+thm pick_elem_def = cst_new_fun_definition(
+    "pick_elem",
+    `pick_elem (l:(int)list) (r:int) (l2:(int)list) : bool =
+       (MEM r l /\ l2 = l)`,
+    `:(int)list->int->(int)list->bool`);
+
+thm fa_abs_def = cst_new_fun_definition(
+    "fa_abs",
+    `fa_abs : (int)list->int->(int)list->bool = Abind pick_elem Areturn`,
+    `:(int)list->int->(int)list->bool`);
+
+thm fa_pre_def = cst_new_fun_definition(
+    "fa_pre",
+    `fa_pre (l:(int)list) (X:int->(int)list->bool) : bool =
+       safeExec (\s:(int)list. s = l) fa_abs X`,
+    `:(int)list->(int->(int)list->bool)->bool`);
+
+thm fa_post_def = cst_new_fun_definition(
+    "fa_post",
+    `fa_post (r:int) (l:(int)list) (X:int->(int)list->bool) : bool =
+       safeExec (\s:(int)list. s = l /\ MEM r l) (Areturn r) X`,
+    `:int->(int)list->(int->(int)list->bool)->bool`);
+
+thm fa_nonempty_def = cst_new_fun_definition(
+    "fa_nonempty",
+    `fa_nonempty (l:(int)list) : bool = ~(l = [])`,
+    `:(int)list->bool`);
+)]];
+
+[[tc::function(
+static thm fa_ne(const term l) {
+  return eq_mp_rule(
+      inst_rule(TERM_PAIR_LIST((term_pair){l, `l:(int)list`}),
+                fa_nonempty_def),
+      assume_rule(`fa_nonempty ${l:(int)list}`));
+}
+)]];
+
+[[tc::global(
+thm FA_CONS_HD_TL = get_theorem_by_name("CONS_HD_TL");
+)]];
+
+[[tc::function(
+static thm prove_fa_mem_hd(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall l:(int)list. ~(l = []) ==> MEM (HD l) l
+  `);
+  gnode g = GEN_TAC(root, "l");
+  gnode_list cases = CASES_TAC(g, `l:(int)list`, "C_l");
+
+  gnode nil_case = CONV_WITH_ASMP_TAC(cases[0], rewrite_conv, THM_LIST());
+  if (IS_NULL(nil_case->solved))
+    ACCEPT_TAC(nil_case, meson_solver(THM_LIST(), goal_ccl(nil_case->g)));
+
+  gnode cons_case = CONV_WITH_ASMP_TAC(cases[1], rewrite_conv, THM_LIST(
+      get_theorem_by_name("HD"), get_theorem_by_name("TL"),
+      get_theorem_by_name("MEM")));
+  if (IS_NULL(cons_case->solved))
+    ACCEPT_TAC(cons_case, meson_solver(THM_LIST(), goal_ccl(cons_case->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FA_MEM_HD = prove_fa_mem_hd();
+)]];
+
+[[tc::function(
+static thm prove_fa_mem_tl(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (l:(int)list) (v:int). ~(l = []) ==> MEM v (TL l) ==> MEM v l
+  `);
+  gnode g = GEN_TAC(root, "l");
+  g = GEN_TAC(g, "v");
+  gnode_list cases = CASES_TAC(g, `l:(int)list`, "C_l");
+
+  gnode nil_case = CONV_WITH_ASMP_TAC(cases[0], rewrite_conv, THM_LIST());
+  if (IS_NULL(nil_case->solved))
+    ACCEPT_TAC(nil_case, meson_solver(THM_LIST(), goal_ccl(nil_case->g)));
+
+  gnode cons_case = CONV_WITH_ASMP_TAC(cases[1], rewrite_conv, THM_LIST(
+      get_theorem_by_name("TL"), get_theorem_by_name("MEM")));
+  if (IS_NULL(cons_case->solved))
+    ACCEPT_TAC(cons_case, meson_solver(THM_LIST(), goal_ccl(cons_case->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FA_MEM_TL = prove_fa_mem_tl();
+)]];
+
+[[tc::function(
+static thm fa_mem_hd_tl(const term l, const thm ne) {
+  thm inner = mp_rule(ispec_rule(`TL ${l:(int)list}`, FA_MEM_HD),
+                      assume_rule(`~(TL ${l:(int)list} = [])`));
+  return mp_rule(mp_rule(ispecl_rule(TERM_LIST(l, `HD (TL ${l:(int)list})`),
+                                     FA_MEM_TL),
+                         ne),
+                 inner);
+}
+)]];
+
+[[tc::function(
+static thm prove_fa_open_l(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (p:addr) (l:(int)list).
+      ~(l = []) ==>
+      (sll p l |--
+       exists q:addr.
+         fact(~(p = 0i)) **
+         data_at (field_addr p Tlist Fhead) Tint (HD l) **
+         data_at (field_addr p Tlist Ftail) Tptr q **
+         sll q (TL l))
+  `);
+  gnode g = GEN_TAC(root, "p");
+  g = GEN_TAC(g, "l");
+  gnode_list cases = CASES_TAC(g, `l:(int)list`, "C_l");
+
+  gnode nil_case = CONV_WITH_ASMP_TAC(cases[0], rewrite_conv, THM_LIST());
+  if (IS_NULL(nil_case->solved))
+    ACCEPT_TAC(nil_case, meson_solver(THM_LIST(), goal_ccl(nil_case->g)));
+
+  gnode cons_case = CONV_WITH_ASMP_TAC(
+      cases[1], simp_conv,
+      THM_LIST(sll_def, get_theorem_by_name("HD"),
+               get_theorem_by_name("TL")));
+  cons_case = AUTO_INIT_SLTAC(cons_case)[0];
+  cons_case = AUTO_HANT_DESTRUCT_SLTAC(cons_case)[0];
+  cons_case = CONV_SLTAC(cons_case, rewrite_conv(THM_LIST(
+      assume_rule(`~((p:addr) = 0i)`), sl_fact_true_emp())));
+  cons_case = LIST_EXISTS_SLTAC(cons_case, TERM_LIST(`q:addr`));
+  cons_case = CONV_SLTAC(cons_case, simp_conv(THM_LIST()));
+  AUTO_FRAME_SLTAC(cons_case);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FA_OPEN_L = prove_fa_open_l();
+)]];
+
+[[tc::function(
+static thm prove_fa_open_p(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (p:addr) (l:(int)list).
+      ~(p = 0i) ==>
+      (sll p l |--
+       exists q:addr.
+         fact(~(l = [])) **
+         data_at (field_addr p Tlist Fhead) Tint (HD l) **
+         data_at (field_addr p Tlist Ftail) Tptr q **
+         sll q (TL l))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  gnode_list cases = CASES_TAC(g, `l:(int)list`, "C_l");
+
+  gnode nil_case = CONV_WITH_ASMP_TAC(cases[0], simp_conv,
+                                      THM_LIST(sll_def));
+  nil_case = AUTO_INIT_SLTAC(nil_case)[0];
+  CONTR_TAC(nil_case, assume_rule(`F`));
+
+  gnode cons_case = CONV_WITH_ASMP_TAC(
+      cases[1], simp_conv,
+      THM_LIST(sll_def, get_theorem_by_name("HD"),
+               get_theorem_by_name("TL"),
+               get_theorem_by_name("NOT_CONS_NIL")));
+  cons_case = AUTO_INIT_SLTAC(cons_case)[0];
+  cons_case = AUTO_HANT_DESTRUCT_SLTAC(cons_case)[0];
+  cons_case = LIST_EXISTS_SLTAC(cons_case, TERM_LIST(`q:addr`));
+  cons_case = CONV_SLTAC(cons_case, simp_conv(THM_LIST()));
+  AUTO_FRAME_SLTAC(cons_case);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FA_OPEN_P = prove_fa_open_p();
+)]];
+
+[[tc::function(
+static thm prove_fa_fold_cons(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall (p:addr) (q:addr) (x:int) (xs:(int)list).
+      ~(p = 0i) ==>
+      (data_at (field_addr p Tlist Fhead) Tint x **
+       data_at (field_addr p Tlist Ftail) Tptr q **
+       sll q xs |-- sll p (CONS x xs))
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  g = CONV_TAC(g, once_rewrite_conv(THM_LIST(sll_def)));
+  g = AUTO_INIT_SLTAC(g)[0];
+  g = CONV_SLTAC(g, rewrite_conv(THM_LIST(assume_rule(`~((p:addr) = 0i)`),
+                                          sl_fact_true_emp())));
+  g = CLEAN_SLTAC(g);
+  g = EXISTS_SLTAC(g, `q:addr`);
+  AUTO_FRAME_SLTAC(g);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FA_FOLD_CONS = prove_fa_fold_cons();
+)]];
+
+[[tc::function(
+static thm fa_reclose(const term p, const term q, const term l,
+                            const thm ne) {
+  thm folded = mp_rule(
+      ispecl_rule(TERM_LIST(p, q, `HD ${l:(int)list}`, `TL ${l:(int)list}`),
+                  FA_FOLD_CONS),
+      assume_rule(`~(${p:addr} = 0i)`));
+  thm hd_tl = sym_rule(mp_rule(ispec_rule(l, FA_CONS_HD_TL), ne));
+  return conv_rule(pure_rewrite_conv(THM_LIST(hd_tl)), folded);
+}
+)]];
+
+[[tc::function(
+static thm prove_fa_step(void) {
+  gnode root = gnode_new_with_ccl(
+      `forall (l:(int)list) (v:int).
+         MEM v l ==>
+         hs_eval (\s:(int)list. s = l) pick_elem v
+                 (\s:(int)list. s = l /\ MEM v l)`);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(hs_eval_def,
+                                                 pick_elem_def)));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm FA_STEP = prove_fa_step();
+)]];
+
+[[tc::function(
+static void fa_commit(const term v, const thm mem) {
+  thm step = mp_rule(specl_rule(TERM_LIST(`l:(int)list`, v), FA_STEP), mem);
+  thm pre = eq_mp_rule(
+      fa_pre_def, assume_rule(`fa_pre (l:(int)list) (X:int->(int)list->bool)`));
+  thm pre_open = conv_rule(rewrite_conv(THM_LIST(fa_abs_def)), pre);
+  thm post = match_mp_rule(match_mp_rule(highstep_bind, step), pre_open);
+  add_fact_st(eq_mp_rule(
+      sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){v, `r:int`}),
+                         fa_post_def)),
+      post));
+}
+)]];
+
+_Unsafe int find_first(struct list *p)
+  [[tc::params(`l:(int)list`, `X:int->(int)list->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`sll p l`, `fact(fa_pre l X)`, `fact(fa_nonempty l)`))))]]
+  [[tc::ensures(bool_calls_for_qcp(Hconj(TERM_LIST(`sll p__pre l`, `fact(fa_post __return l X)`))))]]
+{
+  int r;
+
+  [[tc::proof(
+      apply_hconv_st(mp_rule(
+          ispecl_rule(TERM_LIST(`p__pre:addr`, `l:(int)list`), FA_OPEN_L),
+          fa_ne(`l:(int)list`)));
+      rename_hexists_raw_st(TERM_LIST(`q:addr`));
+  )]];
+
+  r = p->head;
+
+  [[tc::proof(
+      apply_hconv_st(fa_reclose(`p__pre:addr`, `q:addr`, `l:(int)list`,
+                                  fa_ne(`l:(int)list`)));
+      fa_commit(`HD (l:(int)list)`,
+                mp_rule(ispec_rule(`l:(int)list`, FA_MEM_HD),
+                        fa_ne(`l:(int)list`)));
+  )]];
+
+  return r;
+}
+
+_Unsafe int find_second(struct list *p)
+  [[tc::params(`l:(int)list`, `X:int->(int)list->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`sll p l`, `fact(fa_pre l X)`, `fact(fa_nonempty l)`))))]]
+  [[tc::ensures(bool_calls_for_qcp(Hconj(TERM_LIST(`sll p__pre l`, `fact(fa_post __return l X)`))))]]
+{
+  int r;
+  struct list *t;
+
+  [[tc::proof(
+      apply_hconv_st(mp_rule(
+          ispecl_rule(TERM_LIST(`p__pre:addr`, `l:(int)list`), FA_OPEN_L),
+          fa_ne(`l:(int)list`)));
+      rename_hexists_raw_st(TERM_LIST(`q:addr`));
+  )]];
+
+  t = p->tail;
+
+  if (t == 0)
+  {
+    r = p->head;
+    [[tc::proof(
+        apply_hconv_st(fa_reclose(`p__pre:addr`, `q:addr`, `l:(int)list`,
+                                  fa_ne(`l:(int)list`)));
+        fa_commit(`HD (l:(int)list)`,
+                  mp_rule(ispec_rule(`l:(int)list`, FA_MEM_HD),
+                          fa_ne(`l:(int)list`)));
+    )]];
+    return r;
+  }
+  else
+  {
+    [[tc::proof(
+        apply_hconv_st(mp_rule(
+            ispecl_rule(TERM_LIST(`q:addr`, `TL (l:(int)list)`), FA_OPEN_P),
+            assume_rule(`~((q:addr) = 0i)`)));
+        rename_hexists_raw_st(TERM_LIST(`q2:addr`, `q:addr`));
+    )]];
+
+    r = t->head;
+
+    [[tc::proof(
+        apply_hconv_st(fa_reclose(`q:addr`, `q2:addr`, `TL (l:(int)list)`,
+                                  assume_rule(`~(TL (l:(int)list) = [])`)));
+        apply_hconv_st(fa_reclose(`p__pre:addr`, `q:addr`, `l:(int)list`,
+                                  fa_ne(`l:(int)list`)));
+        fa_commit(`HD (TL (l:(int)list))`, fa_mem_hd_tl(`l:(int)list`, fa_ne(`l:(int)list`)));
+    )]];
+
+    return r;
+  }
+}

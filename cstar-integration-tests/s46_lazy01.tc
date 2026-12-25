@@ -1,0 +1,214 @@
+// verify_all: expect-error=Cannot derive the precondition of function reach_error
+// Source: SVCOMP pthread/lazy01 (ConcurrencySafety-Main: unreach-call, expected verdict FALSE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int data;
+int gMutex;
+
+_Safe void reach_error(void)
+  [[tc::requires(`fact(0i == 1i)`)]]
+  [[tc::ensures(`fact(0i == 1i)`)]]
+;
+
+[[tc::global(
+thm lz_inv_def = cst_new_fun_definition(
+    "lz_inv",
+    `lz_inv (c:addr) -|-
+        exists (n:int). data_at c Tint n ** fact(0i <= n) ** fact(n <= 100i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm lz_inv_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), lz_inv_def);
+}
+)]];
+
+[[tc::function(
+thm lz_inv_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (n:int). data_at ${c:addr} Tint n ** fact(0i <= n) ** fact(n <= 100i)`,
+        w,
+        refl_slrule(`data_at ${c:addr} Tint ${w:int} **
+                     fact(0i <= ${w:int}) ** fact(${w:int} <= 100i)`));
+    return trans_slrule(fold, eq2ent(sym_rule(lz_inv_at(c))));
+}
+)]];
+
+[[tc::global(
+thm lzpre_def = cst_new_fun_definition(
+    "lzpre", `lzpre (l:addr) (c:addr) (y:addr) -|- is_lock l (lz_inv c)`,
+    `:addr->addr->addr->hprop`);
+thm lzpost_def = cst_new_fun_definition(
+    "lzpost", `lzpost (l:addr) (c:addr) (y:addr) -|- is_lock_frozen l (lz_inv c)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm lzpre_at(const term l, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), lzpre_def);
+}
+)]];
+[[tc::function(
+thm lzpost_at(const term l, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), lzpost_def);
+}
+)]];
+
+_Unsafe int thread1(int *x)
+  [[tc::requires(`lzpre gMutex__addr data__addr x`)]]
+  [[tc::ensures(`lzpost gMutex__addr data__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            lzpre_at(`gMutex__addr:addr`, `data__addr:addr`, `x__pre:addr`)));
+    )]];
+    spinlock_lock(&_Mut gMutex);
+    [[tc::proof(apply_hconv_st(eq2ent(lz_inv_at(`data__addr:addr`)));)]];
+    int v = data;
+    if (v < 100) {
+        data = v + 1;
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= n ==> 0i <= n + 1i`));
+            add_fact_st(int_arith_rule(`n < 100i ==> n + 1i <= 100i`));
+            apply_hconv_st(lz_inv_fold_at(`data__addr:addr`, `n + 1i`));
+        )]];
+    } else {
+        [[tc::proof(apply_hconv_st(lz_inv_fold_at(`data__addr:addr`, `n:int`));)]];
+    }
+    [[tc::where(`RI:hprop`, `lz_inv data__addr`)]]
+    spinlock_unlock(&_Mut gMutex);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gMutex__addr:addr`, `lz_inv data__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(
+            lzpost_at(`gMutex__addr:addr`, `data__addr:addr`, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int thread2(int *x)
+  [[tc::requires(`lzpre gMutex__addr data__addr x`)]]
+  [[tc::ensures(`lzpost gMutex__addr data__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            lzpre_at(`gMutex__addr:addr`, `data__addr:addr`, `x__pre:addr`)));
+    )]];
+    spinlock_lock(&_Mut gMutex);
+    [[tc::proof(apply_hconv_st(eq2ent(lz_inv_at(`data__addr:addr`)));)]];
+    int v = data;
+    if (v < 98) {
+        data = v + 2;
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= n ==> 0i <= n + 2i`));
+            add_fact_st(int_arith_rule(`n < 98i ==> n + 2i <= 100i`));
+            apply_hconv_st(lz_inv_fold_at(`data__addr:addr`, `n + 2i`));
+        )]];
+    } else {
+        [[tc::proof(apply_hconv_st(lz_inv_fold_at(`data__addr:addr`, `n:int`));)]];
+    }
+    [[tc::where(`RI:hprop`, `lz_inv data__addr`)]]
+    spinlock_unlock(&_Mut gMutex);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gMutex__addr:addr`, `lz_inv data__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(
+            lzpost_at(`gMutex__addr:addr`, `data__addr:addr`, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int thread3(int *x)
+  [[tc::requires(`lzpre gMutex__addr data__addr x`)]]
+  [[tc::ensures(`lzpost gMutex__addr data__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            lzpre_at(`gMutex__addr:addr`, `data__addr:addr`, `x__pre:addr`)));
+    )]];
+    spinlock_lock(&_Mut gMutex);
+    [[tc::proof(apply_hconv_st(eq2ent(lz_inv_at(`data__addr:addr`)));)]];
+    int v = data;
+    if (v >= 3) {
+        reach_error();
+    }
+    [[tc::proof(apply_hconv_st(lz_inv_fold_at(`data__addr:addr`, `n:int`));)]];
+    [[tc::where(`RI:hprop`, `lz_inv data__addr`)]]
+    spinlock_unlock(&_Mut gMutex);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gMutex__addr:addr`, `lz_inv data__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(
+            lzpost_at(`gMutex__addr:addr`, `data__addr:addr`, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int lazy_main(int *t1, int *t2, int *t3)
+  [[tc::requires(`data_at data__addr Tint 0i`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock gMutex__addr (lz_inv data__addr)`,
+         `lzpost gMutex__addr data__addr t1`,
+         `lzpost gMutex__addr data__addr t2`,
+         `lzpost gMutex__addr data__addr t3`,
+         `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        add_fact_st(int_arith_rule(`0i <= 100i`));
+        apply_hconv_st(lz_inv_fold_at(`data__addr:addr`, `0i`));
+    )]];
+    [[tc::where(`RI:hprop`, `lz_inv data__addr`)]]
+    spinlock_create(&_Mut gMutex);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`, `lz_inv data__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(
+            lzpre_at(`gMutex__addr:addr`, `data__addr:addr`, `t1__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `lzpre gMutex__addr data__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `lzpost gMutex__addr data__addr`)]]
+    int r1 = thread_create(t1, thread1, t1);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gMutex__addr:addr`, `lz_inv data__addr`)));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`, `lz_inv data__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(
+            lzpre_at(`gMutex__addr:addr`, `data__addr:addr`, `t2__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `lzpre gMutex__addr data__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `lzpost gMutex__addr data__addr`)]]
+    int r2 = thread_create(t2, thread2, t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gMutex__addr:addr`, `lz_inv data__addr`)));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`, `lz_inv data__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(
+            lzpre_at(`gMutex__addr:addr`, `data__addr:addr`, `t3__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `lzpre gMutex__addr data__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `lzpost gMutex__addr data__addr`)]]
+    int r3 = thread_create(t3, thread3, t3);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gMutex__addr:addr`, `lz_inv data__addr`)));
+    )]];
+
+    thread_join(t1);
+    thread_join(t2);
+    thread_join(t3);
+    return 0;
+}

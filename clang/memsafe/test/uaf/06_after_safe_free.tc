@@ -1,0 +1,15 @@
+// safe_malloc 分配、经普通指针别名释放后再解引用 -> 应检出 use-after-free。
+// （TC 静态所有权禁止移动值复用，运行时路径须经 _Unsafe 的普通指针别名。）
+#include "trustc_safety.th"
+
+int main(void) {
+    int *_Owned p = safe_malloc(1);
+    *p = 1;
+    _Unsafe {
+        int *alias = __move_to_raw(p);   /* 别名携带块元数据 */
+        free(alias);
+        int v = *alias;                  /* UAF */
+        (void)v;
+    }
+    return 0;
+}

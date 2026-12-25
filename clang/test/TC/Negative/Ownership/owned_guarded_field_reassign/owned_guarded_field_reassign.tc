@@ -1,0 +1,48 @@
+// RUN: %clang_cc1 -verify %s
+//
+// TC: 通过 const(共享)借用对 GUARDED_BY 的 _Owned struct 字段【整体重新赋值】
+//      会泄漏旧值,编译器应拒绝;原地修改(方法调用)与非 owned 字段赋值不受影响。
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+
+struct Mutex {} __attribute__((capability("mutex")));
+_Safe void struct Mutex::lock(const struct Mutex *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void struct Mutex::unlock(const struct Mutex *_Borrow this)
+    __attribute__((release_capability(*this)));
+
+_Owned struct Buf {
+_Public:
+    int x;
+    ~Buf(This this) {}
+};
+_Safe void Buf::touch(Buf *_Borrow this) {}
+
+_Owned struct Holder {
+_Public:
+    struct Mutex mu;
+    Buf b GUARDED_BY(mu);
+    int n GUARDED_BY(mu);
+    ~Holder(This this) {}
+};
+
+// 整体重新赋值 _Owned struct 字段 — 期望报错
+_Safe void reassign_owned(const Holder *_Borrow h) {
+    h->mu.lock();
+    h->b = (Buf){ .x = 1 };  // expected-error{{cannot reassign owned-struct field b through a shared (const) borrow}}
+    h->mu.unlock();
+}
+
+// 原地修改(方法调用)— 不受影响
+_Safe void inplace_method(const Holder *_Borrow h) {
+    h->mu.lock();
+    h->b.touch();
+    h->mu.unlock();
+}
+
+// 非 owned 字段整体赋值 — 不受影响
+_Safe void assign_plain(const Holder *_Borrow h) {
+    h->mu.lock();
+    h->n = 5;
+    h->mu.unlock();
+}

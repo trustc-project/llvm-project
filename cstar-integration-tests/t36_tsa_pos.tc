@@ -1,0 +1,514 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/frac.th"
+#include "concur/rwlock.th"
+
+struct Counter {
+    int mu;
+    int value;
+};
+
+[[tc::global(
+int _TCounter = (new_const("TCounter", `:struct_name`), 0);
+int _Fmu = (new_const("Fmu", `:field`), 0);
+int _Fvalue = (new_const("Fvalue", `:field`), 0);
+
+thm counter_inv_def = cst_new_fun_definition(
+    "counter_inv",
+    `counter_inv (c:addr) -|-
+         exists (n:int). data_at (field_addr c TCounter Fvalue) Tint n`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm counter_inv_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), counter_inv_def);
+}
+)]];
+
+[[tc::function(
+thm counter_inv_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (n:int). data_at (field_addr ${c:addr} TCounter Fvalue) Tint n`,
+        w,
+        refl_slrule(
+            `data_at (field_addr ${c:addr} TCounter Fvalue) Tint ${w:int}`));
+    return trans_slrule(fold, eq2ent(sym_rule(counter_inv_at(c))));
+}
+)]];
+
+_Safe void counter_init(struct Counter *_Borrow c)
+    [[tc::requires(`data_at (field_addr c TCounter Fvalue) Tint 0i`)]]
+    [[tc::ensures(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(counter_inv_fold_at(`c__pre:addr`, `0i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `counter_inv c__pre`)]]
+    spinlock_create(&_Mut c->mu);
+    return;
+}
+
+_Safe void guarded_write(struct Counter *_Borrow c)
+    [[tc::requires(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+    [[tc::ensures(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+{
+    mutex_lock(&_Mut c->mu);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(counter_inv_at(`c__pre:addr`)));
+    )]];
+
+    c->value = 42;
+
+    [[tc::proof(
+        apply_hconv_st(counter_inv_fold_at(`c__pre:addr`, `42i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `counter_inv c__pre`)]]
+    mutex_unlock(&_Mut c->mu);
+    return;
+}
+
+_Safe int guarded_read(struct Counter *_Borrow c)
+    [[tc::requires(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+    [[tc::ensures(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+{
+    mutex_lock(&_Mut c->mu);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(counter_inv_at(`c__pre:addr`)));
+    )]];
+
+    int r = c->value;
+
+    [[tc::proof(
+        apply_hconv_st(counter_inv_fold_at(`c__pre:addr`, `n:int`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `counter_inv c__pre`)]]
+    mutex_unlock(&_Mut c->mu);
+    return r;
+}
+
+_Safe void set_locked(struct Counter *_Borrow c, int nv)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`,
+            `locked (field_addr c TCounter Fmu)`,
+            `counter_inv c`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`,
+           `locked (field_addr c TCounter Fmu)`,
+           `counter_inv c`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(counter_inv_at(`c__pre:addr`)));
+    )]];
+
+    c->value = nv;
+
+    [[tc::proof(
+        apply_hconv_st(counter_inv_fold_at(`c__pre:addr`, `nv__pre:int`));
+    )]];
+    return;
+}
+
+_Safe void bump_via_helper(struct Counter *_Borrow c)
+    [[tc::requires(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+    [[tc::ensures(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+{
+    mutex_lock(&_Mut c->mu);
+    set_locked(c, 7);
+    [[tc::where(`RI:hprop`, `counter_inv c__pre`)]]
+    mutex_unlock(&_Mut c->mu);
+    return;
+}
+
+
+_Safe void counter_acquire(struct Counter *_Borrow c)
+    [[tc::requires(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`,
+           `locked (field_addr c TCounter Fmu)`,
+           `counter_inv c`)))]]
+{
+    mutex_lock(&_Mut c->mu);
+    return;
+}
+
+_Safe void counter_release(struct Counter *_Borrow c)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`,
+            `locked (field_addr c TCounter Fmu)`,
+            `counter_inv c`)))]]
+    [[tc::ensures(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+{
+    [[tc::where(`RI:hprop`, `counter_inv c__pre`)]]
+    mutex_unlock(&_Mut c->mu);
+    return;
+}
+
+_Safe void acquire_write_release(struct Counter *_Borrow c)
+    [[tc::requires(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+    [[tc::ensures(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+{
+    counter_acquire(c);
+    set_locked(c, 3);
+    counter_release(c);
+    return;
+}
+
+_Safe void double_acquire_absurd(struct Counter *_Borrow c)
+    [[tc::requires(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+    [[tc::ensures(`fact(1i == 2i)`)]]
+{
+    mutex_lock(&_Mut c->mu);
+    mutex_lock(&_Mut c->mu);
+
+    [[tc::proof(
+        thm excl = ispec_rule(`field_addr c__pre TCounter Fmu`,
+                              locked_exclusive);
+        thm ex = ispec_rule(`fact(1i == 2i)`,
+                            get_theorem_by_name("hfalse_elim"));
+        apply_hconv_st(trans_slrule(excl, ex));
+    )]];
+    return;
+}
+
+_Safe void locks_in_order(struct Counter *_Borrow a, struct Counter *_Borrow b)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock (field_addr a TCounter Fmu) (counter_inv a)`,
+            `is_lock (field_addr b TCounter Fmu) (counter_inv b)`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock (field_addr a TCounter Fmu) (counter_inv a)`,
+           `is_lock (field_addr b TCounter Fmu) (counter_inv b)`)))]]
+{
+    mutex_lock(&_Mut a->mu);
+    mutex_lock(&_Mut b->mu);
+    [[tc::where(`RI:hprop`, `counter_inv b__pre`)]]
+    mutex_unlock(&_Mut b->mu);
+    [[tc::where(`RI:hprop`, `counter_inv a__pre`)]]
+    mutex_unlock(&_Mut a->mu);
+    return;
+}
+
+_Safe void locks_reversed(struct Counter *_Borrow a, struct Counter *_Borrow b)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock (field_addr a TCounter Fmu) (counter_inv a)`,
+            `is_lock (field_addr b TCounter Fmu) (counter_inv b)`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock (field_addr a TCounter Fmu) (counter_inv a)`,
+           `is_lock (field_addr b TCounter Fmu) (counter_inv b)`)))]]
+{
+    mutex_lock(&_Mut b->mu);
+    mutex_lock(&_Mut a->mu);
+    [[tc::where(`RI:hprop`, `counter_inv a__pre`)]]
+    mutex_unlock(&_Mut a->mu);
+    [[tc::where(`RI:hprop`, `counter_inv b__pre`)]]
+    mutex_unlock(&_Mut b->mu);
+    return;
+}
+
+_Safe void try_acquire_client(struct Counter *_Borrow c)
+    [[tc::requires(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+    [[tc::ensures(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+{
+    [[tc::where(`RI:hprop`, `counter_inv c__pre`)]]
+    int ok = mutex_try_lock(&_Mut c->mu);
+
+    if (ok) {
+        [[tc::proof(
+            apply_hconv_st(eq2ent(counter_inv_at(`c__pre:addr`)));
+        )]];
+        c->value = 1;
+        [[tc::proof(
+            apply_hconv_st(counter_inv_fold_at(`c__pre:addr`, `1i`));
+        )]];
+
+        [[tc::where(`RI:hprop`, `counter_inv c__pre`)]]
+        mutex_unlock(&_Mut c->mu);
+    }
+    return;
+}
+
+struct Guard {
+    int *lk;
+};
+
+[[tc::global(
+int _TGuard = (new_const("TGuard", `:struct_name`), 0);
+int _Flk = (new_const("Flk", `:field`), 0);
+
+thm counter_guard_def = cst_new_fun_definition(
+    "counter_guard",
+    `counter_guard (g:addr) (c:addr) -|-
+         data_at (field_addr g TGuard Flk) Tptr (field_addr c TCounter Fmu) **
+         is_lock (field_addr c TCounter Fmu) (counter_inv c) **
+         locked (field_addr c TCounter Fmu) **
+         counter_inv c`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm counter_guard_at(const term g, const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){c, `c:addr`}),
+                     counter_guard_def);
+}
+)]];
+
+_Unsafe void guard_init(struct Guard *g, struct Counter *c)
+    [[tc::params(`q:addr`)]]
+    [[tc::requires(Hconj(TERM_LIST(`data_at (field_addr g TGuard Flk) Tptr q`,
+            `is_lock (field_addr c TCounter Fmu) (counter_inv c)`)))]]
+    [[tc::ensures(`counter_guard g c`)]]
+{
+    g->lk = &c->mu;
+    mutex_lock(&_Mut c->mu);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            counter_guard_at(`g__pre:addr`, `c__pre:addr`))));
+    )]];
+    return;
+}
+
+_Unsafe void guard_write(struct Guard *g, struct Counter *c)
+    [[tc::requires(`counter_guard g c`)]]
+    [[tc::ensures(`counter_guard g c`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(counter_guard_at(`g__pre:addr`, `c__pre:addr`)));
+        apply_hconv_st(eq2ent(counter_inv_at(`c__pre:addr`)));
+    )]];
+
+    c->value = 99;
+
+    [[tc::proof(
+        apply_hconv_st(counter_inv_fold_at(`c__pre:addr`, `99i`));
+        apply_hconv_st(eq2ent(sym_rule(
+            counter_guard_at(`g__pre:addr`, `c__pre:addr`))));
+    )]];
+    return;
+}
+
+_Unsafe void guard_drop(struct Guard *g, struct Counter *c)
+    [[tc::requires(`counter_guard g c`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`data_at (field_addr g TGuard Flk) Tptr (field_addr c TCounter Fmu)`,
+           `is_lock (field_addr c TCounter Fmu) (counter_inv c)`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(counter_guard_at(`g__pre:addr`, `c__pre:addr`)));
+    )]];
+
+    [[tc::where(`RI:hprop`, `counter_inv c__pre`)]]
+    mutex_unlock((int *_Borrow)g->lk);
+    return;
+}
+
+_Unsafe void guard_scope(struct Guard *g, struct Counter *c)
+    [[tc::params(`q:addr`)]]
+    [[tc::requires(Hconj(TERM_LIST(`data_at (field_addr g TGuard Flk) Tptr q`,
+            `is_lock (field_addr c TCounter Fmu) (counter_inv c)`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`data_at (field_addr g TGuard Flk) Tptr (field_addr c TCounter Fmu)`,
+           `is_lock (field_addr c TCounter Fmu) (counter_inv c)`)))]]
+{
+    guard_init(g, c);
+    guard_write(g, c);
+    guard_drop(g, c);
+    return;
+}
+
+struct PtBox {
+    int mu;
+    int *slot;
+};
+
+[[tc::global(
+int _TPtBox = (new_const("TPtBox", `:struct_name`), 0);
+int _Fslot = (new_const("Fslot", `:field`), 0);
+
+thm ptbox_inv_def = cst_new_fun_definition(
+    "ptbox_inv",
+    `ptbox_inv (q:addr) -|- exists (v:int). data_at q Tint v`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm ptbox_inv_at(const term q) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){q, `q:addr`}), ptbox_inv_def);
+}
+)]];
+
+[[tc::function(
+thm ptbox_inv_fold_at(const term q, const term w) {
+    thm fold = exists_slrule(`exists (v:int). data_at ${q:addr} Tint v`, w,
+                             refl_slrule(`data_at ${q:addr} Tint ${w:int}`));
+    return trans_slrule(fold, eq2ent(sym_rule(ptbox_inv_at(q))));
+}
+)]];
+
+_Unsafe void pt_guarded(struct PtBox *b, int *q)
+    [[tc::requires(Hconj(TERM_LIST(`data_at (field_addr b TPtBox Fslot) Tptr q`,
+            `is_lock (field_addr b TPtBox Fmu) (ptbox_inv q)`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`data_at (field_addr b TPtBox Fslot) Tptr q`,
+           `is_lock (field_addr b TPtBox Fmu) (ptbox_inv q)`)))]]
+{
+    int *p = b->slot;
+
+    mutex_lock(&_Mut b->mu);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(ptbox_inv_at(`q__pre:addr`)));
+    )]];
+
+    *p = 5;
+
+    [[tc::proof(
+        apply_hconv_st(ptbox_inv_fold_at(`q__pre:addr`, `5i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `ptbox_inv q__pre`)]]
+    mutex_unlock(&_Mut b->mu);
+    return;
+}
+
+_Safe void spawn_owner(struct Counter *_Borrow c)
+    [[tc::requires(`counter_inv c`)]]
+    [[tc::ensures(`emp`)]]
+;
+
+_Safe void spawn_sharer(struct Counter *_Borrow c)
+    [[tc::requires(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+    [[tc::ensures(`emp`)]]
+;
+
+_Safe void send_and_sync(struct Counter *_Borrow c)
+    [[tc::requires(Hconj(TERM_LIST(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`,
+            `counter_inv c`)))]]
+    [[tc::ensures(`is_lock (field_addr c TCounter Fmu) (counter_inv c)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`field_addr c__pre TCounter Fmu`, `counter_inv c__pre`),
+            is_lock_dup));
+    )]];
+
+    spawn_sharer(c);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `field_addr c__pre TCounter Fmu`, `counter_inv c__pre`)));
+    )]];
+
+    spawn_owner(c);
+    return;
+}
+
+int rwl;
+int shared_cell;
+
+[[tc::global(
+thm ro_inv_def = cst_new_fun_definition(
+    "ro_inv",
+    `ro_inv (a:addr) (p:real) -|- exists (v:int). data_at_frac_int a v p`,
+    `:addr->real->hprop`);
+)]];
+
+[[tc::function(
+thm ro_inv_at(const term a, const term p) {
+    return inst_rule(
+        TERM_PAIR_LIST((term_pair){a, `a:addr`}, (term_pair){p, `p:real`}),
+        ro_inv_def);
+}
+)]];
+
+[[tc::function(
+thm ro_inv_fold_at(const term a, const term v, const term p) {
+    thm fold = exists_slrule(
+        `exists (v:int). data_at_frac_int ${a:addr} v ${p:real}`, v,
+        refl_slrule(`data_at_frac_int ${a:addr} ${v:int} ${p:real}`));
+    return trans_slrule(fold, eq2ent(sym_rule(ro_inv_at(a, p))));
+}
+)]];
+
+_Safe int shared_read(int *_Borrow a)
+    [[tc::params(`v:int`, `p:real`)]]
+    [[tc::requires(`data_at_frac_int a v p`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`data_at_frac_int a v p`,
+           `fact(__return == (v:int))`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`a__pre:addr`, `v:int`, `p:real`), frac_ok));
+    )]];
+    int r = frac_load_int(a);
+    return r;
+}
+
+_Unsafe void reader_client(void)
+    [[tc::requires(`is_rw_lock rwl__addr (ro_inv shared_cell__addr)`)]]
+    [[tc::ensures(`is_rw_lock rwl__addr (ro_inv shared_cell__addr)`)]]
+{
+    [[tc::where(`RI:real->hprop`, `ro_inv shared_cell__addr`)]]
+    rwlock_read_lock(&_Mut rwl);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(ro_inv_at(`shared_cell__addr:addr`, `p:real`)));
+    )]];
+
+    int r = shared_read(&_Mut shared_cell);
+
+    [[tc::proof(
+        apply_hconv_st(
+            ro_inv_fold_at(`shared_cell__addr:addr`, `v:int`, `p:real`));
+    )]];
+
+    [[tc::where(`RI:real->hprop`, `ro_inv shared_cell__addr`)]]
+    rwlock_read_unlock(&_Mut rwl);
+    return;
+}
+
+_Unsafe void writer_client(void)
+    [[tc::requires(`is_rw_lock rwl__addr (ro_inv shared_cell__addr)`)]]
+    [[tc::ensures(`is_rw_lock rwl__addr (ro_inv shared_cell__addr)`)]]
+{
+    [[tc::where(`RI:real->hprop`, `ro_inv shared_cell__addr`)]]
+    rwlock_write_lock(&_Mut rwl);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(ro_inv_at(`shared_cell__addr:addr`, `frac_one`)));
+    )]];
+
+    int r = shared_read(&_Mut shared_cell);
+
+    [[tc::proof(
+        apply_hconv_st(
+            ro_inv_fold_at(`shared_cell__addr:addr`, `v:int`, `frac_one`));
+    )]];
+
+    [[tc::where(`RI:real->hprop`, `ro_inv shared_cell__addr`)]]
+    rwlock_write_unlock(&_Mut rwl);
+    return;
+}
+
+_Unsafe void try_read_shared_client(void)
+    [[tc::requires(`is_rw_lock rwl__addr (ro_inv shared_cell__addr)`)]]
+    [[tc::ensures(`is_rw_lock rwl__addr (ro_inv shared_cell__addr)`)]]
+{
+    [[tc::where(`RI:real->hprop`, `ro_inv shared_cell__addr`)]]
+    int ok = rwlock_try_read_lock(&_Mut rwl);
+
+    if (ok) {
+        [[tc::proof(
+            apply_hconv_st(
+                eq2ent(ro_inv_at(`shared_cell__addr:addr`, `p:real`)));
+        )]];
+
+        int r = shared_read(&_Mut shared_cell);
+
+        [[tc::proof(
+            apply_hconv_st(
+                ro_inv_fold_at(`shared_cell__addr:addr`, `v:int`, `p:real`));
+        )]];
+
+        [[tc::where(`RI:real->hprop`, `ro_inv shared_cell__addr`)]]
+        rwlock_read_unlock(&_Mut rwl);
+    }
+    return;
+}

@@ -1,0 +1,74 @@
+#pragma once
+
+#include "common.th"
+
+[[tc::global(
+thm undef_char_array_def = new_fun_definition(
+    `undef_char_array (p:addr) (n:int) : hprop = undef_array_at p Tchar n`);
+int _e_uca = cst_add_const_to_header(`undef_char_array`);
+
+thm zeroed_def = new_fun_definition(
+    `zeroed (p:addr) (n:int) : hprop = array_at p Tchar n (ireplicate n (0i))`);
+int _e_zeroed = cst_add_const_to_header(`zeroed`);
+)]];
+
+[[tc::function(
+thm mk_char_array_zero_base(void) {
+  thm hn = assume_rule(`n == 0i`);
+  thm ir_eq = apply_conversion(rewrite_conv(THM_LIST(hn,
+                get_theorem_by_name("IREPLICATE_DEF"),
+                get_theorem_by_name("NUM_OF_INT_OF_NUM"),
+                get_theorem_by_name("REPLICATE"))),
+              `ireplicate n (0i:int)`);
+  thm undef_eq = spec_rule(`n:int`, spec_rule(`Tchar`, spec_rule(`p:addr`,
+                   get_theorem_by_name("undef_array_at_zero"))));
+  thm undef_ready = undisch_rule(undef_eq);
+  thm base_eq0 = spec_rule(`ireplicate n (0i:int)`, spec_rule(`n:int`,
+                   spec_rule(`Tchar`, spec_rule(`p:addr`,
+                     get_theorem_by_name("array_at_zero")))));
+  thm base_ready = mp_rule(mp_rule(base_eq0, hn), ir_eq);
+  thm combined_eq = trans_rule(undef_ready, sym_rule(base_ready));
+  thm folded = rewrite_rule(THM_LIST(sym_rule(undef_char_array_def),
+                                      sym_rule(zeroed_def)), combined_eq);
+  thm ent = eq2ent(folded);
+  thm closed = disch_rule(`n == 0i`, ent);
+  return gen_rule(`p:addr`, gen_rule(`n:int`, closed));
+}
+)]];
+
+[[tc::global(
+thm char_array_zero_base = mk_char_array_zero_base();
+)]];
+
+[[tc::function(
+thm mk_char_array_split_last(void) {
+  thm lib = spec_rule(`n:int`, spec_rule(`Tchar`, spec_rule(`p:addr`,
+              get_theorem_by_name("undef_array_at_split_last"))));
+  thm folded = rewrite_rule(THM_LIST(sym_rule(undef_char_array_def)), lib);
+  return gen_rule(`p:addr`, gen_rule(`n:int`, folded));
+}
+)]];
+
+[[tc::global(
+thm char_array_split_last = mk_char_array_split_last();
+)]];
+
+[[tc::function(
+thm mk_char_array_merge_last(void) {
+  thm arith_eq = int_arith_rule(`(n - 1i) + 1i == n`);
+  thm inst = spec_rule(`ireplicate (n - 1i) (0i:int)`,
+               spec_rule(`0i:int`,
+                 spec_rule(`n - 1i`,
+                   spec_rule(`Tchar`,
+                     spec_rule(`p:addr`,
+                       get_theorem_by_name("array_at_merge_last"))))));
+  thm merged = rewrite_rule(THM_LIST(get_theorem_by_name("IREPLICATE_APPEND"),
+                                      arith_eq), inst);
+  return gen_rule(`p:addr`, gen_rule(`n:int`,
+           rewrite_rule(THM_LIST(sym_rule(zeroed_def)), merged)));
+}
+)]];
+
+[[tc::global(
+thm char_array_merge_last = mk_char_array_merge_last();
+)]];

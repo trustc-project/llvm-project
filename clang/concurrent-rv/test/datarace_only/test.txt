@@ -1,0 +1,6 @@
+# REQUIRES: crv
+# -frv-datarace standalone (no .mop): built-in RaceHB vector-clock detector.
+# RUN: %clang -frv-datarace test.c -o %t -lpthread
+# RUN: %t 2>&1 | FileCheck --check-prefix=RACE %s
+# RACE:     [RVC] DATA RACE DETECTED
+# RACE-NOT: [SPDOnline

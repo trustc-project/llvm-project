@@ -1,0 +1,13 @@
+#include <stdio.h>
+crv_default(void* key) {
+
+	event lock(void* key){}
+	event unlock(void* key){}
+	event write(void* key){}
+	pattern:  lock unlock
+
+	@violation
+	{
+	}
+
+}

@@ -1,0 +1,200 @@
+// verify_all: expect-vcs=0
+#include "temporal/evtrace.th"
+
+[[tc::global(
+thm wb_dep_def = new_rec_definition(
+    get_theorem_by_name("list_RECURSION"),
+    `(wb_dep (d:num) ([]:(tp_event)list) = d) /\
+     (wb_dep (d:num) (CONS (e:tp_event) (t:(tp_event)list)) =
+        wb_dep (if e = TpAcq then SUC d else d - 1) t)`);
+
+thm wb_valid_def = new_rec_definition(
+    get_theorem_by_name("list_RECURSION"),
+    `(wb_valid (d:num) ([]:(tp_event)list) = T) /\
+     (wb_valid (d:num) (CONS (e:tp_event) (t:(tp_event)list)) =
+        (if e = TpAcq then wb_valid (SUC d) t
+         else if e = TpRel then (if d = 0 then F else wb_valid (d - 1) t)
+         else F))`);
+
+thm wb_ok_def = cst_new_fun_definition(
+    "wb_ok",
+    `wb_ok (h:(tp_event)list) = (wb_valid 0 h /\ (wb_dep 0 h = 0))`,
+    `:(tp_event)list->bool`);
+
+thm TP_DISTINCT = get_datatype_distinctness("tp_event");
+thm TP_DISTINCT_SYM = gsym_rule(TP_DISTINCT);
+)]];
+
+[[tc::function(
+static thm prove_wb_dep_append(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall h1:(tp_event)list. forall h2:(tp_event)list. forall d:num.
+      wb_dep d (h1 ++ h2) = wb_dep (wb_dep d h1) h2
+  `);
+  gnode_list cases = INDUCT_TAC(root, `h1:(tp_event)list`);
+  CONV_TAC(cases[0],
+           rewrite_conv(THM_LIST(get_theorem_by_name("APPEND"), wb_dep_def)));
+  CONV_WITH_ASMP_TAC(cases[1], rewrite_conv,
+                     THM_LIST(get_theorem_by_name("APPEND"), wb_dep_def));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm WB_DEP_APPEND = prove_wb_dep_append();
+)]];
+
+[[tc::function(
+static thm prove_wb_valid_append(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall h1:(tp_event)list. forall h2:(tp_event)list. forall d:num.
+      wb_valid d (h1 ++ h2) <=> wb_valid d h1 /\ wb_valid (wb_dep d h1) h2
+  `);
+  gnode_list cases = INDUCT_TAC(root, `h1:(tp_event)list`);
+  CONV_TAC(cases[0], rewrite_conv(THM_LIST(
+      get_theorem_by_name("APPEND"), wb_dep_def, wb_valid_def)));
+
+  thm_list rules = THM_LIST(get_theorem_by_name("APPEND"), wb_dep_def,
+                            wb_valid_def, TP_DISTINCT, TP_DISTINCT_SYM);
+  gnode_list evs = INDUCT_TAC(cases[1], `a0:tp_event`);
+  CONV_WITH_ASMP_TAC(evs[0], rewrite_conv, rules);
+  RULE_TAC(CONV_WITH_ASMP_TAC(evs[1], rewrite_conv, rules), taut_rule);
+  CONV_WITH_ASMP_TAC(evs[2], rewrite_conv, rules);
+  CONV_WITH_ASMP_TAC(evs[3], rewrite_conv, rules);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm WB_VALID_APPEND = prove_wb_valid_append();
+)]];
+
+[[tc::function(
+static thm prove_wb_acq_step(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall h:(tp_event)list. forall d:num.
+      (wb_dep d (h ++ [TpAcq]) = SUC (wb_dep d h)) /\
+      (wb_valid d (h ++ [TpAcq]) <=> wb_valid d h)
+  `);
+  CONV_TAC(root, rewrite_conv(THM_LIST(
+      WB_DEP_APPEND, WB_VALID_APPEND, wb_dep_def, wb_valid_def)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm WB_ACQ_STEP = prove_wb_acq_step();
+)]];
+
+[[tc::function(
+static thm prove_wb_rel_step(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall h:(tp_event)list. forall d:num.
+      (wb_dep d (h ++ [TpRel]) = wb_dep d h - 1) /\
+      (wb_valid d (h ++ [TpRel]) <=> wb_valid d h /\ ~(wb_dep d h = 0))
+  `);
+  RULE_TAC(CONV_TAC(root, rewrite_conv(THM_LIST(
+      WB_DEP_APPEND, WB_VALID_APPEND, wb_dep_def, wb_valid_def,
+      TP_DISTINCT, TP_DISTINCT_SYM))), taut_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm WB_REL_STEP = prove_wb_rel_step();
+)]];
+
+[[tc::function(
+static thm prove_wb_ok_pair(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall h:(tp_event)list. wb_ok h ==> wb_ok ((h ++ [TpAcq]) ++ [TpRel])
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(wb_ok_def)));
+  g = GEN_TAC(g, "h");
+  g = DISCH_TAC(g, "H");
+  g = ASMP_CONJ_TAC(g, "H", "HV", "HD");
+  CONV_WITH_ASMP_TAC(g, rewrite_conv, THM_LIST(
+      WB_ACQ_STEP, WB_REL_STEP, get_theorem_by_name("SUC_SUB1"),
+      get_theorem_by_name("NOT_SUC")));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm WB_OK_PAIR = prove_wb_ok_pair();
+)]];
+
+[[tc::function(
+static thm prove_wb_rejects_unmatched_rel(void) {
+  gnode root = gnode_new_with_ccl(`~(wb_ok [TpRel])`);
+  CONV_TAC(root, rewrite_conv(THM_LIST(
+      wb_ok_def, wb_dep_def, wb_valid_def, TP_DISTINCT, TP_DISTINCT_SYM,
+      get_theorem_by_name("NOT_SUC"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm WB_REJECTS_UNMATCHED_REL = prove_wb_rejects_unmatched_rel();
+)]];
+
+[[tc::function(
+static thm prove_wb_rejects_unbalanced(void) {
+  gnode root = gnode_new_with_ccl(`~(wb_ok [TpAcq])`);
+  CONV_TAC(root, rewrite_conv(THM_LIST(
+      wb_ok_def, wb_dep_def, wb_valid_def, TP_DISTINCT, TP_DISTINCT_SYM,
+      get_theorem_by_name("NOT_SUC"))));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm WB_REJECTS_UNBALANCED = prove_wb_rejects_unbalanced();
+)]];
+
+_Safe int wb_work_pending(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Safe void wb_bracket_loop(int n)
+  [[tc::params(`tr:(tp_event)list`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`tp_trace tr`,
+          `fact(wb_ok tr)`,
+          `fact(0i <= n)`,
+          `fact(n <= 1000i)`))))]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`h:(tp_event)list`),
+            TERM_LIST(`tp_trace h`,
+            `fact(wb_ok h)`))))]]
+{
+  int i = 0;
+
+  while (i < n)
+      [[tc::invariant(bool_calls_for_qcp(`exists hv i_v.
+        tp_trace hv **
+        fact(wb_ok hv) **
+        data_at i__addr Tint i_v **
+        data_at n__addr Tint n__pre **
+        fact(0i <= i_v) **
+        fact(i_v <= n__pre) **
+        fact(n__pre <= 1000i)`))]]
+  {
+    int w = wb_work_pending();
+
+    if (w != 0) {
+      tp_acquire();
+      tp_release();
+
+      [[tc::proof(add_fact_st(match_mp_rule(
+          WB_OK_PAIR, assume_rule(`wb_ok (hv:(tp_event)list)`)));)]];
+    } else {
+    }
+
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= i_v ==> 0i <= i_v + 1i`));
+        add_fact_st(int_arith_rule(`i_v < n__pre ==> i_v + 1i <= n__pre`));
+    )]];
+
+    i = i + 1;
+  }
+}

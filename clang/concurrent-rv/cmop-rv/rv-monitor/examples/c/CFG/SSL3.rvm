@@ -1,0 +1,15 @@
+SSL3() {
+	event Slen_A(char* loc){}
+	event Slen_U(char* loc){}
+	event Sig_A(char* loc){}
+	event Sig_U(char* loc){}
+	cfg: S-> Q Sig_A Slen_U,
+	Q-> Sig_A Q Slen_A | Slen_A Q Sig_A | Sig_A Q | Q Sig_U Q | Q Slen_U Q |epsilon
+
+	@match
+	{
+		std::cout<<"error occurs!"<<std::endl;
+
+	}
+
+}

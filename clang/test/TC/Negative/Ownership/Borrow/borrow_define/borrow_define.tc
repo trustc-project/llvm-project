@@ -1,0 +1,28 @@
+// RUN: %clang_cc1 -ast-dump -verify %s
+struct R {
+   int num;
+   int _Borrow p1; // expected-error {{_Borrow type requires a pointer or reference ('int' is invalid)}}
+   const int _Borrow p2; // expected-error {{_Borrow type requires a pointer or reference ('int' is invalid)}}
+};
+void f(int _Borrow a); // expected-error {{_Borrow type requires a pointer or reference ('int' is invalid)}}
+void f1<T>(const int _Borrow a) {} // expected-error {{_Borrow type requires a pointer or reference ('int' is invalid)}}
+void f2<T>(T * _Borrow a) {}; // legal
+
+void test() {
+  int a = 1;
+  int _Borrow b1; // expected-error {{_Borrow type requires a pointer or reference ('int' is invalid)}}
+                 // expected-error@-1 {{variable declarations of _Borrow qualified must be initialized}}
+  const int _Borrow b2 = 10; // expected-error {{_Borrow type requires a pointer or reference ('int' is invalid)}}
+                            // expected-error@-1 {{incompatible _Borrow types, cannot cast 'int' to 'const _Borrow int'}}
+  int _Borrow * b3; // expected-error {{_Borrow type requires a pointer or reference ('int' is invalid)}}
+                   // expected-error@-1 {{variable declarations of _Borrow qualified must be initialized}}
+  const int _Borrow * b4; // expected-error {{_Borrow type requires a pointer or reference ('int' is invalid)}}
+                         // expected-error@-1 {{variable declarations of _Borrow qualified must be initialized}}
+  f2<int>(&_Mut a);
+}
+
+_Trait F {};
+_Trait F1<T> {};
+_Impl _Trait F for int * _Borrow; // expected-error {{cannot implement _Trait for '_Borrow' qualified type}}
+_Impl _Trait F<int> for int * _Borrow; // expected-error {{cannot implement _Trait for '_Borrow' qualified type}}
+                               // expected-error@-1 {{explicit specialization of undeclared template _Trait 'F'}}

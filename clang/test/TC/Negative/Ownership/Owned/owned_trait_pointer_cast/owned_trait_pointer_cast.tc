@@ -1,0 +1,21 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Trait T {};
+
+_Impl _Trait T for int;
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Echeck-memory-leak"
+void cannot_cast_to_raw(int *_Owned pi) {
+  _Trait T *_Owned pti = pi;
+  void *raw = (void *)pti; // expected-error {{cannot cast between _Owned and raw pointer; use __move_to_raw or __take_from_raw for ownership transfer}}
+}
+#pragma GCC diagnostic pop
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Echeck-memory-leak"
+void cannot_cast_to_borrow(int *_Owned pi) {
+  _Trait T *_Owned pti = pi;
+  void *_Borrow borrow = (void *_Borrow)pti; // expected-error {{incompatible _Owned types, cannot cast 'void *_Owned' to 'void *_Borrow'}}
+}
+#pragma GCC diagnostic pop

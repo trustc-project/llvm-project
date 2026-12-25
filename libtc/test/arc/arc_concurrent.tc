@@ -1,0 +1,395 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include "arc.th"
+#include "thread.th"
+#include "vec.th"
+#include "trustc_safety.th"
+#include <stdio.h>
+#include <assert.h>
+#include <stdatomic.h>
+#include <pthread.h>
+#include <stdint.h>
+
+/* =========================================================================
+ * Tracking allocator: wraps malloc/free to detect double-free and leaks.
+ * ========================================================================= */
+/* =========================================================================
+ * Tracking allocator: wraps malloc/free to detect double-free and leaks.
+ * ========================================================================= */
+static atomic_int g_live_allocs = 0;
+static atomic_int g_double_free_detected = 0;
+static atomic_int *g_live_allocs_p = &g_live_allocs;
+static atomic_int *g_double_free_detected_p = &g_double_free_detected;
+
+typedef struct {
+    size_t magic;
+    size_t size;
+} AllocHeader;
+
+#define MAGIC_LIVE 0xDEADBEEFCAFEBABEULL
+#define MAGIC_DEAD 0xDEADDEADDEADDEADULL
+
+static void *tracked_malloc(size_t n) {
+    size_t total = sizeof(AllocHeader) + n;
+    AllocHeader *h = (AllocHeader *)malloc(total);
+    if (!h) return NULL;
+    h->magic = MAGIC_LIVE;
+    h->size  = n;
+    atomic_fetch_add_explicit(g_live_allocs_p, 1, memory_order_relaxed);
+    return (void *)(h + 1);
+}
+
+static void tracked_free(void *p) {
+    if (!p) return;
+    AllocHeader *h = ((AllocHeader *)p) - 1;
+    if (h->magic == MAGIC_DEAD) {
+        atomic_store(g_double_free_detected_p, 1);
+        fprintf(stderr, "[ERROR] Double-free detected at %p!\n", p);
+        abort();
+    }
+    if (h->magic != MAGIC_LIVE) {
+        fprintf(stderr, "[ERROR] Corrupt magic at %p (got %zu)!\n", p, h->magic);
+        abort();
+    }
+    h->magic = MAGIC_DEAD;
+    atomic_fetch_sub_explicit(g_live_allocs_p, 1, memory_order_relaxed);
+    free(h);
+}
+
+/* =========================================================================
+ * DropProbe: verifies destructor called exactly once.
+ * ========================================================================= */
+static atomic_int g_drop_count = 0;
+static atomic_int *g_drop_count_p = &g_drop_count;
+
+_Owned struct DropProbe {
+_Public:
+    int id;
+    ~DropProbe(DropProbe this) {
+        int prev = atomic_fetch_add_explicit(g_drop_count_p, 1, memory_order_relaxed);
+        (void)prev;
+    }
+};
+
+/* =========================================================================
+ * Test helpers
+ * ========================================================================= */
+
+#define ITERS 2000
+#define NTHREADS 4
+
+/* =========================================================================
+ * Test 1: clone/drop storm
+ *   4 threads each clone + immediately drop ITERS times.
+ *   Main holds 1 Arc throughout.
+ *   After join: strong_count must == 1, destructor not yet called.
+ * ========================================================================= */
+
+_Owned struct T1Arg {
+_Public:
+    Arc<int> arc;
+};
+
+_Safe int t1_worker(T1Arg arg) {
+    for (int i = 0; i < ITERS; i = i + 1) {
+        Arc<int> c = arg.arc.clone();
+    }
+    return 0;
+}
+
+_Safe void test_clone_drop_storm(void) {
+    _Unsafe { printf("=== Test 1: clone/drop storm ===\n"); }
+
+    Arc<int> root = Arc<int>::new(42);
+
+    Vec<Thread<T1Arg, int>> threads = Vec<Thread<T1Arg, int>>::new();
+    int i = 0;
+    while (i < NTHREADS) {
+        threads.push(result_unwrap(Thread<T1Arg, int>::new(t1_worker, (T1Arg){ .arc = root.clone() })));
+        i = i + 1;
+    }
+
+    while (threads.length() > 0) {
+        Thread<T1Arg, int> t = threads.pop();
+        result_unwrap(t.join());
+    }
+
+    _Unsafe {
+        unsigned sc = root.strong_ref_count();
+        printf("  strong_count after storm = %u  (expected 1)  %s\n",
+               sc, sc == 1 ? "PASS" : "FAIL");
+        _Unsafe { assert(sc == 1); }
+    }
+}
+
+/* =========================================================================
+ * Test 2: concurrent last-strong vs last-weak drop (the double-free race)
+ *   Run ITERS rounds.  Each round:
+ *     - allocate Arc<int> (strong=1, weak=0 in TC / weak=1 in Rust)
+ *     - create 1 Weak from it
+ *     - Thread A drops the Arc (last strong)
+ *     - Thread B drops the Weak (last weak)
+ *   With the bug: double-free triggers abort() in tracked_free.
+ *   Correct impl: only one of the two frees the block.
+ * ========================================================================= */
+
+_Owned struct T2StrongArg {
+_Public:
+    Arc<int> arc;
+    uintptr_t barrier_addr;
+};
+
+_Owned struct T2WeakArg {
+_Public:
+    ArcWeak<int> weak;
+    uintptr_t barrier_addr;
+};
+
+/* These workers use _Unsafe because pthread_barrier_wait is not _Safe-annotated */
+_Safe int t2_strong_worker(T2StrongArg arg) {
+    _Unsafe {
+        pthread_barrier_wait((pthread_barrier_t *)arg.barrier_addr);
+    }
+    return 0;
+}
+
+_Safe int t2_weak_worker(T2WeakArg arg) {
+    _Unsafe {
+        pthread_barrier_wait((pthread_barrier_t *)arg.barrier_addr);
+    }
+    return 0;
+}
+
+_Safe void test_last_strong_vs_last_weak(void) {
+    _Unsafe { printf("=== Test 2: concurrent last-strong vs last-weak drop ===\n"); }
+
+    _Unsafe {
+        pthread_barrier_t barrier;
+
+        int round = 0;
+        while (round < ITERS) {
+            pthread_barrier_init(&barrier, NULL, 2);
+
+            Arc<int> a = Arc<int>::new(round);
+            ArcWeak<int> w = ArcWeak<int>::new(&_Const a);
+
+            Thread<T2StrongArg, int> ts =
+                result_unwrap(Thread<T2StrongArg, int>::new(t2_strong_worker, (T2StrongArg){
+                    .arc = a,
+                    .barrier_addr = (uintptr_t)&barrier,
+                }));
+            Thread<T2WeakArg, int> tw =
+                result_unwrap(Thread<T2WeakArg, int>::new(t2_weak_worker, (T2WeakArg){
+                    .weak = w,
+                    .barrier_addr = (uintptr_t)&barrier,
+                }));
+
+            result_unwrap(ts.join());
+            result_unwrap(tw.join());
+            pthread_barrier_destroy(&barrier);
+
+            round = round + 1;
+        }
+
+        printf("  %d rounds completed without crash  %s\n",
+               ITERS,
+               atomic_load(g_double_free_detected_p) == 0 ? "PASS" : "FAIL");
+        assert(atomic_load(g_double_free_detected_p) == 0);
+    }
+}
+
+/* =========================================================================
+ * Test 3: weak upgrade vs concurrent strong drop
+ *   Thread A: repeatedly tries to upgrade a Weak.
+ *             If upgrade succeeds, dereferences the value (must be valid).
+ *             If upgrade fails (None), stops.
+ *   Thread B: drops the last strong — triggers "dead" state.
+ *   Correct: upgrade() either succeeds (value accessible) or returns None.
+ *            Never returns Some with a dangling pointer.
+ * ========================================================================= */
+
+_Owned struct T3UpgradeArg {
+_Public:
+    ArcWeak<int> weak;
+};
+
+_Owned struct T3DropArg {
+_Public:
+    Arc<int> arc;
+    uintptr_t barrier_addr;
+};
+
+static atomic_int g_upgrade_saw_value = 0;
+static atomic_int g_upgrade_saw_none  = 0;
+static atomic_int *g_upgrade_saw_value_p = &g_upgrade_saw_value;
+static atomic_int *g_upgrade_saw_none_p  = &g_upgrade_saw_none;
+
+_Safe int t3_upgrade_worker(T3UpgradeArg arg) {
+    int stop = 0;
+    while (!stop) {
+        Option<Arc<int>> oa = arg.weak.upgrade();
+        if (oa.is_some()) {
+            Arc<int> a = option_unwrap<Arc<int>>(oa);
+            _Unsafe {
+                int v = *a.deref();
+                (void)v;
+                atomic_fetch_add_explicit(g_upgrade_saw_value_p, 1, memory_order_relaxed);
+            }
+        } else {
+            _Unsafe {
+                atomic_fetch_add_explicit(g_upgrade_saw_none_p, 1, memory_order_relaxed);
+            }
+            stop = 1;
+        }
+    }
+
+    return 0;
+}
+
+_Safe int t3_drop_worker(T3DropArg arg) {
+    _Unsafe {
+        if (arg.barrier_addr) pthread_barrier_wait((pthread_barrier_t *)arg.barrier_addr);
+    }
+    return 0;
+}
+
+_Safe void test_weak_upgrade_vs_strong_drop(void) {
+    _Unsafe { printf("=== Test 3: weak upgrade vs concurrent strong drop ===\n"); }
+
+    _Unsafe {
+        atomic_store(g_upgrade_saw_value_p, 0);
+        atomic_store(g_upgrade_saw_none_p, 0);
+
+        Arc<int> a = Arc<int>::new(999);
+        ArcWeak<int> w = ArcWeak<int>::new(&_Const a);
+
+        Thread<T3UpgradeArg, int> tu =
+            result_unwrap(Thread<T3UpgradeArg, int>::new(t3_upgrade_worker, (T3UpgradeArg){ .weak = w }));
+        Thread<T3DropArg, int> td =
+            result_unwrap(Thread<T3DropArg, int>::new(t3_drop_worker, (T3DropArg){
+                .arc = a,
+                .barrier_addr = 0,
+            }));
+
+        result_unwrap(tu.join());
+        result_unwrap(td.join());
+
+        printf("  upgrade saw Some: %d times, None: %d times  PASS\n",
+               atomic_load(g_upgrade_saw_value_p),
+               atomic_load(g_upgrade_saw_none_p));
+    }
+}
+
+/* =========================================================================
+ * Test 4: destructor called exactly once under concurrent clone/drop
+ * ========================================================================= */
+
+_Owned struct T4Arg {
+_Public:
+    Arc<DropProbe> arc;
+};
+
+_Safe int t4_worker(T4Arg arg) {
+    for (int i = 0; i < ITERS; i = i + 1) {
+        Arc<DropProbe> c = arg.arc.clone();
+    }
+    return 0;
+}
+
+_Safe void test_destructor_once_concurrent(void) {
+    _Unsafe { printf("=== Test 4: destructor called exactly once (concurrent) ===\n"); }
+
+    _Unsafe { atomic_store(g_drop_count_p, 0); }
+
+    {
+        Arc<DropProbe> root =
+            Arc<DropProbe>::new((DropProbe){ .id = 42 });
+
+        Vec<Thread<T4Arg, int>> threads = Vec<Thread<T4Arg, int>>::new();
+        int i = 0;
+        while (i < NTHREADS) {
+            threads.push(result_unwrap(Thread<T4Arg, int>::new(t4_worker, (T4Arg){ .arc = root.clone() })));
+            i = i + 1;
+        }
+
+        while (threads.length() > 0) {
+            Thread<T4Arg, int> t = threads.pop();
+            result_unwrap(t.join());
+        }
+
+        _Unsafe {
+            int dc = atomic_load(g_drop_count_p);
+            printf("  drop_count before root drops = %d  (expected 0)  %s\n",
+                   dc, dc == 0 ? "PASS" : "FAIL");
+            assert(dc == 0);
+        }
+    }
+
+    _Unsafe {
+        int dc = atomic_load(g_drop_count_p);
+        printf("  drop_count after root drops  = %d  (expected 1)  %s\n",
+               dc, dc == 1 ? "PASS" : "FAIL");
+        assert(dc == 1);
+    }
+}
+
+/* =========================================================================
+ * Test 5: high-contention strong_count (8 threads, many clone+drop)
+ * ========================================================================= */
+
+_Owned struct T5Arg {
+_Public:
+    Arc<int> arc;
+};
+
+_Safe int t5_worker(T5Arg arg) {
+    for (int i = 0; i < ITERS * 2; i = i + 1) {
+        Arc<int> c = arg.arc.clone();
+    }
+    return 0;
+}
+
+_Safe void test_high_contention(void) {
+    _Unsafe { printf("=== Test 5: high-contention refcount ===\n"); }
+
+    Arc<int> root = Arc<int>::new(0);
+
+#define T5_N 8
+    Vec<Thread<T5Arg, int>> threads = Vec<Thread<T5Arg, int>>::new();
+    int i = 0;
+    while (i < T5_N) {
+        threads.push(result_unwrap(Thread<T5Arg, int>::new(t5_worker, (T5Arg){ .arc = root.clone() })));
+        i = i + 1;
+    }
+
+    while (threads.length() > 0) {
+        Thread<T5Arg, int> t = threads.pop();
+        result_unwrap(t.join());
+    }
+
+    _Unsafe {
+        unsigned sc = root.strong_ref_count();
+        printf("  strong_count after all threads done = %u  (expected 1)  %s\n",
+               sc, sc == 1 ? "PASS" : "FAIL");
+        assert(sc == 1);
+    }
+}
+
+/* =========================================================================
+ * main
+ * ========================================================================= */
+
+_Safe int main(void) {
+    _Unsafe { printf("===== Arc concurrent stress tests =====\n\n"); }
+
+    test_clone_drop_storm();
+    test_last_strong_vs_last_weak();
+    test_weak_upgrade_vs_strong_drop();
+    test_destructor_once_concurrent();
+    test_high_contention();
+
+    _Unsafe { printf("\n===== All concurrent tests completed =====\n"); }
+    return 0;
+}

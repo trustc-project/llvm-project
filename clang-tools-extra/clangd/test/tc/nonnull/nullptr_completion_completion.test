@@ -1,0 +1,20 @@
+# RUN: clangd -lit-test < %s | FileCheck -strict-whitespace %s
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"clangd","capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}},"trace":"off"}}
+---
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"test:///nullptr_test.tc","languageId":"tc","version":1,"text":"_Safe void test(void) {\n  int *_Borrow _Nullable p = nu;\n  if (p != nu)\n}\n"}}}
+---
+# 场景 1: 在安全区内初始化指针时，补全 nullptr
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///nullptr_test.tc"},"position":{"line":1,"character":31}}}
+# CHECK:      "id": 1,
+# CHECK:      "insertText": "nullptr",
+# CHECK:      "label": " nullptr",
+---
+# 场景 2: 在 if 判空语句中补全 nullptr
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///nullptr_test.tc"},"position":{"line":2,"character":13}}}
+# CHECK:      "id": 2,
+# CHECK:      "label": " nullptr",
+---
+{"jsonrpc":"2.0","id":4,"method":"shutdown"}
+---
+{"jsonrpc":"2.0","method":"exit"}

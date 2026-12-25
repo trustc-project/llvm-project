@@ -1,0 +1,14 @@
+race_atomic(void* key) {
+    event write before(void* key) :
+              assign(key) {}
+
+    event read before(void* key) :
+              deref(key) {}
+
+    pattern: write read
+
+    @violation {
+        printf("[VIOLATION] write -> read detected (race_atomic) at loc=%s\n", loc);
+        __RESET;
+    }
+}

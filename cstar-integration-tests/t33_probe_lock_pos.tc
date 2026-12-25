@@ -1,0 +1,140 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+
+int mu;
+int g;
+int sl;
+
+[[tc::global(
+thm cinv_def = cst_new_fun_definition(
+    "cinv",
+    `cinv (a:addr) -|- exists (v:int). data_at a Tint v`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm cinv_at(const term a) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`}), cinv_def);
+}
+)]];
+
+[[tc::function(
+thm cinv_fold_at(const term w) {
+    thm fold = exists_slrule(`exists (v:int). data_at g__addr Tint v`, w,
+                             refl_slrule(`data_at g__addr Tint ${w:int}`));
+    return trans_slrule(fold, eq2ent(sym_rule(cinv_at(`g__addr:addr`))));
+}
+)]];
+
+_Unsafe void set42(void)
+    [[tc::requires(`is_lock mu__addr (cinv g__addr)`)]]
+    [[tc::ensures(`is_lock mu__addr (cinv g__addr)`)]]
+{
+    mutex_lock(&_Mut mu);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(cinv_at(`g__addr:addr`)));
+    )]];
+
+    g = 42;
+
+    [[tc::proof(
+        apply_hconv_st(cinv_fold_at(`42i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `cinv g__addr`)]]
+    mutex_unlock(&_Mut mu);
+    return;
+}
+
+_Safe void donate_lock(int *_Borrow m)
+    [[tc::params(`RI:hprop`)]]
+    [[tc::requires(`is_lock m RI`)]]
+    [[tc::ensures(`emp`)]]
+;
+
+_Safe void needs_lock(int *_Borrow m)
+    [[tc::params(`RI:hprop`)]]
+    [[tc::requires(`is_lock m RI`)]]
+    [[tc::ensures(`is_lock m RI`)]]
+;
+
+_Unsafe void dup_donate_thaw(void)
+    [[tc::requires(`is_lock mu__addr (cinv g__addr)`)]]
+    [[tc::ensures(`is_lock mu__addr (cinv g__addr)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`mu__addr:addr`, `cinv g__addr`), is_lock_dup));
+    )]];
+
+    donate_lock(&_Mut mu);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`mu__addr:addr`, `cinv g__addr`)));
+    )]];
+
+    needs_lock(&_Mut mu);
+    return;
+}
+
+_Unsafe void three_copies(void)
+    [[tc::requires(`is_lock mu__addr (cinv g__addr)`)]]
+    [[tc::ensures(`is_lock mu__addr (cinv g__addr)`)]]
+{
+    [[tc::proof(
+        thm dup = ispecl_rule(TERM_LIST(`mu__addr:addr`, `cinv g__addr`),
+                              is_lock_dup);
+        apply_hconv_st(dup);
+        apply_hconv_st(dup);
+    )]];
+
+    donate_lock(&_Mut mu);
+
+    [[tc::proof(
+        apply_hconv_st(
+            thaw_one_frozen_at(`mu__addr:addr`, `cinv g__addr`));
+    )]];
+
+    donate_lock(&_Mut mu);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`mu__addr:addr`, `cinv g__addr`)));
+    )]];
+
+    needs_lock(&_Mut mu);
+    return;
+}
+
+_Unsafe void spin_probe(void)
+    [[tc::requires(`data_at g__addr Tint 0i`)]]
+    [[tc::ensures(`is_lock sl__addr (cinv g__addr)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(cinv_fold_at(`0i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `cinv g__addr`)]]
+    spinlock_create(&_Mut sl);
+
+    [[tc::where(`RI:hprop`, `cinv g__addr`)]]
+    spinlock_lock(&_Mut sl);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(cinv_at(`g__addr:addr`)));
+    )]];
+
+    g = 7;
+
+    [[tc::proof(
+        apply_hconv_st(cinv_fold_at(`7i`));
+    )]];
+
+    [[tc::where(`RI:hprop`, `cinv g__addr`)]]
+    spinlock_unlock(&_Mut sl);
+    return;
+}

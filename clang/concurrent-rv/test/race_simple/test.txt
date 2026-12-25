@@ -1,0 +1,7 @@
+# REQUIRES: crv
+# Custom mop property (-frv) is decoupled from the built-in detectors after the
+# 3-parameter split: -frv-concurrent alone no longer enables RaceHB, so the
+# data-race detector must be turned on explicitly with -frv-datarace.
+# RUN: %clang -frv=race_simple.mop test.c -o %t -frv-concurrent -frv-datarace
+# RUN: %t 2>&1 | FileCheck --check-prefix=RACE %s
+# RACE: {{\[}}RVC-Datarace{{\]}} DATA RACE DETECTED

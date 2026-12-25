@@ -1,0 +1,70 @@
+// RUN: %clang_cc1 -fverify-acsl -fsyntax-only -verify -x tc %s
+
+// Upstream ACSL quantifiers, logic functions and grouping clauses are not
+// supported. Each one is a hard error and abandons the whole comment.
+
+// expected-error@+1 {{unsupported ACSL clause 'forall'}}
+/*@ forall i; i > 0; */
+int f(int a) { return a; }
+
+// expected-error@+1 {{unsupported ACSL clause 'assigns'}}
+/*@ assigns \nothing; ensures \result > 0; */
+int g(int a) { return a; }
+
+// expected-error@+1 {{unsupported ACSL clause 'behavior'}}
+/*@ behavior big: assumes a > 0; ensures \result > 0; */
+int h(int a) { return a; }
+
+int loop_body(int a) {
+  // expected-error@+1 {{unsupported ACSL clause 'loop'}}
+  /*@ loop invariant 0 <= a <= 10; */
+  while (a < 10)
+    a++;
+  return a;
+}
+
+// An unsupported backslash construct inside a supported clause is an error.
+
+int i(int a) {
+  // expected-error@+1 {{unsupported ACSL construct '\forall'}}
+  //@ assert \forall integer k; k > 0;
+  return a;
+}
+
+int j(int a) {
+  // expected-error@+1 {{unsupported ACSL construct '\exists'}}
+  //@ assert \exists integer k; k == a;
+  return a;
+}
+
+int k(int *p) {
+  // expected-error@+1 {{unsupported ACSL construct '\valid'}}
+  //@ assert \valid(p);
+  return 0;
+}
+
+int l(int a) {
+  // expected-error@+1 {{unsupported ACSL construct '\at'}}
+  //@ assert \at(a, Pre) == a;
+  return a;
+}
+
+// Malformed comments are hard errors too.
+
+// expected-error@+1 {{expected an ACSL clause keyword}}
+/*@ 123 */
+int m(int a) { return a; }
+
+// expected-error@+1 {{expected ';' after ACSL clause}}
+/*@ requires a > 0 */
+int n(int a) { return a; }
+
+// expected-error@+1 {{empty ACSL clause}}
+/*@ requires ; */
+int o(int a) { return a; }
+
+// A valid clause before an unsupported one is not committed. The unsupported
+// clause keyword is reported, not a backslash construct in its body.
+// expected-error@+1 {{unsupported ACSL clause 'assigns'}}
+/*@ requires a > 0; assigns \nothing; */
+int p(int a) { return a; }

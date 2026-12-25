@@ -1,0 +1,54 @@
+// RUN: %clang_cc1 -verify %s
+// RUN: %clang_cc1 -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
+// expected-no-diagnostics
+
+_Owned struct S {
+_Public:
+  int a;
+  int b;
+};
+
+_Safe int S::get(const This *_Borrow this) {
+  return this->a + this->b;
+}
+
+S s1 = {};
+static S s2 = { 2, 3 };
+extern S s3;
+S s3 = { .a = 1, .b = 2};
+
+_Owned struct U<T> {
+_Public:
+  T a;
+  int p;
+};
+
+U<int> u1 = {};
+U<double> u2 = { 1.5, 0 };
+U<unsigned int> u3 = { 2, 0 };
+
+_Owned struct ProgramLifetime {
+_Public:
+  int value;
+  ~ProgramLifetime(ProgramLifetime this) { (void)this.value; }
+};
+
+ProgramLifetime never_scope_dropped;
+
+// Static storage is zero-initialized and does not register a local-scope
+// ownership destructor at process exit.
+// IR: @never_scope_dropped = global %struct.ProgramLifetime zeroinitializer
+// IR-NOT: @llvm.global_dtors
+
+_Safe int read_globals(void) {
+  const S *_Borrow p = &_Const s1;
+  const S *_Borrow p2 = &_Const s2;
+  const S *_Borrow p3 = &_Const s3;
+  return p->a + p2->get() + p3->get();
+}
+
+void local_static(void) {
+  static S local = { .a = 1, .b = 2 };
+  const S *_Borrow p = &_Const local;
+  (void)p;
+}

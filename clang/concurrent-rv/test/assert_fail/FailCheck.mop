@@ -1,0 +1,13 @@
+#include <stdio.h>
+
+FailCheck(void* key){
+    event allocResult after(void* key) :
+              call(% fake_alloc(...)) && result(key){ assert(key != NULL); }
+
+    event endProg before() : endProgram(){}
+
+    ere: allocResult endProg
+
+    @match {
+    }
+}

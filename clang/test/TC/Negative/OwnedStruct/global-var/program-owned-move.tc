@@ -1,0 +1,44 @@
+// RUN: %clang_cc1 -verify %s
+
+_Owned struct S {
+_Public:
+  int value;
+};
+
+S global_s = { .value = 1 };
+static S static_s = { .value = 2 };
+
+_Owned struct Outer {
+_Public:
+  S child;
+};
+
+Outer global_outer = { .child = { .value = 6 } };
+
+_Safe void consume(S value) {}
+
+_Safe S return_global(void) {
+  return global_s; // expected-error {{cannot move out of program-owned global object `global_s`}}
+}
+
+_Safe void move_global(void) {
+  S local1 = global_s; // expected-error {{cannot move out of program-owned global object `global_s`}}
+  S local2 = static_s; // expected-error {{cannot move out of program-owned global object `static_s`}}
+  consume(global_s); // expected-error {{cannot move out of program-owned global object `global_s`}}
+  consume(global_outer.child); // expected-error {{cannot move out of program-owned global object `global_outer`}}
+}
+
+_Safe void replace_global(void) {
+  S local = { .value = 3 };
+  global_s = local; // expected-error {{cannot replace program-owned global object `global_s` as a whole}}
+  global_outer.child = local; // expected-error {{cannot replace program-owned global object `global_outer` as a whole}}
+}
+
+_Safe void replace_with_literal(void) {
+  global_s = (S){ .value = 4 }; // expected-error {{cannot replace program-owned global object `global_s` as a whole}}
+}
+
+void function_static(void) {
+  static S local_static = { .value = 5 };
+  consume(local_static); // expected-error {{cannot move out of program-owned global object `local_static`}}
+}

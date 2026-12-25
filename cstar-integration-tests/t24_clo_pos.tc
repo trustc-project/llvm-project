@@ -1,0 +1,1574 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+#include "operational/operational.th"
+#include "operational/proof_patterns.th"
+#include "userlib_v1/bits.th"
+
+[[tc::global(
+static size_t _smear_axioms_before = vector_size(get_all_axioms());
+
+thm smy1_def = new_fun_definition(
+    `smy1 (z:(32)word) : (32)word = word_or z (word_ushr z 1)`);
+thm smy2_def = new_fun_definition(
+    `smy2 (z:(32)word) : (32)word = word_or (smy1 z) (word_ushr (smy1 z) 2)`);
+thm smy3_def = new_fun_definition(
+    `smy3 (z:(32)word) : (32)word = word_or (smy2 z) (word_ushr (smy2 z) 4)`);
+thm smy4_def = new_fun_definition(
+    `smy4 (z:(32)word) : (32)word = word_or (smy3 z) (word_ushr (smy3 z) 8)`);
+thm smy5_def = new_fun_definition(
+    `smy5 (z:(32)word) : (32)word = word_or (smy4 z) (word_ushr (smy4 z) 16)`);
+)]];
+
+[[tc::function(
+thm mk_pure_merge(void) {
+  term g = `(i:num)<32 /\ ((i<=(j:num) /\ j<i+(W:num) /\ j<32) \/ ((i+W)<=j /\ j<(i+W)+W /\ j<32))
+    <=> (i<=j /\ j<i+(W+W) /\ j<32)`;
+  return arith_rule(g);
+}
+)]];
+
+[[tc::global(
+thm pure_merge = mk_pure_merge();
+)]];
+
+[[tc::function(
+thm mk_combined_merge(void) {
+  thm hlhs = assume_rule(`(i:num)<32 /\
+      (((i:num)<=(j:num) /\ j<i+(W:num) /\ j<32 /\ (B:bool)) \/
+       ((i+W)<=j /\ j<(i+W)+W /\ j<32 /\ B))`);
+  thm hor = conjunct2_rule(hlhs);
+  thm hd1 = assume_rule(`(i:num)<=(j:num) /\ j<i+(W:num) /\ j<32 /\ (B:bool)`);
+  thm hd1a = conjunct1_rule(hd1);
+  thm hd1b = conjunct1_rule(conjunct2_rule(hd1));
+  thm hd1c = conjunct1_rule(conjunct2_rule(conjunct2_rule(hd1)));
+  thm hd1d = conjunct2_rule(conjunct2_rule(conjunct2_rule(hd1)));
+  thm hd1jlt = mp_rule(arith_rule(`(j:num)<i+(W:num) ==> j<i+(W+W)`), hd1b);
+  thm case1 = conj_rule(hd1a, conj_rule(hd1jlt, conj_rule(hd1c, hd1d)));
+  thm hd2 = assume_rule(`(i+(W:num))<=(j:num) /\ j<(i+W)+W /\ j<32 /\ (B:bool)`);
+  thm hd2a0 = conjunct1_rule(hd2);
+  thm hd2a = mp_rule(arith_rule(`(i:num)+(W:num)<=(j:num) ==> i<=j`), hd2a0);
+  thm hd2b0 = conjunct1_rule(conjunct2_rule(hd2));
+  thm hd2b = mp_rule(arith_rule(`(j:num)<(i+(W:num))+W ==> j<i+(W+W)`), hd2b0);
+  thm hd2c = conjunct1_rule(conjunct2_rule(conjunct2_rule(hd2)));
+  thm hd2d = conjunct2_rule(conjunct2_rule(conjunct2_rule(hd2)));
+  thm case2 = conj_rule(hd2a, conj_rule(hd2b, conj_rule(hd2c, hd2d)));
+  thm fwd = disj_cases_rule(hor, case1, case2);
+
+  thm hrhs = assume_rule(`(i:num)<=(j:num) /\ j<i+((W:num)+W) /\ j<32 /\ (B:bool)`);
+  thm hra = conjunct1_rule(hrhs);
+  thm hrb = conjunct1_rule(conjunct2_rule(hrhs));
+  thm hrc = conjunct1_rule(conjunct2_rule(conjunct2_rule(hrhs)));
+  thm hrd = conjunct2_rule(conjunct2_rule(conjunct2_rule(hrhs)));
+  thm hi32 = mp_rule(mp_rule(arith_rule(`(i:num)<=(j:num) ==> j<32 ==> i<32`), hra), hrc);
+  thm split = arith_rule(`(j:num)<i+(W:num) \/ i+W<=j`);
+  thm hlt = assume_rule(`(j:num)<i+(W:num)`);
+  thm branchA = conj_rule(hra, conj_rule(hlt, conj_rule(hrc, hrd)));
+  thm branchA_or = disj1_rule(branchA, `(i+(W:num))<=(j:num) /\ j<(i+W)+W /\ j<32 /\ (B:bool)`);
+  thm hge = assume_rule(`(i+(W:num))<=(j:num)`);
+  thm hjlt2 = mp_rule(mp_rule(arith_rule(`(j:num)<i+((W:num)+W) ==> i+W<=j ==> j<(i+W)+W`), hrb), hge);
+  thm branchB = conj_rule(hge, conj_rule(hjlt2, conj_rule(hrc, hrd)));
+  thm branchB_or = disj2_rule(`(i:num)<=(j:num) /\ j<i+(W:num) /\ j<32 /\ (B:bool)`, branchB);
+  thm bwd_or = disj_cases_rule(split, branchA_or, branchB_or);
+  thm bwd = conj_rule(hi32, bwd_or);
+
+  return deduct_antisym_rule(bwd, fwd);
+}
+)]];
+
+[[tc::global(
+thm combined_merge = mk_combined_merge();
+)]];
+
+[[tc::function(
+thm mk_base_step(void) {
+  thm bitguard = get_theorem_by_name("BIT_GUARD");
+  thm dimindex32 = get_theorem_by_name("DIMINDEX_32");
+  thm hbit = assume_rule(`bit (i:num) (z:(32)word)`);
+  thm bg1 = once_rewrite_rule(THM_LIST(bitguard), hbit);
+  thm bg = rewrite_rule(THM_LIST(dimindex32), bg1);
+  thm i_lt_32 = conjunct1_rule(bg);
+  thm body_at_i = conj_rule(arith_rule(`(i:num)<=i`),
+      conj_rule(arith_rule(`(i:num)<i+1`), conj_rule(i_lt_32, hbit)));
+  term ex_stmt = `exists j:num. (i:num)<=j /\ j<i+1 /\ j<32 /\ bit j (z:(32)word)`;
+  thm fwd = exists_rule(ex_stmt, `i:num`, body_at_i);
+
+  thm hex = assume_rule(ex_stmt);
+  thm hyp_j0 = assume_rule(`(i:num)<=(j0:num) /\ j0<i+1 /\ j0<32 /\ bit j0 (z:(32)word)`);
+  thm h_ij0 = conjunct1_rule(hyp_j0);
+  thm h_rest1 = conjunct2_rule(hyp_j0);
+  thm h_j0i1 = conjunct1_rule(h_rest1);
+  thm h_rest2 = conjunct2_rule(h_rest1);
+  thm h_bitj0 = conjunct2_rule(h_rest2);
+  thm eq_j0_i = mp_rule(mp_rule(arith_rule(`(i:num)<=(j0:num) ==> j0<i+1 ==> j0==i`), h_ij0), h_j0i1);
+  thm eq_bit = beta_rule(ap_term_rule(`\k:num. bit k (z:(32)word)`, eq_j0_i));
+  thm concl_at_j0 = eq_mp_rule(eq_bit, h_bitj0);
+  thm bwd = choose_rule(`j0:num`, hex, concl_at_j0);
+
+  return deduct_antisym_rule(bwd, fwd);
+}
+)]];
+
+[[tc::global(
+thm base_step = mk_base_step();
+)]];
+
+[[tc::function(
+thm mk_smear_step(const char *cur_name, const thm cur_def, const thm prev_step,
+    const int window_prev) {
+  int window_cur = window_prev + window_prev;
+  char *goal_str = gc_sprintf(
+      "bit (i:num) (%s (z:(32)word)) <=> "
+      "(exists j:num. i<=j /\\ j<i+%d /\\ j<32 /\\ bit j z)",
+      cur_name, window_cur);
+  term goal_tm = parse_term(goal_str);
+
+  thm bit_word_or = get_theorem_by_name("BIT_WORD_OR");
+  thm bit_word_ushr = get_theorem_by_name("BIT_WORD_USHR");
+  thm dimindex32 = get_theorem_by_name("DIMINDEX_32");
+
+  thm h1 = ap_term_rule(`(bit (i:num)) : (32)word -> bool`, cur_def);
+  thm h2a = once_rewrite_rule(THM_LIST(bit_word_or, bit_word_ushr), h1);
+  thm h2 = rewrite_rule(THM_LIST(dimindex32), h2a);
+  thm h2b = rewrite_rule(THM_LIST(bit_word_ushr), h2);
+
+  term h2b_rhs = dest_iff(concl(h2b)).tm2;
+  thm rhs_eq = apply_conversion(once_rewrite_conv(THM_LIST(prev_step)), h2b_rhs);
+  thm h3 = trans_rule(h2b, rhs_eq);
+
+  thm or_exists = get_theorem_by_name("OR_EXISTS_THM");
+  thm right_and_exists = get_theorem_by_name("RIGHT_AND_EXISTS_THM");
+  term h3_rhs = dest_iff(concl(h3)).tm2;
+  thm rhs_eq2 = apply_conversion(rewrite_conv(THM_LIST(or_exists, right_and_exists)), h3_rhs);
+  thm h5 = trans_rule(h3, rhs_eq2);
+
+  term h5_rhs = dest_iff(concl(h5)).tm2;
+  thm rhs_eq3 = apply_conversion(rewrite_conv(THM_LIST(combined_merge)), h5_rhs);
+  thm h6 = trans_rule(h5, rhs_eq3);
+
+  char *num_fact_str = gc_sprintf("(%d:num)+%d==%d", window_prev, window_prev, window_cur);
+  thm num_reduce = arith_rule(parse_term(num_fact_str));
+  thm h7 = rewrite_rule(THM_LIST(num_reduce), h6);
+
+  thm align = alpha_rule(concl(h7), goal_tm);
+  return eq_mp_rule(align, h7);
+}
+)]];
+
+[[tc::function(
+thm_list mk_all_smear_steps(void) {
+  const char *names[5] = {"smy1", "smy2", "smy3", "smy4", "smy5"};
+  thm defs[5] = {smy1_def, smy2_def, smy3_def, smy4_def, smy5_def};
+  thm_list steps = (thm_list)vector_create();
+  thm prev = base_step;
+  int window_prev = 1;
+  for (int k = 0; k < 5; k++) {
+    thm cur = mk_smear_step(names[k], defs[k], prev, window_prev);
+    vector_add(&steps, cur);
+    prev = cur;
+    window_prev = window_prev + window_prev;
+  }
+  return steps;
+}
+)]];
+
+[[tc::global(
+thm_list smear_steps = mk_all_smear_steps();
+)]];
+
+[[tc::function(
+thm mk_smear_theorem(void) {
+  thm step5 = smear_steps[4];
+  thm dimindex32 = get_theorem_by_name("DIMINDEX_32");
+
+  thm dr_lhs = assume_rule(`(i:num)<=(j:num) /\ j<i+32 /\ j<32 /\ (B:bool)`);
+  thm dr_a = conjunct1_rule(dr_lhs);
+  thm dr_rest = conjunct2_rule(dr_lhs);
+  thm dr_c = conjunct1_rule(conjunct2_rule(dr_rest));
+  thm dr_d = conjunct2_rule(conjunct2_rule(dr_rest));
+  thm dr_fwd = conj_rule(dr_a, conj_rule(dr_c, dr_d));
+  thm dr_rhs = assume_rule(`(i:num)<=(j:num) /\ j<32 /\ (B:bool)`);
+  thm dr_ra = conjunct1_rule(dr_rhs);
+  thm dr_rc = conjunct1_rule(conjunct2_rule(dr_rhs));
+  thm dr_rd = conjunct2_rule(conjunct2_rule(dr_rhs));
+  thm dr_j32 = mp_rule(arith_rule(`(j:num)<32 ==> j<i+32`), dr_rc);
+  thm dr_bwd = conj_rule(dr_ra, conj_rule(dr_j32, conj_rule(dr_rc, dr_rd)));
+  thm drop_redundant = deduct_antisym_rule(dr_fwd, dr_bwd);
+
+  term step5_rhs = dest_iff(concl(step5)).tm2;
+  thm step5_eq = apply_conversion(once_rewrite_conv(THM_LIST(sym_rule(drop_redundant))), step5_rhs);
+  thm smy5_bits = trans_rule(step5, step5_eq);
+
+  thm bwn = get_theorem_by_name("BIT_WORD_NOT");
+  term not_tm = `bit (i:num) (word_not(smy5 (z:(32)word)))`;
+  thm h_not1 = apply_conversion(rewrite_conv(THM_LIST(bwn, dimindex32)), not_tm);
+  thm h_not2 = rewrite_rule(THM_LIST(smy5_bits), h_not1);
+  thm not_exists = get_theorem_by_name("NOT_EXISTS_THM");
+  term hnot2_rhs = dest_iff(concl(h_not2)).tm2;
+  thm hnot2_eq = apply_conversion(rewrite_conv(THM_LIST(not_exists)), hnot2_rhs);
+  thm h_not3 = trans_rule(h_not2, hnot2_eq);
+
+  thm wclba = get_theorem_by_name("WORD_CLZ_LBOUND_ALT");
+  thm wcug = get_theorem_by_name("WORD_CLZ_UNIQUE_GEN");
+  thm hlhs_b = assume_rule(`(i:num)<32 /\ (forall j:num. ~((i:num)<=j /\ j<32 /\ bit j (z:(32)word)))`);
+  thm hi_lt32_b = conjunct1_rule(hlhs_b);
+  thm hforall_b = conjunct2_rule(hlhs_b);
+  thm hi_le31_b = mp_rule(arith_rule(`(i:num)<32 ==> i<=31`), hi_lt32_b);
+  thm cases_b = arith_rule(`(32-word_clz(z:(32)word))<=(i:num) \/ (i:num)<32-word_clz z`);
+  thm case_direct_b = assume_rule(`(32-word_clz(z:(32)word))<=(i:num)`);
+  thm case_contra_hyp_b = assume_rule(`(i:num)<32-word_clz(z:(32)word)`);
+  thm c_lt32_b = mp_rule(arith_rule(`(i:num)<32-word_clz(z:(32)word) ==> word_clz z<32`), case_contra_hyp_b);
+  thm wcug_inst_b = ispecl_rule(TERM_LIST(`z:(32)word`, `word_clz (z:(32)word)`), wcug);
+  thm wcug_r_b = rewrite_rule(THM_LIST(dimindex32), wcug_inst_b);
+  thm mid_clause_b = conjunct1_rule(conjunct2_rule(wcug_r_b));
+  thm hbitJ_b = mp_rule(mid_clause_b, c_lt32_b);
+  thm hJ_lt32_b = arith_rule(`32-word_clz(z:(32)word)-1<32`);
+  thm hi_le_J_b = mp_rule(arith_rule(`(i:num)<32-word_clz(z:(32)word) ==> i<=32-word_clz z-1`), case_contra_hyp_b);
+  thm hforall_at_J_b = spec_rule(`32-word_clz(z:(32)word)-1`, hforall_b);
+  thm hconj_J_b = conj_rule(hi_le_J_b, conj_rule(hJ_lt32_b, hbitJ_b));
+  thm hfalse_b = not_elim_rule(hforall_at_J_b, hconj_J_b);
+  thm case_contra_b = false_elim_rule(hfalse_b, `(32-word_clz(z:(32)word))<=(i:num)`);
+  thm hi32c_b = disj_cases_rule(cases_b, case_direct_b, case_contra_b);
+  thm fwd_b = conj_rule(hi32c_b, hi_le31_b);
+
+  thm hrhs_b = assume_rule(`(32-word_clz(z:(32)word))<=(i:num) /\ i<=31`);
+  thm hrhs_ba = conjunct1_rule(hrhs_b);
+  thm hrhs_bb = conjunct2_rule(hrhs_b);
+  thm hi_lt32_bwd = mp_rule(arith_rule(`(i:num)<=31 ==> i<32`), hrhs_bb);
+  thm hbody_j = assume_rule(`(i:num)<=(j:num) /\ j<32 /\ bit j (z:(32)word)`);
+  thm hbody_ja = conjunct1_rule(hbody_j);
+  thm hbody_jrest = conjunct2_rule(hbody_j);
+  thm hbody_jc = conjunct2_rule(hbody_jrest);
+  thm wclba_inst = ispecl_rule(TERM_LIST(`z:(32)word`, `j:num`), wclba);
+  thm wclba_r = rewrite_rule(THM_LIST(dimindex32), wclba_inst);
+  thm hsum_lt32 = mp_rule(wclba_r, hbody_jc);
+  thm hfalse_bwd = mp_rule(mp_rule(mp_rule(arith_rule(
+      `(32-word_clz(z:(32)word))<=(i:num) ==> (i:num)<=(j:num) ==> word_clz z+j<32 ==> false`),
+      hrhs_ba), hbody_ja), hsum_lt32);
+  thm hnegbody_j = not_intro_rule(concl(hbody_j), hfalse_bwd);
+  thm hforall_bwd = gen_rule(`j:num`, hnegbody_j);
+  thm bwd_b = conj_rule(hi_lt32_bwd, hforall_bwd);
+
+  thm lemma_b = deduct_antisym_rule(bwd_b, fwd_b);
+  thm h_final_b = trans_rule(h_not3, lemma_b);
+  thm h_final_gen = gen_rule(`i:num`, h_final_b);
+
+  thm extension = get_theorem_by_name("EXTENSION");
+  thm in_bits_of_word = get_theorem_by_name("IN_BITS_OF_WORD");
+  thm in_numseg = get_theorem_by_name("IN_NUMSEG");
+  thm ext_inst = ispecl_rule(TERM_LIST(`bits_of_word (word_not (smy5 (z:(32)word)))`,
+      `(32-word_clz (z:(32)word))..31`), extension);
+  thm lhs_unfold = apply_conversion(rewrite_conv(THM_LIST(in_bits_of_word)),
+      `(x:num) IN bits_of_word (word_not (smy5 (z:(32)word)))`);
+  term lhs_unfold_rhs = dest_iff(concl(lhs_unfold)).tm2;
+  thm lhs_unfold2 = apply_conversion(rewrite_conv(THM_LIST(h_final_gen)), lhs_unfold_rhs);
+  thm lhs_full = trans_rule(lhs_unfold, lhs_unfold2);
+  thm rhs_unfold = apply_conversion(rewrite_conv(THM_LIST(in_numseg)),
+      `(x:num) IN (32-word_clz (z:(32)word))..31`);
+  thm ext_body = trans_rule(lhs_full, sym_rule(rhs_unfold));
+  thm ext_forall = gen_rule(`x:num`, ext_body);
+  thm set_eq = eq_mp_rule(sym_rule(ext_inst), ext_forall);
+
+  thm card_eq = ap_term_rule(`CARD:(num->bool)->num`, set_eq);
+  thm wp_def = get_theorem_by_name("word_popcount");
+  thm wp_inst = ispecl_rule(TERM_LIST(`word_not (smy5 (z:(32)word))`), wp_def);
+  thm card_numseg = get_theorem_by_name("CARD_NUMSEG");
+  thm card_numseg_inst = specl_rule(TERM_LIST(`32-word_clz (z:(32)word)`, `31`), card_numseg);
+  thm final_chain = trans_rule(wp_inst, trans_rule(card_eq, card_numseg_inst));
+  thm wcld32 = get_theorem_by_name("WORD_CLZ_LE_DIMINDEX");
+  thm wcld32_inst = ispecl_rule(TERM_LIST(`z:(32)word`), wcld32);
+  thm wcld32_r = rewrite_rule(THM_LIST(dimindex32), wcld32_inst);
+  thm num_id = mp_rule(arith_rule(`word_clz (z:(32)word)<=32 ==> (31+1)-(32-word_clz z)==word_clz z`), wcld32_r);
+  thm result = trans_rule(final_chain, num_id);
+
+  return gen_rule(`z:(32)word`, result);
+}
+)]];
+
+[[tc::global(
+thm smear_theorem = mk_smear_theorem();
+
+int _SMEAR_AUDIT = audit_closed_proof_unit("clo.tc", _smear_axioms_before,
+    THM_LIST(smy1_def, smy2_def, smy3_def, smy4_def, smy5_def, smear_theorem));
+
+static size_t _swar_axioms_before = vector_size(get_all_axioms());
+
+thm sw1_def = new_fun_definition(
+    `sw1 (t:(32)word) : (32)word =
+       word_sub t (word_and (word_ushr t 1) (word 1431655765))`);
+thm sw2_def = new_fun_definition(
+    `sw2 (t1:(32)word) : (32)word =
+       word_add (word_and t1 (word 858993459)) (word_and (word_ushr t1 2) (word 858993459))`);
+thm sw3_def = new_fun_definition(
+    `sw3 (t2:(32)word) : (32)word =
+       word_and (word_add t2 (word_ushr t2 4)) (word 252645135)`);
+
+thm field2_def = new_fun_definition(
+    `field2 (wo:(32)word#num) : num = val (word_and (word_ushr (FST wo) (SND wo)) (word 3))`);
+thm field4_def = new_fun_definition(
+    `field4 (wo:(32)word#num) : num = val (word_and (word_ushr (FST wo) (SND wo)) (word 15))`);
+thm field8_def = new_fun_definition(
+    `field8 (wo:(32)word#num) : num = val (word_and (word_ushr (FST wo) (SND wo)) (word 255))`);
+)]];
+
+[[tc::function(
+thm mk_sw1_eq_add(void) {
+  thm hval = word_blast_rule(`val (t:(32)word) ==
+      val (word_and t (word 1431655765)) + 2 * val (word_and (word_ushr t 1) (word 1431655765))`);
+
+  thm le_fact = mp_rule(arith_rule(
+      `val (t:(32)word) == val (word_and t (word 1431655765)) + 2*val (word_and (word_ushr t 1) (word 1431655765))
+       ==> val (word_and (word_ushr t 1) (word 1431655765)) <= val t`), hval);
+
+  thm vwsc = ispecl_rule(TERM_LIST(`t:(32)word`, `word_and (word_ushr (t:(32)word) 1) (word 1431655765)`),
+      get_theorem_by_name("VAL_WORD_SUB_CASES"));
+  thm vwsc_collapsed = rewrite_rule(THM_LIST(eqt_intro_rule(le_fact)), vwsc);
+
+  thm sw1_val_unfold = ap_term_rule(`val:(32)word->num`, sw1_def);
+  thm chain1 = trans_rule(sw1_val_unfold, vwsc_collapsed);
+
+  thm regroup = mp_rule(arith_rule(
+      `val (t:(32)word) == val (word_and t (word 1431655765)) + 2*val (word_and (word_ushr t 1) (word 1431655765))
+       ==> val t - val (word_and (word_ushr t 1) (word 1431655765)) ==
+           val (word_and t (word 1431655765)) + val (word_and (word_ushr t 1) (word 1431655765))`), hval);
+  thm chain2 = trans_rule(chain1, regroup);
+
+  thm vb = rewrite_rule(THM_LIST(get_theorem_by_name("DIMINDEX_32")),
+      ispecl_rule(TERM_LIST(`t:(32)word`), get_theorem_by_name("VAL_BOUND")));
+  thm sum_lt = mp_rule(mp_rule(arith_rule(
+      `val (t:(32)word) == val (word_and t (word 1431655765)) + 2*val (word_and (word_ushr t 1) (word 1431655765))
+       ==> val t < 2 EXP 32
+       ==> val (word_and t (word 1431655765)) + val (word_and (word_ushr t 1) (word 1431655765)) < 2 EXP 32`),
+      hval), vb);
+
+  thm vwa = ispecl_rule(TERM_LIST(`word_and (t:(32)word) (word 1431655765)`,
+      `word_and (word_ushr (t:(32)word) 1) (word 1431655765)`), get_theorem_by_name("VAL_WORD_ADD"));
+  thm vwa_r = rewrite_rule(THM_LIST(get_theorem_by_name("DIMINDEX_32")), vwa);
+  thm modlt = mp_rule(ispecl_rule(TERM_LIST(
+      `val (word_and (t:(32)word) (word 1431655765)) + val (word_and (word_ushr t 1) (word 1431655765))`,
+      `2 EXP 32`), get_theorem_by_name("MOD_LT")), sum_lt);
+  thm chain3 = trans_rule(vwa_r, modlt);
+
+  thm chain4 = trans_rule(chain2, sym_rule(chain3));
+  thm sw1_eq_add_free = eq_mp_rule(ispecl_rule(TERM_LIST(`sw1 (t:(32)word)`,
+      `word_add (word_and (t:(32)word) (word 1431655765)) (word_and (word_ushr t 1) (word 1431655765))`),
+      get_theorem_by_name("VAL_EQ")), chain4);
+  return gen_rule(`t:(32)word`, sw1_eq_add_free);
+}
+)]];
+
+[[tc::global(
+thm sw1_eq_add = mk_sw1_eq_add();
+)]];
+
+[[tc::function(
+thm mk_field1_lemma(int o) {
+  int o1 = o + 1;
+  char *goal_str = gc_sprintf(
+      "val (word_and (word_ushr (word_add (word_and (t:(32)word) (word 1431655765)) "
+      "(word_and (word_ushr t 1) (word 1431655765))) %d) (word 3)) == "
+      "bitval (bit %d t) + bitval (bit %d t)", o, o, o1);
+  thm raw = word_blast_rule(parse_term(goal_str));
+
+  char *field2_str = gc_sprintf("field2 (sw1 (t:(32)word), %d)", o);
+  thm field2_at_o = apply_conversion(
+      rewrite_conv(THM_LIST(field2_def, get_theorem_by_name("FST"), get_theorem_by_name("SND"), sw1_eq_add)),
+      parse_term(field2_str));
+  return trans_rule(field2_at_o, raw);
+}
+)]];
+
+[[tc::function(
+thm_list mk_all_field1_lemmas(void) {
+  thm_list lemmas = (thm_list)vector_create();
+  for (int k = 0; k < 16; k++) {
+    thm lem = mk_field1_lemma(2 * k);
+    vector_add(&lemmas, lem);
+  }
+  return lemmas;
+}
+)]];
+
+[[tc::global(
+thm_list field1_lemmas = mk_all_field1_lemmas();
+)]];
+
+[[tc::function(
+thm mk_field2_lemma(int o) {
+  int o2 = o + 2;
+  char *goal_str = gc_sprintf(
+      "val (word_and (word_ushr (word_add (word_and (t1:(32)word) (word 858993459)) "
+      "(word_and (word_ushr t1 2) (word 858993459))) %d) (word 15)) == "
+      "val (word_and (word_ushr t1 %d) (word 3)) + val (word_and (word_ushr t1 %d) (word 3))",
+      o, o, o2);
+  thm raw = word_blast_rule(parse_term(goal_str));
+
+  char *field4_str = gc_sprintf("field4 (sw2 (t1:(32)word), %d)", o);
+  char *rhs_str = gc_sprintf("field2 (t1:(32)word, %d) + field2 (t1, %d)", o, o2);
+  thm field4_at_o = apply_conversion(
+      rewrite_conv(THM_LIST(field4_def, sw2_def, get_theorem_by_name("FST"), get_theorem_by_name("SND"))),
+      parse_term(field4_str));
+  thm rhs_at_o = apply_conversion(
+      rewrite_conv(THM_LIST(field2_def, get_theorem_by_name("FST"), get_theorem_by_name("SND"))),
+      parse_term(rhs_str));
+  thm chain = trans_rule(field4_at_o, raw);
+  return trans_rule(chain, sym_rule(rhs_at_o));
+}
+)]];
+
+[[tc::function(
+thm_list mk_all_field2_lemmas(void) {
+  thm_list lemmas = (thm_list)vector_create();
+  for (int k = 0; k < 8; k++) {
+    thm lem = mk_field2_lemma(4 * k);
+    vector_add(&lemmas, lem);
+  }
+  return lemmas;
+}
+)]];
+
+[[tc::global(
+thm_list field2_lemmas = mk_all_field2_lemmas();
+)]];
+
+[[tc::function(
+thm mk_field2_bound(void) {
+  thm le2 = conjunct2_rule(get_theorem_by_name("VAL_WORD_AND_LE"));
+  thm le_inst = ispecl_rule(TERM_LIST(`word_ushr (FST (wo:(32)word#num)) (SND wo)`, `word 3 : (32)word`), le2);
+  thm val3 = word_blast_rule(`val (word 3 : (32)word) == 3`);
+  thm bound = rewrite_rule(THM_LIST(val3), le_inst);
+  return rewrite_rule(THM_LIST(sym_rule(field2_def)), bound);
+}
+)]];
+
+[[tc::global(
+thm field2_bound = mk_field2_bound();
+)]];
+
+[[tc::function(
+thm mk_w2_digits(void) {
+  thm raw = word_blast_rule(`val (w2:(32)word) ==
+      val (word_and (word_ushr w2 0) (word 15)) +
+      16 * val (word_and (word_ushr w2 4) (word 15)) +
+      256 * val (word_and (word_ushr w2 8) (word 15)) +
+      4096 * val (word_and (word_ushr w2 12) (word 15)) +
+      65536 * val (word_and (word_ushr w2 16) (word 15)) +
+      1048576 * val (word_and (word_ushr w2 20) (word 15)) +
+      16777216 * val (word_and (word_ushr w2 24) (word 15)) +
+      268435456 * val (word_and (word_ushr w2 28) (word 15))`);
+  thm target_unfold = apply_conversion(
+      rewrite_conv(THM_LIST(field4_def, get_theorem_by_name("FST"), get_theorem_by_name("SND"))),
+      `field4 (w2:(32)word,0) + 16*field4 (w2,4) + 256*field4 (w2,8) + 4096*field4 (w2,12) +
+       65536*field4 (w2,16) + 1048576*field4 (w2,20) + 16777216*field4 (w2,24) + 268435456*field4 (w2,28)`);
+  return trans_rule(raw, sym_rule(target_unfold));
+}
+)]];
+
+[[tc::global(
+thm w2_digits = mk_w2_digits();
+)]];
+
+[[tc::function(
+thm mk_w2_shift_digits(void) {
+  thm raw = word_blast_rule(`val (word_ushr (w2:(32)word) 4) ==
+      val (word_and (word_ushr w2 4) (word 15)) +
+      16 * val (word_and (word_ushr w2 8) (word 15)) +
+      256 * val (word_and (word_ushr w2 12) (word 15)) +
+      4096 * val (word_and (word_ushr w2 16) (word 15)) +
+      65536 * val (word_and (word_ushr w2 20) (word 15)) +
+      1048576 * val (word_and (word_ushr w2 24) (word 15)) +
+      16777216 * val (word_and (word_ushr w2 28) (word 15))`);
+  thm target_unfold = apply_conversion(
+      rewrite_conv(THM_LIST(field4_def, get_theorem_by_name("FST"), get_theorem_by_name("SND"))),
+      `field4 (w2:(32)word,4) + 16*field4 (w2,8) + 256*field4 (w2,12) + 4096*field4 (w2,16) +
+       65536*field4 (w2,20) + 1048576*field4 (w2,24) + 16777216*field4 (w2,28)`);
+  return trans_rule(raw, sym_rule(target_unfold));
+}
+)]];
+
+[[tc::global(
+thm w2_shift_digits = mk_w2_shift_digits();
+)]];
+
+[[tc::function(
+thm mk_field4_bound(int k) {
+  int o = 4 * k;
+  int o2 = o + 2;
+  thm bound_o = inst_rule(
+      TERM_PAIR_LIST((term_pair){parse_term(gc_sprintf("(t1:(32)word,%d)", o)), `wo:(32)word#num`}),
+      field2_bound);
+  thm bound_o2 = inst_rule(
+      TERM_PAIR_LIST((term_pair){parse_term(gc_sprintf("(t1:(32)word,%d)", o2)), `wo:(32)word#num`}),
+      field2_bound);
+  char *goal_str = gc_sprintf(
+      "field4 (sw2 (t1:(32)word), %d) == field2 (t1,%d) + field2 (t1,%d) ==> "
+      "field2 (t1,%d) <= 3 ==> field2 (t1,%d) <= 3 ==> field4 (sw2 (t1:(32)word), %d) <= 6",
+      o, o, o2, o, o2, o);
+  thm bridge = arith_rule(parse_term(goal_str));
+  return mp_rule(mp_rule(mp_rule(bridge, field2_lemmas[k]), bound_o), bound_o2);
+}
+)]];
+
+[[tc::function(
+thm_list mk_all_field4_bounds(void) {
+  thm_list bounds = (thm_list)vector_create();
+  for (int k = 0; k < 8; k++) {
+    thm b = mk_field4_bound(k);
+    vector_add(&bounds, b);
+  }
+  return bounds;
+}
+)]];
+
+[[tc::global(
+thm_list field4_bounds = mk_all_field4_bounds();
+
+thm w2_digits_t2 = inst_rule(
+    TERM_PAIR_LIST((term_pair){`sw2 (t1:(32)word)`, `w2:(32)word`}), w2_digits);
+thm w2_shift_digits_t2 = inst_rule(
+    TERM_PAIR_LIST((term_pair){`sw2 (t1:(32)word)`, `w2:(32)word`}), w2_shift_digits);
+)]];
+
+[[tc::function(
+thm mk_sum_paired(void) {
+  thm bridge = arith_rule(
+      `val (sw2 (t1:(32)word)) ==
+         field4 (sw2 t1,0) + 16 * field4 (sw2 t1,4) + 256 * field4 (sw2 t1,8) +
+         4096 * field4 (sw2 t1,12) + 65536 * field4 (sw2 t1,16) + 1048576 * field4 (sw2 t1,20) +
+         16777216 * field4 (sw2 t1,24) + 268435456 * field4 (sw2 t1,28)
+       ==> val (word_ushr (sw2 (t1:(32)word)) 4) ==
+         field4 (sw2 t1,4) + 16 * field4 (sw2 t1,8) + 256 * field4 (sw2 t1,12) +
+         4096 * field4 (sw2 t1,16) + 65536 * field4 (sw2 t1,20) + 1048576 * field4 (sw2 t1,24) +
+         16777216 * field4 (sw2 t1,28)
+       ==> val (sw2 (t1:(32)word)) + val (word_ushr (sw2 t1) 4) ==
+         (field4 (sw2 t1,0) + field4 (sw2 t1,4)) +
+         16 * (field4 (sw2 t1,4) + field4 (sw2 t1,8)) +
+         256 * (field4 (sw2 t1,8) + field4 (sw2 t1,12)) +
+         4096 * (field4 (sw2 t1,12) + field4 (sw2 t1,16)) +
+         65536 * (field4 (sw2 t1,16) + field4 (sw2 t1,20)) +
+         1048576 * (field4 (sw2 t1,20) + field4 (sw2 t1,24)) +
+         16777216 * (field4 (sw2 t1,24) + field4 (sw2 t1,28)) +
+         268435456 * field4 (sw2 t1,28)`);
+  return mp_rule(mp_rule(bridge, w2_digits_t2), w2_shift_digits_t2);
+}
+)]];
+
+[[tc::global(
+thm sum_paired = mk_sum_paired();
+)]];
+
+[[tc::function(
+thm mk_sum_lt32(void) {
+  return mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(arith_rule(
+      `val (sw2 (t1:(32)word)) == field4 (sw2 t1,0) + 16*field4 (sw2 t1,4) + 256*field4 (sw2 t1,8) +
+         4096*field4 (sw2 t1,12) + 65536*field4 (sw2 t1,16) + 1048576*field4 (sw2 t1,20) +
+         16777216*field4 (sw2 t1,24) + 268435456*field4 (sw2 t1,28)
+       ==> val (word_ushr (sw2 (t1:(32)word)) 4) == field4 (sw2 t1,4) + 16*field4 (sw2 t1,8) +
+         256*field4 (sw2 t1,12) + 4096*field4 (sw2 t1,16) + 65536*field4 (sw2 t1,20) +
+         1048576*field4 (sw2 t1,24) + 16777216*field4 (sw2 t1,28)
+       ==> field4 (sw2 t1,0) <= 6 ==> field4 (sw2 t1,4) <= 6 ==> field4 (sw2 t1,8) <= 6 ==>
+         field4 (sw2 t1,12) <= 6 ==> field4 (sw2 t1,16) <= 6 ==> field4 (sw2 t1,20) <= 6 ==>
+         field4 (sw2 t1,24) <= 6 ==> field4 (sw2 t1,28) <= 6 ==>
+         val (sw2 (t1:(32)word)) + val (word_ushr (sw2 t1) 4) < 4294967296`),
+      w2_digits_t2), w2_shift_digits_t2), field4_bounds[0]), field4_bounds[1]), field4_bounds[2]),
+      field4_bounds[3]), field4_bounds[4]), field4_bounds[5]), field4_bounds[6]), field4_bounds[7]);
+}
+)]];
+
+[[tc::global(
+thm sum_lt32 = mk_sum_lt32();
+)]];
+
+[[tc::function(
+thm mk_val_add_eq(void) {
+  thm vwa = ispecl_rule(TERM_LIST(`sw2 (t1:(32)word)`, `word_ushr (sw2 (t1:(32)word)) 4`),
+      get_theorem_by_name("VAL_WORD_ADD"));
+  thm vwa_r0 = rewrite_rule(THM_LIST(get_theorem_by_name("DIMINDEX_32")), vwa);
+  thm exp32_reduced = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `2 EXP 32`);
+  thm vwa_r = rewrite_rule(THM_LIST(exp32_reduced), vwa_r0);
+  thm modlt = mp_rule(ispecl_rule(TERM_LIST(
+      `val (sw2 (t1:(32)word)) + val (word_ushr (sw2 t1) 4)`, `4294967296`),
+      get_theorem_by_name("MOD_LT")), sum_lt32);
+  return trans_rule(vwa_r, modlt);
+}
+)]];
+
+[[tc::global(
+thm val_add_eq = mk_val_add_eq();
+)]];
+
+[[tc::function(
+char *field3_pairterm(int i) {
+  if (i == 7) return gc_sprintf("field4 (sw2 (t1:(32)word),28)");
+  return gc_sprintf("(field4 (sw2 (t1:(32)word),%d) + field4 (sw2 t1,%d))", 4 * i, 4 * i + 4);
+}
+)]];
+
+[[tc::function(
+thm mk_field3_lemma(int O) {
+  int i0 = O / 4;
+  int O4 = O + 4;
+
+  char *low_str = gc_sprintf("0");
+  long long pow_i = 1;
+  for (int i = 0; i < i0; i++) {
+    low_str = gc_sprintf("(%s) + %lld*%s", low_str, pow_i, field3_pairterm(i));
+    pow_i *= 16;
+  }
+  long long pow_O = pow_i;
+
+  char *target_str = field3_pairterm(i0);
+
+  char *high_str = gc_sprintf("0");
+  long long pow_h = 1;
+  for (int i = i0 + 1; i < 8; i++) {
+    high_str = gc_sprintf("(%s) + %lld*%s", high_str, pow_h, field3_pairterm(i));
+    pow_h *= 16;
+  }
+
+  const char *sum_paired_rhs =
+      "(field4 (sw2 (t1:(32)word),0) + field4 (sw2 t1,4)) + "
+      "16 * (field4 (sw2 t1,4) + field4 (sw2 t1,8)) + "
+      "256 * (field4 (sw2 t1,8) + field4 (sw2 t1,12)) + "
+      "4096 * (field4 (sw2 t1,12) + field4 (sw2 t1,16)) + "
+      "65536 * (field4 (sw2 t1,16) + field4 (sw2 t1,20)) + "
+      "1048576 * (field4 (sw2 t1,20) + field4 (sw2 t1,24)) + "
+      "16777216 * (field4 (sw2 t1,24) + field4 (sw2 t1,28)) + "
+      "268435456 * field4 (sw2 t1,28)";
+
+  char *regroup_goal_str = gc_sprintf(
+      "val (sw2 (t1:(32)word)) + val (word_ushr (sw2 t1) 4) == %s ==> "
+      "val (sw2 (t1:(32)word)) + val (word_ushr (sw2 t1) 4) == (%s) + %lld * (%s + 16 * (%s))",
+      sum_paired_rhs, low_str, pow_O, target_str, high_str);
+  thm combined_eq = mp_rule(arith_rule(parse_term(regroup_goal_str)), sum_paired);
+
+  thm dma4 = conjunct2_rule(conjunct2_rule(conjunct2_rule(get_theorem_by_name("DIV_MULT_ADD"))));
+  char *a_term_str = gc_sprintf("%s + 16 * (%s)", target_str, high_str);
+  thm dma4_i = ispecl_rule(
+      TERM_LIST(parse_term(a_term_str), parse_term(low_str), parse_term(gc_sprintf("%lld", pow_O))), dma4);
+  thm dma_applied = mp_rule(dma4_i, arith_rule(parse_term(gc_sprintf("~(%lld == 0)", pow_O))));
+
+  thm sum_div = beta_rule(ap_term_rule(parse_term(gc_sprintf("\\x:num. x DIV %lld", pow_O)), combined_eq));
+  thm div_step1 = trans_rule(sum_div, dma_applied);
+
+  char *low_bound_goal_str = gc_sprintf(
+      "field4 (sw2 (t1:(32)word),0) <= 6 ==> field4 (sw2 t1,4) <= 6 ==> field4 (sw2 t1,8) <= 6 ==> "
+      "field4 (sw2 t1,12) <= 6 ==> field4 (sw2 t1,16) <= 6 ==> field4 (sw2 t1,20) <= 6 ==> "
+      "field4 (sw2 t1,24) <= 6 ==> field4 (sw2 t1,28) <= 6 ==> (%s) < %lld", low_str, pow_O);
+  thm low_bound = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+      arith_rule(parse_term(low_bound_goal_str)),
+      field4_bounds[0]), field4_bounds[1]), field4_bounds[2]), field4_bounds[3]),
+      field4_bounds[4]), field4_bounds[5]), field4_bounds[6]), field4_bounds[7]);
+
+  thm low_zero = mp_rule(ispecl_rule(
+      TERM_LIST(parse_term(low_str), parse_term(gc_sprintf("%lld", pow_O))), get_theorem_by_name("DIV_LT")),
+      low_bound);
+  thm div_step2 = rewrite_rule(THM_LIST(low_zero), div_step1);
+
+  char *div_final_goal_str = gc_sprintf(
+      "(val (sw2 (t1:(32)word)) + val (word_ushr (sw2 t1) 4)) DIV %lld == 0 + %s + 16 * (%s) ==> "
+      "(val (sw2 (t1:(32)word)) + val (word_ushr (sw2 t1) 4)) DIV %lld == %s + 16 * (%s)",
+      pow_O, target_str, high_str, pow_O, target_str, high_str);
+  thm div_final = mp_rule(arith_rule(parse_term(div_final_goal_str)), div_step2);
+
+  thm mod_step = beta_rule(ap_term_rule(`\x:num. x MOD 16`, div_final));
+  thm mma4 = conjunct2_rule(conjunct2_rule(conjunct2_rule(get_theorem_by_name("MOD_MULT_ADD"))));
+  thm mma4_i = ispecl_rule(TERM_LIST(parse_term(high_str), `16`, parse_term(target_str)), mma4);
+  thm mod_final = trans_rule(mod_step, mma4_i);
+
+  char *target_lt_str = gc_sprintf(
+      "field4 (sw2 (t1:(32)word),%d) <= 6 ==> field4 (sw2 t1,%d) <= 6 ==> (%s) < 16", O, O4, target_str);
+  thm target_lt16 = mp_rule(mp_rule(arith_rule(parse_term(target_lt_str)), field4_bounds[i0]), field4_bounds[i0 + 1]);
+  thm mod_lt = mp_rule(
+      ispecl_rule(TERM_LIST(parse_term(target_str), `16`), get_theorem_by_name("MOD_LT")), target_lt16);
+  thm value_lemma = trans_rule(mod_final, mod_lt);
+
+  char *field8_bridge_goal = gc_sprintf(
+      "val (word_and (word_ushr (word_and (w3:(32)word) (word 252645135)) %d) (word 255)) == "
+      "val (word_and (word_ushr w3 %d) (word 15))", O, O);
+  thm field8_bridge = word_blast_rule(parse_term(field8_bridge_goal));
+  thm bridge_inst = inst_rule(
+      TERM_PAIR_LIST((term_pair){`word_add (sw2 (t1:(32)word)) (word_ushr (sw2 t1) 4)`, `w3:(32)word`}),
+      field8_bridge);
+
+  char *field8_target_str = gc_sprintf("field8 (sw3 (sw2 (t1:(32)word)),%d)", O);
+  thm field8_unfold = apply_conversion(
+      rewrite_conv(THM_LIST(field8_def, sw3_def, get_theorem_by_name("FST"), get_theorem_by_name("SND"))),
+      parse_term(field8_target_str));
+  thm chain_a = trans_rule(field8_unfold, bridge_inst);
+
+  thm vwam = ispecl_rule(TERM_LIST(
+      parse_term(gc_sprintf("word_ushr (word_add (sw2 (t1:(32)word)) (word_ushr (sw2 t1) 4)) %d", O)),
+      `4`), get_theorem_by_name("VAL_WORD_AND_MASK_WORD"));
+  thm exp4a_reduced = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `2 EXP 4 - 1`);
+  thm exp4b_reduced = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `2 EXP 4`);
+  thm vwam_r = rewrite_rule(THM_LIST(exp4a_reduced, exp4b_reduced), vwam);
+
+  thm vwu = ispecl_rule(TERM_LIST(`word_add (sw2 (t1:(32)word)) (word_ushr (sw2 t1) 4)`,
+      parse_term(gc_sprintf("%d", O))), get_theorem_by_name("VAL_WORD_USHR"));
+  thm expO_reduced = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), parse_term(gc_sprintf("2 EXP %d", O)));
+  thm vwu_r = rewrite_rule(THM_LIST(expO_reduced), vwu);
+  thm vwam_final = rewrite_rule(THM_LIST(vwu_r), vwam_r);
+
+  thm chain_c = trans_rule(chain_a, vwam_final);
+  thm val_add_applied =
+      beta_rule(ap_term_rule(parse_term(gc_sprintf("\\x:num. (x DIV %lld) MOD 16", pow_O)), val_add_eq));
+  thm chain_d = trans_rule(chain_c, val_add_applied);
+  return trans_rule(chain_d, value_lemma);
+}
+)]];
+
+[[tc::function(
+thm_list mk_all_field3_lemmas(void) {
+  int offsets[4] = {0, 8, 16, 24};
+  thm_list lemmas = (thm_list)vector_create();
+  for (int k = 0; k < 4; k++) {
+    thm lem = mk_field3_lemma(offsets[k]);
+    vector_add(&lemmas, lem);
+  }
+  return lemmas;
+}
+)]];
+
+[[tc::global(
+thm_list field3_lemmas = mk_all_field3_lemmas();
+)]];
+
+[[tc::function(
+thm mk_byte_composed(int O) {
+  int idx3 = O / 8;
+  int idx2a = O / 4;
+  int idx2b = idx2a + 1;
+  int idx1a = O / 2;
+  int idx1b = idx1a + 1;
+  int idx1c = idx1a + 2;
+  int idx1d = idx1a + 3;
+
+  term_pair_list subst = TERM_PAIR_LIST((term_pair){`sw1 (t:(32)word)`, `t1:(32)word`});
+  thm l3 = inst_rule(subst, field3_lemmas[idx3]);
+  thm l2a = inst_rule(subst, field2_lemmas[idx2a]);
+  thm l2b = inst_rule(subst, field2_lemmas[idx2b]);
+
+  thm step1 = rewrite_rule(THM_LIST(l2a, l2b), l3);
+  thm step2 = rewrite_rule(
+      THM_LIST(field1_lemmas[idx1a], field1_lemmas[idx1b], field1_lemmas[idx1c], field1_lemmas[idx1d]), step1);
+  return step2;
+}
+)]];
+
+[[tc::function(
+thm_list mk_all_byte_composed(void) {
+  int offsets[4] = {0, 8, 16, 24};
+  thm_list lemmas = (thm_list)vector_create();
+  for (int k = 0; k < 4; k++) {
+    thm lem = mk_byte_composed(offsets[k]);
+    vector_add(&lemmas, lem);
+  }
+  return lemmas;
+}
+)]];
+
+[[tc::global(
+thm_list byte_composed = mk_all_byte_composed();
+)]];
+
+[[tc::function(
+thm mk_popcount_nsum31(void) {
+  thm wpn = ispecl_rule(TERM_LIST(`t:(32)word`), get_theorem_by_name("WORD_POPCOUNT_NSUM"));
+  thm wpn_r = rewrite_rule(THM_LIST(get_theorem_by_name("DIMINDEX_32")), wpn);
+  thm nsl = ispecl_rule(TERM_LIST(`32`), get_theorem_by_name("NUMSEG_LT"));
+  thm nsl_r = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), concl(nsl));
+  thm nsl_final = eq_mp_rule(nsl_r, nsl);
+  return rewrite_rule(THM_LIST(nsl_final), wpn_r);
+}
+)]];
+
+[[tc::global(
+thm popcount_nsum31 = mk_popcount_nsum31();
+)]];
+
+[[tc::function(
+thm mk_nsum_split(int m, int n, int p) {
+  thm nas = ispecl_rule(TERM_LIST(`\i:num. bitval (bit i (t:(32)word))`,
+      parse_term(gc_sprintf("%d", m)), parse_term(gc_sprintf("%d", n)), parse_term(gc_sprintf("%d", p))),
+      get_theorem_by_name("NSUM_ADD_SPLIT"));
+  thm hyp = arith_rule(parse_term(gc_sprintf("%d <= %d + 1", m, n)));
+  thm raw = mp_rule(nas, hyp);
+  thm np_reduced = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), parse_term(gc_sprintf("%d + %d", n, p)));
+  thm n1_reduced = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), parse_term(gc_sprintf("%d + 1", n)));
+  return rewrite_rule(THM_LIST(np_reduced, n1_reduced), raw);
+}
+)]];
+
+[[tc::function(
+thm mk_popcount_4bytes(void) {
+  thm split1 = mk_nsum_split(0, 7, 24);
+  thm split2 = mk_nsum_split(8, 15, 16);
+  thm split3 = mk_nsum_split(16, 23, 8);
+  thm full_split = rewrite_rule(THM_LIST(split2, split3), split1);
+  return trans_rule(popcount_nsum31, full_split);
+}
+)]];
+
+[[tc::global(
+thm popcount_4bytes = mk_popcount_4bytes();
+)]];
+
+[[tc::function(
+thm mk_byte_unfold(int O) {
+  int end = O + 7;
+  thm ncl = get_theorem_by_name("NSUM_CLAUSES_LEFT");
+  thm_list peels = (thm_list)vector_create();
+  int cur = O;
+  for (int i = 0; i < 7; i++) {
+    thm ncl_i = ispecl_rule(TERM_LIST(`\i:num. bitval (bit i (t:(32)word))`,
+        parse_term(gc_sprintf("%d", cur)), parse_term(gc_sprintf("%d", end))), ncl);
+    thm hyp_i = arith_rule(parse_term(gc_sprintf("%d <= %d", cur, end)));
+    thm raw_i = mp_rule(ncl_i, hyp_i);
+    thm cur1_reduced = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), parse_term(gc_sprintf("%d + 1", cur)));
+    thm peel_i = rewrite_rule(THM_LIST(cur1_reduced), raw_i);
+    vector_add(&peels, peel_i);
+    cur++;
+  }
+  thm base = ispecl_rule(TERM_LIST(`\i:num. bitval (bit i (t:(32)word))`, parse_term(gc_sprintf("%d", end))),
+      get_theorem_by_name("NSUM_SING_NUMSEG"));
+  thm first = peels[0];
+  thm_list rest = (thm_list)vector_create();
+  for (int i = 1; i < vector_size(peels); i++) vector_add(&rest, peels[i]);
+  vector_add(&rest, base);
+  return rewrite_rule(rest, first);
+}
+)]];
+
+[[tc::function(
+thm mk_field8_link(int O, const thm unfold, const thm composed) {
+  term sumA = dest_eq(concl(unfold)).tm2;
+  term sumB = dest_eq(concl(composed)).tm2;
+  thm bridge = arith_rule(mk_eq(sumA, sumB));
+  thm step1 = trans_rule(unfold, bridge);
+  return trans_rule(step1, sym_rule(composed));
+}
+)]];
+
+[[tc::function(
+thm mk_swar_theorem(void) {
+  int offsets[4] = {0, 8, 16, 24};
+  thm_list links = (thm_list)vector_create();
+  for (int k = 0; k < 4; k++) {
+    thm unfold = mk_byte_unfold(offsets[k]);
+    thm link = mk_field8_link(offsets[k], unfold, byte_composed[k]);
+    vector_add(&links, link);
+  }
+  thm final_sum = rewrite_rule(links, popcount_4bytes);
+  return gen_rule(`t:(32)word`, sym_rule(final_sum));
+}
+)]];
+
+[[tc::global(
+thm swar_theorem = mk_swar_theorem();
+
+int _SWAR_AUDIT = audit_closed_proof_unit("clo.tc", _swar_axioms_before,
+    THM_LIST(sw1_def, sw2_def, sw3_def, field2_def, field4_def, field8_def, swar_theorem));
+
+thm u32_clo_def = new_fun_definition(
+    `u32_clo (x:int) : num = word_clz (word_not (word (num_of_int x) : (32)word))`);
+int _e_u32_clo = cst_add_const_to_header(`u32_clo:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_clo_range(void) {
+  thm wcld = ispecl_rule(TERM_LIST(`word_not (word (num_of_int (x:int)) : (32)word)`),
+      get_theorem_by_name("WORD_CLZ_LE_DIMINDEX"));
+  thm wcld_r = rewrite_rule(THM_LIST(get_theorem_by_name("DIMINDEX_32")), wcld);
+  thm uclo_nat = rewrite_rule(THM_LIST(sym_rule(u32_clo_def)), wcld_r);
+  thm le_iff = specl_rule(TERM_LIST(`u32_clo (x:int)`, `32`), get_theorem_by_name("INT_OF_NUM_LE"));
+  thm hi32 = eq_mp_rule(sym_rule(le_iff), uclo_nat);
+  thm hi = mp_rule(int_arith_rule(`&(u32_clo (x:int)) <= 32i ==> &(u32_clo x) <= 4294967295i`), hi32);
+  thm lo = spec_rule(`u32_clo (x:int)`, get_theorem_by_name("INT_POS"));
+  return gen_rule(`x:int`, conj_rule(lo, hi));
+}
+)]];
+
+[[tc::global(
+thm u32_clo_range = mk_u32_clo_range();
+)]];
+
+[[tc::function(
+thm mk_clo_word_theorem(void) {
+  term Z = `word_not (word (num_of_int (x:int)) : (32)word)`;
+  thm smear_at_Z = ispecl_rule(TERM_LIST(Z), smear_theorem);
+  term T = `word_not (smy5 (${Z:(32)word}))`;
+  thm swar_at_T = ispecl_rule(TERM_LIST(T), swar_theorem);
+  thm chain = trans_rule(swar_at_T, smear_at_Z);
+  thm final = rewrite_rule(THM_LIST(sym_rule(u32_clo_def)), chain);
+  return gen_rule(`x:int`, final);
+}
+)]];
+
+[[tc::global(
+thm clo_word_theorem = mk_clo_word_theorem();
+)]];
+
+[[tc::function(
+thm mk_iword_of_literal(const term lit_c, const term lit_n) {
+  thm h0 = int_arith_rule(`0i <= ${lit_c:int}`);
+  thm h1 = int_arith_rule(`${lit_c:int} <= 4294967295i`);
+  thm iword_eq = mp_rule(mp_rule(spec_rule(lit_c, iword_in_range), h0), h1);
+  thm noi = spec_rule(lit_n, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  return rewrite_rule(THM_LIST(noi), iword_eq);
+}
+)]];
+
+[[tc::global(
+thm u32_z_def = new_fun_definition(
+    `u32_z (x:int) : num = val (word_not (word (num_of_int x) : (32)word))`);
+int _e_u32_z = cst_add_const_to_header(`u32_z:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_z_range(void) {
+  thm vr = ispecl_rule(TERM_LIST(`word_not (word (num_of_int (x:int)) : (32)word)`), word32_val_int_range);
+  return gen_rule(`x:int`, rewrite_rule(THM_LIST(sym_rule(u32_z_def)), vr));
+}
+)]];
+
+[[tc::global(
+thm u32_z_range = mk_u32_z_range();
+)]];
+
+[[tc::function(
+thm mk_z_bridge(void) {
+  thm hx0 = assume_rule(`0i <= (x:int)`);
+  thm hx1 = assume_rule(`(x:int) <= 4294967295i`);
+  thm iword_x_eq = mp_rule(mp_rule(spec_rule(`x:int`, iword_in_range), hx0), hx1);
+
+  thm step_a = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_not_def"), iword_x_eq)),
+      `u32_not (x:int)`);
+  thm step_b = rewrite_rule(THM_LIST(sym_rule(u32_z_def)), step_a);
+
+  thm rng = spec_rule(`x:int`, u32_z_range);
+  thm hi = conjunct2_rule(rng);
+  thm lo = conjunct1_rule(rng);
+  thm not_hi = rewrite_rule(THM_LIST(sym_rule(step_b)), hi);
+  thm not_lo = rewrite_rule(THM_LIST(sym_rule(step_b)), lo);
+  thm wrap_id = mp_rule(mp_rule(spec_rule(`u32_not (x:int)`, u32_wrap_id), not_lo), not_hi);
+
+  thm final = trans_rule(wrap_id, step_b);
+  return gen_rule(`x:int`, disch_rule(`0i<=(x:int)`, disch_rule(`(x:int)<=4294967295i`, final)));
+}
+)]];
+
+[[tc::global(
+thm z_bridge = mk_z_bridge();
+)]];
+
+[[tc::function(
+thm mk_or_shr_bridge_step(const thm prev_def, const thm prev_range,
+    const term shift_c, const term shift_n, const thm fold_def, const thm cur_def) {
+  term prev_word = get_operand(dest_eq(concl(prev_def)).tm2);
+
+  thm A_eq_valW = ap_term_rule(`(&):num->int`, prev_def);
+  term A = dest_eq(concl(A_eq_valW)).tm1;
+
+  thm iwA = mp_rule(specl_rule(TERM_LIST(A, prev_word), iword_of_val_wrapper), A_eq_valW);
+
+  thm shr_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_shr_def"), iwA)),
+      `u32_shr ${A:int} ${shift_c:int}`);
+  term B = dest_eq(concl(shr_unfold)).tm1;
+  term shr_word_raw = get_operand(get_operand(dest_eq(concl(shr_unfold)).tm2));
+
+  thm iwB_raw = mp_rule(specl_rule(TERM_LIST(B, shr_word_raw), iword_of_val_wrapper), shr_unfold);
+  thm noi_shift = spec_rule(shift_n, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm iwB = rewrite_rule(THM_LIST(noi_shift), iwB_raw);
+
+  thm or_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_or_def"), iwA, iwB)),
+      `u32_or ${A:int} ${B:int}`);
+
+  thm folded = rewrite_rule(THM_LIST(sym_rule(fold_def)), or_unfold);
+  thm cur_lift = ap_term_rule(`(&):num->int`, cur_def);
+  thm final = trans_rule(folded, sym_rule(cur_lift));
+
+  return gen_rule(`x:int`, final);
+}
+)]];
+
+[[tc::global(
+thm u32_y1_def = new_fun_definition(
+    `u32_y1 (x:int) : num = val (smy1 (word_not (word (num_of_int x) : (32)word)))`);
+int _e_u32_y1 = cst_add_const_to_header(`u32_y1:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_y1_range(void) {
+  thm vr = ispecl_rule(TERM_LIST(`smy1 (word_not (word (num_of_int (x:int)) : (32)word))`), word32_val_int_range);
+  return gen_rule(`x:int`, rewrite_rule(THM_LIST(sym_rule(u32_y1_def)), vr));
+}
+)]];
+
+[[tc::global(
+thm u32_y1_range = mk_u32_y1_range();
+
+thm u32_y2_def = new_fun_definition(
+    `u32_y2 (x:int) : num = val (smy2 (word_not (word (num_of_int x) : (32)word)))`);
+int _e_u32_y2 = cst_add_const_to_header(`u32_y2:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_y2_range(void) {
+  thm vr = ispecl_rule(TERM_LIST(`smy2 (word_not (word (num_of_int (x:int)) : (32)word))`), word32_val_int_range);
+  return gen_rule(`x:int`, rewrite_rule(THM_LIST(sym_rule(u32_y2_def)), vr));
+}
+)]];
+
+[[tc::global(
+thm u32_y2_range = mk_u32_y2_range();
+
+thm u32_y3_def = new_fun_definition(
+    `u32_y3 (x:int) : num = val (smy3 (word_not (word (num_of_int x) : (32)word)))`);
+int _e_u32_y3 = cst_add_const_to_header(`u32_y3:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_y3_range(void) {
+  thm vr = ispecl_rule(TERM_LIST(`smy3 (word_not (word (num_of_int (x:int)) : (32)word))`), word32_val_int_range);
+  return gen_rule(`x:int`, rewrite_rule(THM_LIST(sym_rule(u32_y3_def)), vr));
+}
+)]];
+
+[[tc::global(
+thm u32_y3_range = mk_u32_y3_range();
+
+thm u32_y4_def = new_fun_definition(
+    `u32_y4 (x:int) : num = val (smy4 (word_not (word (num_of_int x) : (32)word)))`);
+int _e_u32_y4 = cst_add_const_to_header(`u32_y4:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_y4_range(void) {
+  thm vr = ispecl_rule(TERM_LIST(`smy4 (word_not (word (num_of_int (x:int)) : (32)word))`), word32_val_int_range);
+  return gen_rule(`x:int`, rewrite_rule(THM_LIST(sym_rule(u32_y4_def)), vr));
+}
+)]];
+
+[[tc::global(
+thm u32_y4_range = mk_u32_y4_range();
+
+thm u32_y5_def = new_fun_definition(
+    `u32_y5 (x:int) : num = val (smy5 (word_not (word (num_of_int x) : (32)word)))`);
+int _e_u32_y5 = cst_add_const_to_header(`u32_y5:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_y5_range(void) {
+  thm vr = ispecl_rule(TERM_LIST(`smy5 (word_not (word (num_of_int (x:int)) : (32)word))`), word32_val_int_range);
+  return gen_rule(`x:int`, rewrite_rule(THM_LIST(sym_rule(u32_y5_def)), vr));
+}
+)]];
+
+[[tc::global(
+thm u32_y5_range = mk_u32_y5_range();
+
+thm y1_bridge = mk_or_shr_bridge_step(u32_z_def, u32_z_range, `1i`, `1`, smy1_def, u32_y1_def);
+thm y2_bridge = mk_or_shr_bridge_step(u32_y1_def, u32_y1_range, `2i`, `2`, smy2_def, u32_y2_def);
+thm y3_bridge = mk_or_shr_bridge_step(u32_y2_def, u32_y2_range, `4i`, `4`, smy3_def, u32_y3_def);
+thm y4_bridge = mk_or_shr_bridge_step(u32_y3_def, u32_y3_range, `8i`, `8`, smy4_def, u32_y4_def);
+thm y5_bridge = mk_or_shr_bridge_step(u32_y4_def, u32_y4_range, `16i`, `16`, smy5_def, u32_y5_def);
+
+thm u32_t_def = new_fun_definition(
+    `u32_t (x:int) : num = val (word_not (smy5 (word_not (word (num_of_int x) : (32)word))))`);
+int _e_u32_t = cst_add_const_to_header(`u32_t:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_t_range(void) {
+  thm vr = ispecl_rule(TERM_LIST(`word_not (smy5 (word_not (word (num_of_int (x:int)) : (32)word)))`), word32_val_int_range);
+  return gen_rule(`x:int`, rewrite_rule(THM_LIST(sym_rule(u32_t_def)), vr));
+}
+)]];
+
+[[tc::global(
+thm u32_t_range = mk_u32_t_range();
+)]];
+
+[[tc::function(
+thm mk_not_bridge_step(const thm prev_def, const thm prev_range,
+    const thm cur_def, const thm cur_range) {
+  term prev_word = get_operand(dest_eq(concl(prev_def)).tm2);
+
+  thm A_eq_valW = ap_term_rule(`(&):num->int`, prev_def);
+  term A = dest_eq(concl(A_eq_valW)).tm1;
+
+  thm iwA = mp_rule(specl_rule(TERM_LIST(A, prev_word), iword_of_val_wrapper), A_eq_valW);
+
+  thm not_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_not_def"), iwA)),
+      `u32_not ${A:int}`);
+  thm cur_lift = ap_term_rule(`(&):num->int`, cur_def);
+  thm folded = trans_rule(not_unfold, sym_rule(cur_lift));
+
+  thm rng = spec_rule(`x:int`, cur_range);
+  thm hi = conjunct2_rule(rng);
+  thm lo = conjunct1_rule(rng);
+  thm not_hi = rewrite_rule(THM_LIST(sym_rule(folded)), hi);
+  thm not_lo = rewrite_rule(THM_LIST(sym_rule(folded)), lo);
+  thm wrap_id = mp_rule(mp_rule(spec_rule(`u32_not ${A:int}`, u32_wrap_id), not_lo), not_hi);
+
+  thm final = trans_rule(wrap_id, folded);
+  return gen_rule(`x:int`, final);
+}
+)]];
+
+[[tc::global(
+thm t_bridge = mk_not_bridge_step(u32_y5_def, u32_y5_range, u32_t_def, u32_t_range);
+)]];
+
+[[tc::function(
+thm mk_sw1_and_le(void) {
+  thm hval = word_blast_rule(`val (t:(32)word) ==
+      val (word_and t (word 1431655765)) + 2 * val (word_and (word_ushr t 1) (word 1431655765))`);
+  thm le_fact = mp_rule(arith_rule(
+      `val (t:(32)word) == val (word_and t (word 1431655765)) + 2*val (word_and (word_ushr t 1) (word 1431655765))
+       ==> val (word_and (word_ushr t 1) (word 1431655765)) <= val t`), hval);
+  return gen_rule(`t:(32)word`, le_fact);
+}
+)]];
+
+[[tc::global(
+thm sw1_and_le = mk_sw1_and_le();
+)]];
+
+[[tc::function(
+thm mk_sw1_val_sub(void) {
+  thm le_fact = spec_rule(`t:(32)word`, sw1_and_le);
+  thm vwsc = ispecl_rule(TERM_LIST(`t:(32)word`, `word_and (word_ushr (t:(32)word) 1) (word 1431655765)`),
+      get_theorem_by_name("VAL_WORD_SUB_CASES"));
+  thm vwsc_collapsed = rewrite_rule(THM_LIST(eqt_intro_rule(le_fact)), vwsc);
+  thm sw1_val_unfold = ap_term_rule(`val:(32)word->num`, sw1_def);
+  thm chain1 = trans_rule(sw1_val_unfold, vwsc_collapsed);
+  return gen_rule(`t:(32)word`, chain1);
+}
+)]];
+
+[[tc::global(
+thm sw1_val_sub = mk_sw1_val_sub();
+
+thm u32_t1_def = new_fun_definition(
+    `u32_t1 (x:int) : num = val (sw1 (word_not (smy5 (word_not (word (num_of_int x) : (32)word)))))`);
+int _e_u32_t1 = cst_add_const_to_header(`u32_t1:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_t1_range(void) {
+  thm vr = ispecl_rule(TERM_LIST(`sw1 (word_not (smy5 (word_not (word (num_of_int (x:int)) : (32)word))))`), word32_val_int_range);
+  return gen_rule(`x:int`, rewrite_rule(THM_LIST(sym_rule(u32_t1_def)), vr));
+}
+)]];
+
+[[tc::global(
+thm u32_t1_range = mk_u32_t1_range();
+)]];
+
+[[tc::function(
+thm mk_t1_bridge(void) {
+  term T_WORD = `word_not (smy5 (word_not (word (num_of_int (x:int)) : (32)word)))`;
+  thm A_eq_valW = ap_term_rule(`(&):num->int`, u32_t_def);
+  term A = dest_eq(concl(A_eq_valW)).tm1;
+  thm iwA = mp_rule(specl_rule(TERM_LIST(A, T_WORD), iword_of_val_wrapper), A_eq_valW);
+
+  thm shr_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_shr_def"), iwA)),
+      `u32_shr ${A:int} 1i`);
+  term B = dest_eq(concl(shr_unfold)).tm1;
+  term shr_word_raw = get_operand(get_operand(dest_eq(concl(shr_unfold)).tm2));
+  thm iwB_raw = mp_rule(specl_rule(TERM_LIST(B, shr_word_raw), iword_of_val_wrapper), shr_unfold);
+  thm noi1 = spec_rule(`1`, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm iwB = rewrite_rule(THM_LIST(noi1), iwB_raw);
+
+  thm iwM1 = mk_iword_of_literal(`1431655765i`, `1431655765`);
+  thm and_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_and_def"), iwB, iwM1)),
+      `u32_and ${B:int} 1431655765i`);
+  term C = dest_eq(concl(and_unfold)).tm1;
+
+  thm le_nat = spec_rule(T_WORD, sw1_and_le);
+  thm isub = mp_rule(specl_rule(TERM_LIST(
+      `val (word_and (word_ushr (${T_WORD:(32)word}) 1) (word 1431655765))`,
+      `val (${T_WORD:(32)word})`), get_theorem_by_name("INT_OF_NUM_SUB")), le_nat);
+
+  thm AmC_rewritten = apply_conversion(rewrite_conv(THM_LIST(A_eq_valW, and_unfold)), `${A:int} - ${C:int}`);
+  thm AmC_final = trans_rule(AmC_rewritten, isub);
+
+  thm sw1_val_sub_at_T = spec_rule(T_WORD, sw1_val_sub);
+  thm fold_sw1 = ap_term_rule(`(&):num->int`, sym_rule(sw1_val_sub_at_T));
+  thm fold_t1 = ap_term_rule(`(&):num->int`, sym_rule(u32_t1_def));
+  thm AmC_clean = trans_rule(trans_rule(AmC_final, fold_sw1), fold_t1);
+
+  thm rng = spec_rule(`x:int`, u32_t1_range);
+  thm hi = conjunct2_rule(rng);
+  thm lo = conjunct1_rule(rng);
+  thm not_hi = rewrite_rule(THM_LIST(sym_rule(AmC_clean)), hi);
+  thm not_lo = rewrite_rule(THM_LIST(sym_rule(AmC_clean)), lo);
+  thm wrap_id = mp_rule(mp_rule(spec_rule(`${A:int} - ${C:int}`, u32_wrap_id), not_lo), not_hi);
+
+  return gen_rule(`x:int`, trans_rule(wrap_id, AmC_clean));
+}
+)]];
+
+[[tc::global(
+thm t1_bridge = mk_t1_bridge();
+)]];
+
+[[tc::function(
+thm mk_sw2_val_add(void) {
+  thm sw2_val_unfold = ap_term_rule(`val:(32)word->num`, sw2_def);
+  thm vwa = ispecl_rule(TERM_LIST(`word_and (t1:(32)word) (word 858993459)`,
+      `word_and (word_ushr (t1:(32)word) 2) (word 858993459)`), get_theorem_by_name("VAL_WORD_ADD"));
+  thm vwa_r = rewrite_rule(THM_LIST(get_theorem_by_name("DIMINDEX_32")), vwa);
+  thm exp32_reduced = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `2 EXP 32`);
+  thm vwa_r2 = rewrite_rule(THM_LIST(exp32_reduced), vwa_r);
+
+  thm and_le_2 = conjunct2_rule(get_theorem_by_name("VAL_WORD_AND_LE"));
+  thm val_m2 = mp_rule(spec_rule(`858993459`, val_word32_eq), arith_rule(`858993459 < 4294967296`));
+  thm boundA = rewrite_rule(THM_LIST(val_m2),
+      ispecl_rule(TERM_LIST(`t1:(32)word`, `word 858993459 : (32)word`), and_le_2));
+  thm boundB = rewrite_rule(THM_LIST(val_m2),
+      ispecl_rule(TERM_LIST(`word_ushr (t1:(32)word) 2`, `word 858993459 : (32)word`), and_le_2));
+
+  thm sum_lt = mp_rule(mp_rule(arith_rule(
+      `val (word_and (t1:(32)word) (word 858993459)) <= 858993459 ==>
+       val (word_and (word_ushr (t1:(32)word) 2) (word 858993459)) <= 858993459 ==>
+       val (word_and t1 (word 858993459)) + val (word_and (word_ushr t1 2) (word 858993459)) < 4294967296`),
+      boundA), boundB);
+  thm modlt = mp_rule(ispecl_rule(TERM_LIST(
+      `val (word_and (t1:(32)word) (word 858993459)) + val (word_and (word_ushr t1 2) (word 858993459))`,
+      `4294967296`), get_theorem_by_name("MOD_LT")), sum_lt);
+  thm vwa_final = trans_rule(vwa_r2, modlt);
+  return gen_rule(`t1:(32)word`, trans_rule(sw2_val_unfold, vwa_final));
+}
+)]];
+
+[[tc::global(
+thm sw2_val_add = mk_sw2_val_add();
+
+thm u32_t2_def = new_fun_definition(
+    `u32_t2 (x:int) : num = val (sw2 (sw1 (word_not (smy5 (word_not (word (num_of_int x) : (32)word))))))`);
+int _e_u32_t2 = cst_add_const_to_header(`u32_t2:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_t2_range(void) {
+  thm vr = ispecl_rule(TERM_LIST(`sw2 (sw1 (word_not (smy5 (word_not (word (num_of_int (x:int)) : (32)word)))))`), word32_val_int_range);
+  return gen_rule(`x:int`, rewrite_rule(THM_LIST(sym_rule(u32_t2_def)), vr));
+}
+)]];
+
+[[tc::global(
+thm u32_t2_range = mk_u32_t2_range();
+)]];
+
+[[tc::function(
+thm mk_t2_bridge(void) {
+  term T1_WORD = `sw1 (word_not (smy5 (word_not (word (num_of_int (x:int)) : (32)word))))`;
+  thm A_eq_valW = ap_term_rule(`(&):num->int`, u32_t1_def);
+  term A = dest_eq(concl(A_eq_valW)).tm1;
+  thm iwA = mp_rule(specl_rule(TERM_LIST(A, T1_WORD), iword_of_val_wrapper), A_eq_valW);
+
+  thm iwM2 = mk_iword_of_literal(`858993459i`, `858993459`);
+
+  thm and_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_and_def"), iwA, iwM2)),
+      `u32_and ${A:int} 858993459i`);
+  term D = dest_eq(concl(and_unfold)).tm1;
+
+  thm shr_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_shr_def"), iwA)),
+      `u32_shr ${A:int} 2i`);
+  term Bshr = dest_eq(concl(shr_unfold)).tm1;
+  term shr_word_raw = get_operand(get_operand(dest_eq(concl(shr_unfold)).tm2));
+  thm iwBshr_raw = mp_rule(specl_rule(TERM_LIST(Bshr, shr_word_raw), iword_of_val_wrapper), shr_unfold);
+  thm noi2 = spec_rule(`2`, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm iwBshr = rewrite_rule(THM_LIST(noi2), iwBshr_raw);
+
+  thm and2_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_and_def"), iwBshr, iwM2)),
+      `u32_and ${Bshr:int} 858993459i`);
+  term F = dest_eq(concl(and2_unfold)).tm1;
+
+  thm DpF_rewritten = apply_conversion(rewrite_conv(THM_LIST(and_unfold, and2_unfold)), `${D:int} + ${F:int}`);
+  thm iadd = specl_rule(TERM_LIST(
+      `val (word_and (${T1_WORD:(32)word}) (word 858993459))`,
+      `val (word_and (word_ushr (${T1_WORD:(32)word}) 2) (word 858993459))`), get_theorem_by_name("INT_OF_NUM_ADD"));
+  thm DpF_final = trans_rule(DpF_rewritten, iadd);
+
+  thm sw2_val_add_at_T1 = spec_rule(T1_WORD, sw2_val_add);
+  thm fold_sw2 = ap_term_rule(`(&):num->int`, sym_rule(sw2_val_add_at_T1));
+  thm fold_t2 = ap_term_rule(`(&):num->int`, sym_rule(u32_t2_def));
+  thm DpF_clean = trans_rule(trans_rule(DpF_final, fold_sw2), fold_t2);
+
+  thm rng = spec_rule(`x:int`, u32_t2_range);
+  thm hi = conjunct2_rule(rng);
+  thm lo = conjunct1_rule(rng);
+  thm not_hi = rewrite_rule(THM_LIST(sym_rule(DpF_clean)), hi);
+  thm not_lo = rewrite_rule(THM_LIST(sym_rule(DpF_clean)), lo);
+  thm wrap_id = mp_rule(mp_rule(spec_rule(`${D:int} + ${F:int}`, u32_wrap_id), not_lo), not_hi);
+
+  return gen_rule(`x:int`, trans_rule(wrap_id, DpF_clean));
+}
+)]];
+
+[[tc::global(
+thm t2_bridge = mk_t2_bridge();
+
+thm u32_t3_def = new_fun_definition(
+    `u32_t3 (x:int) : num = val (sw3 (sw2 (sw1 (word_not (smy5 (word_not (word (num_of_int x) : (32)word)))))))`);
+int _e_u32_t3 = cst_add_const_to_header(`u32_t3:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_t3_range(void) {
+  thm vr = ispecl_rule(TERM_LIST(
+      `sw3 (sw2 (sw1 (word_not (smy5 (word_not (word (num_of_int (x:int)) : (32)word))))))`), word32_val_int_range);
+  return gen_rule(`x:int`, rewrite_rule(THM_LIST(sym_rule(u32_t3_def)), vr));
+}
+)]];
+
+[[tc::global(
+thm u32_t3_range = mk_u32_t3_range();
+)]];
+
+[[tc::function(
+thm mk_t3_bridge(void) {
+  term T1_WORD = `sw1 (word_not (smy5 (word_not (word (num_of_int (x:int)) : (32)word))))`;
+  term T2_WORD = `sw2 (${T1_WORD:(32)word})`;
+
+  thm A_eq_valW = ap_term_rule(`(&):num->int`, u32_t2_def);
+  term A = dest_eq(concl(A_eq_valW)).tm1;
+  thm iwA = mp_rule(specl_rule(TERM_LIST(A, T2_WORD), iword_of_val_wrapper), A_eq_valW);
+
+  thm shr_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_shr_def"), iwA)),
+      `u32_shr ${A:int} 4i`);
+  thm noi4 = spec_rule(`4`, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm shr_unfold_r = rewrite_rule(THM_LIST(noi4), shr_unfold);
+  term Bshr = dest_eq(concl(shr_unfold_r)).tm1;
+
+  thm ApBshr_rewritten = apply_conversion(rewrite_conv(THM_LIST(A_eq_valW, shr_unfold_r)), `${A:int} + ${Bshr:int}`);
+  thm iadd = specl_rule(TERM_LIST(`val (${T2_WORD:(32)word})`, `val (word_ushr (${T2_WORD:(32)word}) 4)`),
+      get_theorem_by_name("INT_OF_NUM_ADD"));
+  thm ApBshr_natsum = trans_rule(ApBshr_rewritten, iadd);
+
+  thm val_add_eq_at_T1 = inst_rule(TERM_PAIR_LIST((term_pair){T1_WORD, `t1:(32)word`}), val_add_eq);
+  thm fold_add = ap_term_rule(`(&):num->int`, sym_rule(val_add_eq_at_T1));
+  thm ApBshr_wordsum = trans_rule(ApBshr_natsum, fold_add);
+
+  term SUM = dest_eq(concl(ApBshr_wordsum)).tm1;
+  term sumword = get_operand(get_operand(dest_eq(concl(ApBshr_wordsum)).tm2));
+  thm iwSUM = mp_rule(specl_rule(TERM_LIST(SUM, sumword), iword_of_val_wrapper), ApBshr_wordsum);
+
+  thm iwM3 = mk_iword_of_literal(`252645135i`, `252645135`);
+  thm and_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_and_def"), iwSUM, iwM3)),
+      `u32_and ${SUM:int} 252645135i`);
+
+  thm sw3_def_at_T2 = inst_rule(TERM_PAIR_LIST((term_pair){T2_WORD, `t2:(32)word`}), sw3_def);
+  thm G_folded = rewrite_rule(THM_LIST(sym_rule(sw3_def_at_T2)), and_unfold);
+  thm fold_t3 = ap_term_rule(`(&):num->int`, sym_rule(u32_t3_def));
+  thm G_clean = trans_rule(G_folded, fold_t3);
+
+  return gen_rule(`x:int`, G_clean);
+}
+)]];
+
+[[tc::global(
+thm t3_bridge = mk_t3_bridge();
+
+term T3_WORD_TM = `sw3 (sw2 (sw1 (word_not (smy5 (word_not (word (num_of_int (x:int)) : (32)word))))))`;
+)]];
+
+[[tc::function(
+thm mk_field8_bridge_0(void) {
+  thm A_eq_valW = ap_term_rule(`(&):num->int`, u32_t3_def);
+  term A = dest_eq(concl(A_eq_valW)).tm1;
+  thm iwA = mp_rule(specl_rule(TERM_LIST(A, T3_WORD_TM), iword_of_val_wrapper), A_eq_valW);
+  thm iw255 = mk_iword_of_literal(`255i`, `255`);
+  thm and_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_and_def"), iwA, iw255)),
+      `u32_and ${A:int} 255i`);
+  thm ushr0 = ispecl_rule(TERM_LIST(`${T3_WORD_TM:(32)word}`), get_theorem_by_name("WORD_USHR_ZERO"));
+  thm and_unfold_shr = once_rewrite_rule(THM_LIST(sym_rule(ushr0)), and_unfold);
+  thm field8_unfold = apply_conversion(rewrite_conv(THM_LIST(field8_def, get_theorem_by_name("FST"), get_theorem_by_name("SND"))),
+      `field8 (${T3_WORD_TM:(32)word},0)`);
+  thm field8_lift = ap_term_rule(`(&):num->int`, sym_rule(field8_unfold));
+  return trans_rule(and_unfold_shr, field8_lift);
+}
+)]];
+
+[[tc::global(
+thm field8_bridge_0 = mk_field8_bridge_0();
+)]];
+
+[[tc::function(
+thm mk_field8_bridge_shifted(const term O_c, const term O_n) {
+  thm A_eq_valW = ap_term_rule(`(&):num->int`, u32_t3_def);
+  term A = dest_eq(concl(A_eq_valW)).tm1;
+  thm iwA = mp_rule(specl_rule(TERM_LIST(A, T3_WORD_TM), iword_of_val_wrapper), A_eq_valW);
+
+  thm shr_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_shr_def"), iwA)),
+      `u32_shr ${A:int} ${O_c:int}`);
+  thm noiO = spec_rule(O_n, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm shr_unfold_r = rewrite_rule(THM_LIST(noiO), shr_unfold);
+  term B = dest_eq(concl(shr_unfold_r)).tm1;
+  term shr_word = get_operand(get_operand(dest_eq(concl(shr_unfold_r)).tm2));
+  thm iwB = mp_rule(specl_rule(TERM_LIST(B, shr_word), iword_of_val_wrapper), shr_unfold_r);
+
+  thm iw255 = mk_iword_of_literal(`255i`, `255`);
+  thm and_unfold = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("u32_and_def"), iwB, iw255)),
+      `u32_and ${B:int} 255i`);
+
+  thm field8_unfold = apply_conversion(rewrite_conv(THM_LIST(field8_def, get_theorem_by_name("FST"), get_theorem_by_name("SND"))),
+      `field8 (${T3_WORD_TM:(32)word},${O_n:num})`);
+  thm field8_lift = ap_term_rule(`(&):num->int`, sym_rule(field8_unfold));
+  return trans_rule(and_unfold, field8_lift);
+}
+)]];
+
+[[tc::global(
+thm field8_bridge_8 = mk_field8_bridge_shifted(`8i`, `8`);
+thm field8_bridge_16 = mk_field8_bridge_shifted(`16i`, `16`);
+thm field8_bridge_24 = mk_field8_bridge_shifted(`24i`, `24`);
+)]];
+
+[[tc::function(
+thm mk_field8_le255(const term O_n) {
+  thm field8_unfold = apply_conversion(rewrite_conv(THM_LIST(field8_def, get_theorem_by_name("FST"), get_theorem_by_name("SND"))),
+      `field8 (${T3_WORD_TM:(32)word},${O_n:num})`);
+  term shr_part = `word_ushr (${T3_WORD_TM:(32)word}) ${O_n:num}`;
+  thm and_le2 = conjunct2_rule(get_theorem_by_name("VAL_WORD_AND_LE"));
+  thm bound = ispecl_rule(TERM_LIST(shr_part, `word 255 : (32)word`), and_le2);
+  thm val255 = mp_rule(spec_rule(`255`, val_word32_eq), arith_rule(`255 < 4294967296`));
+  thm bound2 = rewrite_rule(THM_LIST(val255), bound);
+  return rewrite_rule(THM_LIST(sym_rule(field8_unfold)), bound2);
+}
+)]];
+
+[[tc::function(
+thm mk_r_bridge(void) {
+  term F0 = dest_eq(concl(field8_bridge_0)).tm1;
+  term F1 = dest_eq(concl(field8_bridge_8)).tm1;
+  term F2 = dest_eq(concl(field8_bridge_16)).tm1;
+  term F3 = dest_eq(concl(field8_bridge_24)).tm1;
+
+  thm le0 = mk_field8_le255(`0`);
+  thm le1 = mk_field8_le255(`8`);
+  thm le2 = mk_field8_le255(`16`);
+  thm le3 = mk_field8_le255(`24`);
+
+  thm s1_rw = apply_conversion(rewrite_conv(THM_LIST(field8_bridge_0, field8_bridge_8)), `${F0:int} + ${F1:int}`);
+  thm s1_add = specl_rule(TERM_LIST(`field8 (${T3_WORD_TM:(32)word},0)`, `field8 (${T3_WORD_TM:(32)word},8)`),
+      get_theorem_by_name("INT_OF_NUM_ADD"));
+  thm s1 = trans_rule(s1_rw, s1_add);
+  thm s1_le = mp_rule(mp_rule(arith_rule(
+      `field8 (${T3_WORD_TM:(32)word},0) <= 255 ==> field8 (${T3_WORD_TM:(32)word},8) <= 255 ==>
+       field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8) <= 4294967295`), le0), le1);
+  thm s1_le_int = eq_mp_rule(sym_rule(specl_rule(TERM_LIST(
+      `field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8)`, `4294967295`),
+      get_theorem_by_name("INT_OF_NUM_LE"))), s1_le);
+  thm s1_ge_int = spec_rule(`field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8)`, get_theorem_by_name("INT_POS"));
+  thm s1_wrap = mp_rule(mp_rule(spec_rule(`${F0:int} + ${F1:int}`, u32_wrap_id),
+      rewrite_rule(THM_LIST(sym_rule(s1)), s1_ge_int)), rewrite_rule(THM_LIST(sym_rule(s1)), s1_le_int));
+  thm s1_wrapped = trans_rule(s1_wrap, s1);
+
+  term U1 = dest_eq(concl(s1_wrapped)).tm1;
+  thm s2_rw = apply_conversion(rewrite_conv(THM_LIST(s1_wrapped, field8_bridge_16)), `${U1:int} + ${F2:int}`);
+  thm s2_add = specl_rule(TERM_LIST(
+      `field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8)`,
+      `field8 (${T3_WORD_TM:(32)word},16)`), get_theorem_by_name("INT_OF_NUM_ADD"));
+  thm s2 = trans_rule(s2_rw, s2_add);
+  thm s2_le = mp_rule(mp_rule(arith_rule(
+      `field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8) <= 510 ==>
+       field8 (${T3_WORD_TM:(32)word},16) <= 255 ==>
+       (field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8)) + field8 (${T3_WORD_TM:(32)word},16) <= 4294967295`),
+      mp_rule(mp_rule(arith_rule(
+        `field8 (${T3_WORD_TM:(32)word},0) <= 255 ==> field8 (${T3_WORD_TM:(32)word},8) <= 255 ==>
+         field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8) <= 510`), le0), le1)), le2);
+  thm s2_le_int = eq_mp_rule(sym_rule(specl_rule(TERM_LIST(
+      `(field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8)) + field8 (${T3_WORD_TM:(32)word},16)`,
+      `4294967295`), get_theorem_by_name("INT_OF_NUM_LE"))), s2_le);
+  thm s2_ge_int = spec_rule(
+      `(field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8)) + field8 (${T3_WORD_TM:(32)word},16)`,
+      get_theorem_by_name("INT_POS"));
+  thm s2_wrap = mp_rule(mp_rule(spec_rule(`${U1:int} + ${F2:int}`, u32_wrap_id),
+      rewrite_rule(THM_LIST(sym_rule(s2)), s2_ge_int)), rewrite_rule(THM_LIST(sym_rule(s2)), s2_le_int));
+  thm s2_wrapped = trans_rule(s2_wrap, s2);
+
+  term U2 = dest_eq(concl(s2_wrapped)).tm1;
+  thm s3_rw = apply_conversion(rewrite_conv(THM_LIST(s2_wrapped, field8_bridge_24)), `${U2:int} + ${F3:int}`);
+  thm s3_add = specl_rule(TERM_LIST(
+      `(field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8)) + field8 (${T3_WORD_TM:(32)word},16)`,
+      `field8 (${T3_WORD_TM:(32)word},24)`), get_theorem_by_name("INT_OF_NUM_ADD"));
+  thm s3 = trans_rule(s3_rw, s3_add);
+
+  thm cwt_at_x = spec_rule(`x:int`, clo_word_theorem);
+  thm reassoc = arith_rule(
+      `((field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8)) + field8 (${T3_WORD_TM:(32)word},16)) + field8 (${T3_WORD_TM:(32)word},24) ==
+       field8 (${T3_WORD_TM:(32)word},0) + field8 (${T3_WORD_TM:(32)word},8) + field8 (${T3_WORD_TM:(32)word},16) + field8 (${T3_WORD_TM:(32)word},24)`);
+  thm reassoc_then_clo = trans_rule(reassoc, cwt_at_x);
+  thm fold_clo = ap_term_rule(`(&):num->int`, reassoc_then_clo);
+  thm s3_clean = trans_rule(s3, fold_clo);
+
+  thm rng = spec_rule(`x:int`, u32_clo_range);
+  thm hic = conjunct2_rule(rng);
+  thm loc = conjunct1_rule(rng);
+  thm not_hi = rewrite_rule(THM_LIST(sym_rule(s3_clean)), hic);
+  thm not_lo = rewrite_rule(THM_LIST(sym_rule(s3_clean)), loc);
+  thm s3_wrap = mp_rule(mp_rule(spec_rule(`${U2:int} + ${F3:int}`, u32_wrap_id), not_lo), not_hi);
+
+  return gen_rule(`x:int`, trans_rule(s3_wrap, s3_clean));
+}
+)]];
+
+[[tc::global(
+thm r_bridge = mk_r_bridge();
+)]];
+
+_Safe unsigned int clo(unsigned int x)
+    [[tc::requires(`emp`)]]
+    [[tc::ensures(`fact(__return == &(u32_clo (x:int)))`)]]
+{
+  unsigned int z = ~x;
+  [[tc::proof(
+    assume_u32_range_st(`x__addr:int`, `x__pre:int`);
+    substitute_st(spec_rule(`x__pre:int`, z_bridge));
+  )]];
+  unsigned int y1 = z | (z >> 1);
+  [[tc::proof(
+    substitute_st(spec_rule(`x__pre:int`, y1_bridge));
+  )]];
+  unsigned int y2 = y1 | (y1 >> 2);
+  [[tc::proof(
+    substitute_st(spec_rule(`x__pre:int`, y2_bridge));
+  )]];
+  unsigned int y3 = y2 | (y2 >> 4);
+  [[tc::proof(
+    substitute_st(spec_rule(`x__pre:int`, y3_bridge));
+  )]];
+  unsigned int y4 = y3 | (y3 >> 8);
+  [[tc::proof(
+    substitute_st(spec_rule(`x__pre:int`, y4_bridge));
+  )]];
+  unsigned int y5 = y4 | (y4 >> 16);
+  [[tc::proof(
+    substitute_st(spec_rule(`x__pre:int`, y5_bridge));
+  )]];
+  unsigned int t = ~y5;
+  [[tc::proof(
+    substitute_st(spec_rule(`x__pre:int`, t_bridge));
+  )]];
+  unsigned int t1 = t - ((t >> 1) & 0x55555555u);
+  [[tc::proof(
+    substitute_st(spec_rule(`x__pre:int`, t1_bridge));
+  )]];
+  unsigned int t2 = (t1 & 0x33333333u) + ((t1 >> 2) & 0x33333333u);
+  [[tc::proof(
+    substitute_st(spec_rule(`x__pre:int`, t2_bridge));
+  )]];
+  unsigned int t3 = (t2 + (t2 >> 4)) & 0x0F0F0F0Fu;
+  [[tc::proof(
+    substitute_st(spec_rule(`x__pre:int`, t3_bridge));
+  )]];
+  unsigned int r = (t3 & 0xFFu) + ((t3 >> 8) & 0xFFu) + ((t3 >> 16) & 0xFFu) + ((t3 >> 24) & 0xFFu);
+  [[tc::proof(
+    substitute_st(spec_rule(`x__pre:int`, r_bridge));
+  )]];
+  return r;
+}

@@ -1,0 +1,38 @@
+// verify_all: expect-error=Cannot derive the precondition of function blk_free
+// Source: SVCOMP `memsafety/960521-1-1.c`.
+#include "userlib_v3/veriftime.th"
+
+[[tc::global(
+static int _blk_token =
+    (new_const("blk_token", `:addr->hprop`), 0);
+
+static int _blk_export =
+    cst_add_const_to_header(`blk_token:addr->hprop`);
+)]];
+
+_Unsafe int *blk_alloc(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`fact(~(__return == 0i))`,
+         `blk_token __return`)))]]
+;
+
+_Unsafe void blk_free(int *p)
+  [[tc::requires(Hconj(TERM_LIST(`fact(~(p == 0i))`,
+          `blk_token p`)))]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Unsafe int mem960521_main(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+  int *a = blk_alloc();
+  int *b = blk_alloc();
+
+  b++;
+
+  blk_free(a);
+  blk_free(b);
+
+  return 0;
+}

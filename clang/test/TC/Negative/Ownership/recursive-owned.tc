@@ -1,0 +1,22 @@
+// RUN: not %clang -fsyntax-only -Wno-nullability-completeness -DCASE_NULL_VERSUS_MOVED %s 2>&1 | FileCheck %s --implicit-check-not="PLEASE submit a bug report" --implicit-check-not="Stack dump" --check-prefix=JOIN
+// JOIN: error: {{.*}}use of moved value:
+// RUN: not %clang -fsyntax-only -Wno-nullability-completeness -DCASE_DOUBLE_FREE_NULL %s 2>&1 | FileCheck %s --implicit-check-not="PLEASE submit a bug report" --implicit-check-not="Stack dump" --check-prefix=NULLFREE
+// NULLFREE: error: {{.*}}invalid cast{{.*}}moved or uninitialized value:
+// RUN: not %clang -fsyntax-only -Wno-nullability-completeness -DCASE_RECURSIVE_DEEP %s 2>&1 | FileCheck %s --implicit-check-not="PLEASE submit a bug report" --implicit-check-not="Stack dump" --check-prefix=RECURSIVE
+// RECURSIVE: error: {{.*}}use of partially moved value:
+// RUN: not %clang -fsyntax-only -Wno-nullability-completeness -DCASE_NESTED_ESCAPE %s 2>&1 | FileCheck %s --implicit-check-not="PLEASE submit a bug report" --implicit-check-not="Stack dump" --check-prefix=NESTED
+// NESTED: error: {{.*}}does not live long enough
+// RUN: not %clang -fsyntax-only -Wno-nullability-completeness -DCASE_BORROW_ESCAPE %s 2>&1 | FileCheck %s --implicit-check-not="PLEASE submit a bug report" --implicit-check-not="Stack dump" --check-prefix=BORROW
+// BORROW: error: {{.*}}does not live long enough
+// RUN: not %clang -fsyntax-only -Wno-nullability-completeness -DCASE_DOUBLE_MOVE %s 2>&1 | FileCheck %s --implicit-check-not="PLEASE submit a bug report" --implicit-check-not="Stack dump" --check-prefix=DOUBLE
+// RUN: not %clang -fsyntax-only -Wno-nullability-completeness -DCASE_LEAK %s 2>&1 | FileCheck %s --implicit-check-not="PLEASE submit a bug report" --implicit-check-not="Stack dump" --check-prefix=LEAK
+// RUN: not %clang -fsyntax-only -Wno-nullability-completeness -DCASE_FREE_CHILD %s 2>&1 | FileCheck %s --implicit-check-not="PLEASE submit a bug report" --implicit-check-not="Stack dump" --check-prefix=CHILD
+// RUN: not %clang -fsyntax-only -Wno-nullability-completeness -DCASE_BRANCH %s 2>&1 | FileCheck %s --implicit-check-not="PLEASE submit a bug report" --implicit-check-not="Stack dump" --check-prefix=BRANCH
+// RUN: not %clang -fsyntax-only -Wno-nullability-completeness -DCASE_DEEP %s 2>&1 | FileCheck %s --implicit-check-not="PLEASE submit a bug report" --implicit-check-not="Stack dump" --check-prefix=DEEP
+// DOUBLE: error: use of moved value:
+// LEAK: error: {{.*}}memory leak
+// CHILD: error: invalid cast
+// BRANCH: error: {{.*}}memory leak
+// DEEP: error: invalid cast{{.*}}moved or uninitialized value:
+#include "../../Inputs/recursive-owned-negative.th"
+int main(void) { return 0; }

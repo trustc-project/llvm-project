@@ -1,0 +1,20 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -O0 -o - -x tc %s | FileCheck %s
+
+// An argument with a side effect is evaluated once: its value feeds both the
+// precondition check and the call itself.
+
+// CHECK: define {{.*}} @main(
+// CHECK-COUNT-1: add nsw i32 %{{.*}}, 1
+// CHECK: call void @__ikos_requires_assert(
+// CHECK: call i32 @f(
+/*@ requires x == 3;
+    ensures \result == x; */
+int f(int x) { return x; }
+
+int main(void) {
+  int arg = 3;
+  int value = f(arg++);
+  //@ assert arg == 4;
+  //@ assert value == 3;
+  return value;
+}

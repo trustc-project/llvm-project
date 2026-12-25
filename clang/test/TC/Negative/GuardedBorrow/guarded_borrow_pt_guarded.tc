@@ -1,0 +1,27 @@
+// RUN: %clang_cc1 -verify %s
+//
+// Direction H covers PT_GUARDED_BY: a borrow of the *pointee* of a guarded
+// pointer field (&_Mut *d->buf / &_Const *d->buf, where buf is PT_GUARDED_BY(L))
+// is bound to L's lock interval. Using it after unlock(L) is rejected.
+
+#define PT_GUARDED_BY(x) __attribute__((pt_guarded_by(x)))
+struct Mutex {} __attribute__((capability("mutex")));
+_Safe void struct Mutex::lock(const struct Mutex *_Borrow this) __attribute__((acquire_capability(*this)));
+_Safe void struct Mutex::unlock(const struct Mutex *_Borrow this) __attribute__((release_capability(*this)));
+struct Data { struct Mutex mu; int *_Owned buf PT_GUARDED_BY(mu); };
+
+// pointee borrow written after unlock
+_Safe void escape_write(struct Data *_Borrow d) {
+    d->mu.lock();
+    int *_Borrow q = &_Mut *d->buf;
+    d->mu.unlock(); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    *q = 1;
+}
+
+// const pointee borrow read after unlock
+_Safe int escape_read(struct Data *_Borrow d) {
+    d->mu.lock();
+    const int *_Borrow q = &_Const *d->buf;
+    d->mu.unlock(); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *q;
+}

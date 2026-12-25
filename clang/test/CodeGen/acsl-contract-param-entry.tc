@@ -1,0 +1,27 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -o - -x tc %s | FileCheck %s
+
+// In a postcondition a parameter denotes its value on entry (Frama-C/EVA treat
+// it as \old(x)), whatever the body does to the parameter afterwards.
+
+// CHECK: define {{.*}} @bump(
+// The entry value is saved before the body increments the parameter...
+// CHECK: store i32 {{.*}}, ptr %acsl.param
+// CHECK: add nsw i32
+// ...and the postcondition reads the saved value, not the incremented one.
+// CHECK: load i32, ptr %acsl.param
+// CHECK: add nsw i32
+// CHECK: icmp eq i32
+// CHECK: call void @__ikos_ensures_assert(
+/*@ ensures \result == x + 1; */
+int bump(int x) { return ++x; }
+
+// CHECK: define {{.*}} @reset(
+// CHECK: store i32 {{.*}}, ptr %acsl.param
+// CHECK: store i32 1, ptr %x.addr
+// CHECK: load i32, ptr %acsl.param
+// CHECK: icmp eq i32 {{.*}}, 1
+// CHECK: call void @__ikos_ensures_assert(
+/*@ ensures x == 1; */
+int reset(int x) { x = 1; return 0; }
+
+int main(void) { return bump(3) + reset(0); }

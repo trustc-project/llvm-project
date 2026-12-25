@@ -1,0 +1,38 @@
+// RUN: %clang_cc1 -verify %s
+
+_Owned struct NotSync {
+_Public:
+  int *raw;
+};
+
+_Owned struct Box<T> {
+_Public:
+  T value;
+};
+
+_Owned struct Holder<T> {
+_Public:
+  static Box<T> state;
+};
+
+Box<T> Holder<T>::state; // expected-error {{program-owned global object `state` must have a _Sync type}}
+
+void instantiate_not_sync(void) {
+  (void)Holder<NotSync>::state; // expected-note {{in instantiation of static data member}}
+}
+
+_Owned struct OwnedPointerBox<T> {
+_Public:
+  T *_Owned _Nullable ptr;
+};
+
+_Owned struct PointerHolder<T> {
+_Public:
+  static OwnedPointerBox<T> state;
+};
+
+OwnedPointerBox<T> PointerHolder<T>::state; // expected-error {{program-owned global object `state` cannot contain an _Owned pointer under shallow-const sharing}}
+
+void instantiate_owned_pointer(void) {
+  (void)PointerHolder<int>::state; // expected-note {{in instantiation of static data member}}
+}

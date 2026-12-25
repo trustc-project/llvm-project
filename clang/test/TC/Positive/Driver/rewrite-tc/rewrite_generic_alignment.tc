@@ -1,0 +1,50 @@
+// RUN: %clang -std=c11 %s -o %t-direct
+// RUN: %t-direct
+// RUN: %clang -std=c11 -rewrite-tc %s -o %t.c
+// RUN: FileCheck --input-file=%t.c %s
+// RUN: %clang -std=c11 -x c %t.c -o %t-rewritten
+// RUN: %t-rewritten
+//
+// The payload types need not be complete where rewritten generic records are
+// emitted. Their instantiated _Alignas attributes must use numeric alignments.
+
+struct Storage<T> {
+  char tag;
+  _Alignas(T) char value[sizeof(T)];
+};
+
+struct Pair<T, E> {
+  char tag;
+  _Alignas(T) char value[sizeof(T)];
+  _Alignas(E) char error[sizeof(E)];
+};
+
+struct Payload64 { char bytes[64]; } __attribute__((aligned(64)));
+struct Payload16 { char bytes[16]; } __attribute__((aligned(16)));
+
+int main(void) {
+  struct Storage<struct Payload64> storage;
+  struct Pair<struct Payload16, struct Payload64> pair;
+  _Alignas(struct Payload64) char local[64];
+  _Alignas(0) int ordinary = 0;
+  if (_Alignof(struct Storage<struct Payload64>) != 64 ||
+      __builtin_offsetof(struct Storage<struct Payload64>, value) % 64 != 0)
+    return 1;
+  if (_Alignof(struct Pair<struct Payload16, struct Payload64>) != 64 ||
+      __builtin_offsetof(struct Pair<struct Payload16, struct Payload64>, value)
+          % 16 != 0 ||
+      __builtin_offsetof(struct Pair<struct Payload16, struct Payload64>, error)
+          % 64 != 0)
+    return 2;
+  if (__alignof__(local) != 64 || __alignof__(ordinary) != __alignof__(int))
+    return 3;
+  return 0;
+}
+
+// CHECK: struct Storage_struct_Payload64 {
+// CHECK: _Alignas(64) char value[64];
+// CHECK: struct Pair_struct_Payload16_struct_Payload64 {
+// CHECK: _Alignas(16) char value[16];
+// CHECK: _Alignas(64) char error[64];
+// CHECK: _Alignas(64) char local[64];
+// CHECK: _Alignas(0) int ordinary = 0;

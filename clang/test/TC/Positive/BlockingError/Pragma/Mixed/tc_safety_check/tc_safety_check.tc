@@ -1,0 +1,30 @@
+// RUN: %clang -Eno-tc-safety-check -rewrite-tc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// expected-no-diagnostics
+
+_Safe int *_Owned _Nonnull safe_malloc(int a);
+_Safe void test1(void) {
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Etc-safety-check"
+    int *_Owned _Nullable p1 = nullptr;
+    int *_Owned _Nonnull p2 = p1;              // nonnull pointer cannot be assigned by nullable pointer
+    int *_Owned _Nullable p3 = safe_malloc(5);
+    int *_Owned _Nonnull p4 = p3;
+    int *_Owned _Nonnull p5 = safe_malloc(5);  // nonnull pointer cannot be assigned by nullable pointer
+    p5 = p1;                                  // use of moved value: `p1`
+    p5 = p3;                                  // memory leak of value: `p5`
+    #pragma GCC diagnostic pop
+}
+
+// CHECK:      int * safe_malloc(int a);
+// CHECK-EMPTY: 
+// CHECK:      void test1(void) {
+// CHECK-NEXT:     int * p1 = 0;
+// CHECK-NEXT:     int * p2 = p1;
+// CHECK-NEXT:     int * p3 = safe_malloc(5);
+// CHECK-NEXT:     int * p4 = p3;
+// CHECK-NEXT:     int * p5 = safe_malloc(5);
+// CHECK-NEXT:     p5 = p1;
+// CHECK-NEXT:     p5 = p3;
+// CHECK-NEXT: }
+// CHECK-EMPTY: 

@@ -1,0 +1,133 @@
+#pragma once
+
+#include "../cstarstd.th"
+
+[[tc::global(
+int _is_lock = (new_const("is_lock", `:addr->hprop->hprop`), 0);
+int _is_lock_hdr = cst_add_const_to_header(`is_lock:addr->hprop->hprop`);
+int _locked = (new_const("locked", `:addr->hprop`), 0);
+int _locked_hdr = cst_add_const_to_header(`locked:addr->hprop`);
+)]];
+
+[[tc::function(
+thm mk_is_lock_frozen_def(void) {
+    thm def = new_fun_definition(
+        `is_lock_frozen (l:addr) (RI:hprop) -|- is_lock l RI`);
+    cst_add_const_to_header(mk_const("is_lock_frozen", `:addr->hprop->hprop`));
+    return def;
+}
+)]];
+
+[[tc::global(
+thm is_lock_frozen_def = mk_is_lock_frozen_def();
+)]];
+
+[[tc::function(
+thm is_lock_frozen_at(const term l, const term ri) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){ri, `RI:hprop`}),
+                     is_lock_frozen_def);
+}
+)]];
+
+[[tc::global(
+thm is_lock_dup = new_axiom(`
+    !(l:addr) (RI:hprop).
+        is_lock l RI |-- is_lock l RI ** is_lock_frozen l RI`);
+
+thm locked_exclusive = new_axiom(`
+    !(l:addr). locked l ** locked l |-- false`);
+
+thm is_lock_iff = new_axiom(`
+    !(l:addr) (I1:hprop) (I2:hprop).
+        (I1 -|- I2) ==> (is_lock l I1 |-- is_lock l I2)`);
+)]];
+
+[[tc::function(
+thm mk_thaw_one_frozen(void) {
+    thm lhs_eq = apply_conversion(
+        rewrite_conv(THM_LIST(is_lock_frozen_def)),
+        `is_lock_frozen (l:addr) (RI:hprop) ** is_lock_frozen l RI`);
+    thm rhs_eq = apply_conversion(
+        rewrite_conv(THM_LIST(is_lock_frozen_def)),
+        `is_lock (l:addr) (RI:hprop) ** is_lock_frozen l RI`);
+    return trans_slrule(eq2ent(lhs_eq), eq2ent(sym_rule(rhs_eq)));
+}
+)]];
+
+[[tc::global(
+thm thaw_one_frozen = mk_thaw_one_frozen();
+)]];
+
+[[tc::function(
+thm thaw_one_frozen_at(const term l, const term ri) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){ri, `RI:hprop`}),
+                     thaw_one_frozen);
+}
+)]];
+
+[[tc::function(
+static term LockHconj(const term_list hconjs) {
+    return list_mk_sl_sep(hconjs);
+}
+)]];
+
+[[tc::function(
+static term LockHdisj(const term_list left, const term_list right) {
+    return mk_sl_or(list_mk_sl_sep(left), list_mk_sl_sep(right));
+}
+)]];
+
+_Safe void mutex_lock(int *_Borrow lk)
+    [[tc::params(`RI:hprop`)]]
+    [[tc::requires(LockHconj(TERM_LIST(`is_lock lk RI`)))]]
+    [[tc::ensures(LockHconj(TERM_LIST(`is_lock lk RI`, `locked lk`, `RI:hprop`)))]]
+;
+
+_Safe void mutex_unlock(int *_Borrow lk)
+    [[tc::params(`RI:hprop`)]]
+    [[tc::requires(LockHconj(TERM_LIST(`is_lock lk RI`, `locked lk`, `RI:hprop`)))]]
+    [[tc::ensures(LockHconj(TERM_LIST(`is_lock lk RI`)))]]
+;
+
+_Safe int mutex_try_lock(int *_Borrow lk)
+    [[tc::params(`RI:hprop`)]]
+    [[tc::requires(LockHconj(TERM_LIST(`is_lock lk RI`)))]]
+    [[tc::ensures(LockHdisj(
+        TERM_LIST(`is_lock lk RI`,
+                  `locked lk`,
+                  `RI:hprop`,
+                  `fact(__return == 1i)`),
+        TERM_LIST(`is_lock lk RI`,
+                  `fact(__return == 0i)`)))]]
+;
+
+_Safe void spinlock_create(int *_Borrow s)
+    [[tc::params(`RI:hprop`)]]
+    [[tc::requires(LockHconj(TERM_LIST(`RI:hprop`)))]]
+    [[tc::ensures(LockHconj(TERM_LIST(`is_lock s RI`)))]]
+;
+
+_Safe void spinlock_lock(int *_Borrow s)
+    [[tc::params(`RI:hprop`)]]
+    [[tc::requires(LockHconj(TERM_LIST(`is_lock s RI`)))]]
+    [[tc::ensures(LockHconj(TERM_LIST(`is_lock s RI`, `locked s`, `RI:hprop`)))]]
+;
+
+_Safe void spinlock_unlock(int *_Borrow s)
+    [[tc::params(`RI:hprop`)]]
+    [[tc::requires(LockHconj(TERM_LIST(`is_lock s RI`, `locked s`, `RI:hprop`)))]]
+    [[tc::ensures(LockHconj(TERM_LIST(`is_lock s RI`)))]]
+;
+
+_Safe void cond_wait(int *_Borrow cv, int *_Borrow lk)
+    [[tc::params(`RI:hprop`)]]
+    [[tc::requires(LockHconj(TERM_LIST(`is_lock lk RI`, `locked lk`, `RI:hprop`)))]]
+    [[tc::ensures(LockHconj(TERM_LIST(`is_lock lk RI`, `locked lk`, `RI:hprop`)))]]
+;
+
+_Safe void cond_signal(int *_Borrow cv)
+    [[tc::requires(LockHconj(TERM_LIST(`emp`)))]]
+    [[tc::ensures(LockHconj(TERM_LIST(`emp`)))]]
+;

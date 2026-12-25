@@ -1,0 +1,21 @@
+// RUN: cp %s %t.tc
+// RUN: not clangd --check=%t.tc 2>&1 | FileCheck %s
+
+#include "missing_spinlock.th"
+
+_Owned struct Account {
+_Public:
+  SpinLock lock;
+  int balance;
+
+  ~Account(Account this) {}
+};
+
+int main(void) {
+  Account alice = {{0}, 1};
+  return 0;
+}
+
+// CHECK: [pp_file_not_found] Line {{[0-9]+}}: 'missing_spinlock.th' file not found
+// CHECK-NOT: isa<> used on a null pointer
+// CHECK: All checks completed

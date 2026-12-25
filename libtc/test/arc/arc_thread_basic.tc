@@ -1,0 +1,39 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include "arc.th"
+#include "thread.th"
+#include "trustc_safety.th"
+#include <assert.h>
+#include <stdio.h>
+
+/* worker 参数:只装一个 Arc<int>(主线程那份的 clone)*/
+_Owned struct Arg {
+_Public:
+    Arc<int> arc;
+};
+
+/* worker:通过 Arc 只读借用拿到共享值,返回它 */
+_Safe int worker(Arg arg) {
+    int v = *arg.arc.deref();
+    /* arg.arc 在此 drop,strong count 减 1 */
+    return v;
+}
+
+_Safe int main(void) {
+    Arc<int> a = Arc<int>::new(42);
+
+    /* 把一个 clone 交给 worker 线程 */
+    Thread<Arg, int> t =
+        result_unwrap(Thread<Arg, int>::new(worker, (Arg){ .arc = a.clone() }));
+
+    int r = result_unwrap(t.join());
+    _Unsafe { assert(r == 42); }
+
+    /* worker 的 clone 已 drop,只剩主线程这一份 */
+    _Unsafe { assert(a.strong_ref_count() == 1); }
+
+    _Unsafe { printf("arc_thread_basic passed (r=%d, strong=%u)\n", r, a.strong_ref_count()); }
+    return 0;
+}

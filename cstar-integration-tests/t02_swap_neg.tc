@@ -1,0 +1,50 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t02_swap_pos.tc: in swap, `  unsigned int t = *a_addr;` is mutated to
+// `  unsigned int t = *b_addr;`, so loads the temp from the wrong cell, so both cells end up holding b.
+#include "userlib_v1/common.th"
+
+_Safe void swap(unsigned int *_Borrow a_addr, unsigned int *_Borrow b_addr)
+    [[tc::params(`a:int`, `b:int`)]]
+    [[tc::requires(`data_at a_addr Tuint a ** data_at b_addr Tuint b`)]]
+    [[tc::ensures(`data_at a_addr Tuint b ** data_at b_addr Tuint a`)]]
+{
+  unsigned int t = *b_addr;
+  *a_addr = *b_addr;
+  *b_addr = t;
+}
+
+_Safe void swap_words(unsigned int *_Borrow a_addr, unsigned int *_Borrow b_addr)
+    [[tc::params(`a:int`, `b:int`)]]
+    [[tc::requires(`data_at a_addr Tuint a ** data_at b_addr Tuint b`)]]
+    [[tc::ensures(`data_at a_addr Tuint b ** data_at b_addr Tuint a`)]]
+{
+  unsigned int t = *a_addr;
+  *a_addr = *b_addr;
+  *b_addr = t;
+}
+
+struct singleton_foo {
+  unsigned int singleField;
+};
+
+[[tc::global(
+static int _singleton_foo =
+    (new_const("Tsingleton_foo", `:struct_name`), 0);
+static int _single_field =
+    (new_const("FsingleField", `:field`), 0);
+)]];
+
+_Safe void swap_singleField(struct singleton_foo *_Borrow p, struct singleton_foo *_Borrow q)
+    [[tc::params(`p_value:int`, `q_value:int`)]]
+    [[tc::requires(
+      `data_at (field_addr p Tsingleton_foo FsingleField) Tuint p_value **
+       data_at (field_addr q Tsingleton_foo FsingleField) Tuint q_value`)]]
+    [[tc::ensures(
+      `data_at (field_addr p Tsingleton_foo FsingleField) Tuint q_value **
+       data_at (field_addr q Tsingleton_foo FsingleField) Tuint p_value`)]]
+{
+  unsigned int tmp = p->singleField;
+  p->singleField = q->singleField;
+  q->singleField = tmp;
+}

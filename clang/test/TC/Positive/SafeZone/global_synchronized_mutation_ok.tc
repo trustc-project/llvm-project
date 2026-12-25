@@ -1,0 +1,76 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+#define PT_GUARDED_BY(x) __attribute__((pt_guarded_by(x)))
+#define EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
+
+_Owned struct Mutex {
+_Public:
+  int state;
+} __attribute__((capability("mutex")));
+
+_Safe void Mutex::lock(const This *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void Mutex::unlock(const This *_Borrow this)
+    __attribute__((release_capability(*this)));
+
+Mutex GLOBAL_MUTEX = { .state = 0 };
+int GUARDED_GLOBAL GUARDED_BY(GLOBAL_MUTEX);
+_Atomic(int) ATOMIC_GLOBAL;
+_Thread_local int TLS_GLOBAL;
+
+struct Nested {
+  int value;
+};
+
+struct Data {
+  int guarded GUARDED_BY(GLOBAL_MUTEX);
+  struct Nested nested GUARDED_BY(GLOBAL_MUTEX);
+};
+
+struct Data GLOBAL_DATA;
+
+void free(void *);
+
+_Owned struct PointerState {
+_Public:
+  int *_Owned pointee PT_GUARDED_BY(GLOBAL_MUTEX);
+  int *_Owned pointer_value GUARDED_BY(GLOBAL_MUTEX);
+  ~PointerState(PointerState this) {
+    free(__move_to_raw(this.pointee));
+    free(__move_to_raw(this.pointer_value));
+  }
+} __attribute__((tc_unsafe_sync));
+
+PointerState GLOBAL_POINTERS = {
+  .pointee = nullptr,
+  .pointer_value = nullptr,
+};
+
+_Owned struct Cell {
+_Public:
+  int value;
+};
+
+_Safe void Cell::set(This *_Borrow this, int value) {
+  this->value = value;
+}
+
+Cell GUARDED_CELL GUARDED_BY(GLOBAL_MUTEX);
+
+_Safe void synchronized_global_writes_are_allowed(void)
+    EXCLUDES(GLOBAL_MUTEX) {
+  GLOBAL_MUTEX.lock();
+  GUARDED_GLOBAL++;
+  GLOBAL_DATA.guarded = 1;
+  GLOBAL_DATA.nested.value = 2;
+  *GLOBAL_POINTERS.pointee = 3;
+  GUARDED_CELL.set(4);
+  int *_Borrow p = &_Mut GUARDED_GLOBAL;
+  *p = 5;
+  GLOBAL_MUTEX.unlock();
+
+  ATOMIC_GLOBAL = 1;
+  TLS_GLOBAL++;
+}

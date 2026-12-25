@@ -1,0 +1,26 @@
+// RUN: %clang_cc1 -verify %s
+
+_Owned struct NotSync {
+_Public:
+  int *raw;
+};
+
+NotSync global_not_sync = { .raw = 0 }; // expected-error {{program-owned global object `global_not_sync` must have a _Sync type; `'_Owned struct NotSync'` is not _Sync}}
+
+void local_static_not_sync(void) {
+  static NotSync local = { .raw = 0 }; // expected-error {{program-owned global object `local` must have a _Sync type; `'_Owned struct NotSync'` is not _Sync}}
+}
+
+_Unsafe void free(void *ptr);
+
+_Owned struct OwnedPointerState {
+_Public:
+  int *_Owned _Nullable ptr;
+  ~OwnedPointerState(OwnedPointerState this) {
+    _Unsafe { free(__move_to_raw(this.ptr)); }
+  }
+};
+
+// A shared borrow is shallow-const today, so allowing this type in static
+// storage would let multiple threads mutate *ptr through the same global.
+OwnedPointerState global_owned_pointer = { .ptr = nullptr }; // expected-error {{program-owned global object `global_owned_pointer` cannot contain an _Owned pointer under shallow-const sharing}}

@@ -1,0 +1,201 @@
+#ifndef TC_THREAD_H
+#define TC_THREAD_H
+
+// ============================================================================
+// Thread<A, R> — 泛型线程(封装 pthread),按值接口
+//
+//   - new(func, arg):func 是 R(A) 的普通函数指针,arg 按值移交给 worker。
+//   - join():阻塞取回 worker 的返回值 R(消费句柄)。
+//   - 析构:未 join 的 Thread 离开作用域时 pthread_detach(不阻塞主线程);
+//     返回值 R 由 worker 与句柄经原子引用计数,最后释放方回收(不泄漏)。
+//
+// 类型形参约束(_Requires(__is_send(...))):A、R 必须 _Send。
+// 借用安全:借用类型非 _Send,无法跨线程 => detach 不会悬垂。
+// ============================================================================
+
+#include <errno.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <stdatomic.h>
+#include "sync/send_sync.th"
+#include "result/result.th"
+
+// 共享结果块:worker 与句柄各持一份引用(refcnt 初始 2)。
+// box 存放 worker 装箱的返回值 R(raw R*),未完成/已消费时为 NULL。
+struct __ThreadBlk {
+    atomic_uint refcnt;
+    void *box;
+};
+
+// 原子减一份引用;返回 1 表示本次是最后一个引用(调用方负责 drop box + free 块)。
+// 非模板(不涉及 R),R 相关的 drop 在已知 R 的调用点内联完成。
+int __blk_dec(struct __ThreadBlk *blk) {
+    _Unsafe {
+        if (atomic_fetch_sub_explicit(&blk->refcnt, 1u, memory_order_release) == 1u) {
+            atomic_thread_fence(memory_order_acquire);
+            return 1;
+        }
+        return 0;
+    }
+}
+
+void __thread_drop_box<T>(void *box) {
+    _Unsafe {
+        if (box != NULL) {
+            T *_Owned bp = __take_from_raw((T *)box);
+            _TC_UNUSED T bv = *bp;
+            safe_free((void *_Owned)bp);
+        }
+    }
+}
+
+void __thread_release_blk<R>(struct __ThreadBlk *blk) {
+    _Unsafe {
+        if (blk != NULL && __blk_dec(blk) == 1) {
+            __thread_drop_box<R>(blk->box);
+            free(blk);
+        }
+    }
+}
+
+int __thread_detach_released(int rc) {
+    return rc == 0 || rc == EINVAL || rc == ESRCH;
+}
+
+int __thread_detach_and_release<R>(pthread_t id, struct __ThreadBlk *blk) {
+    _Unsafe {
+        int rc = pthread_detach(id);
+        if (__thread_detach_released(rc)) {
+            __thread_release_blk<R>(blk);
+        }
+        return rc;
+    }
+}
+
+// 内部包裹:全 trivial 字段(函数指针 + arg 盒子 + 结果块裸指针)→ 非 _Owned
+struct __ThreadPkt<A, R> {
+    R (*func)(A);
+    void *argbox;
+    void *blk;
+};
+
+// trampoline:pthread 要求 void*(void*);不加 _Safe 限定以便取模板实例地址
+void *__thread_tramp<A, R>(void *raw) {
+    _Unsafe {
+        __ThreadPkt<A, R> *pk = (__ThreadPkt<A, R> *)raw;
+        R (*func)(A) = pk->func;
+        void *argraw = pk->argbox;
+        struct __ThreadBlk *blk = (struct __ThreadBlk *)pk->blk;
+        free(pk);
+        A *_Owned ap = __take_from_raw((A *)argraw);
+        A arg = *ap;
+        safe_free((void *_Owned)ap);
+        R r = func(arg);
+        R *_Owned rp = safe_malloc(r);
+        blk->box = __move_to_raw(rp);
+        __thread_release_blk<R>(blk);               // worker 是最后引用 => 自己回收
+        return NULL;
+    }
+}
+
+_Owned struct Thread<A, R> {
+_Public:
+    pthread_t id;              // 0 表示未创建 / 已被 join 消费
+    void *blk;                 // 指向 __ThreadBlk(共享结果块)
+
+    ~Thread(Thread<A, R> this) {
+        if (this.id != 0 && this.blk != NULL) {
+            _Unsafe {
+                struct __ThreadBlk *blk = (struct __ThreadBlk *)this.blk;
+                (void)__thread_detach_and_release<R>(this.id, blk);
+            }
+        }
+    }
+};
+
+_Safe Result<Thread<A, R>, int>
+Thread<A, R>::new(R (*func)(A), A arg)
+    _Requires(__is_send(A), __is_send(R)) {
+    Thread<A, R> t = {0};
+    int rc = 0;
+    _Unsafe {
+        struct __ThreadBlk *blk =
+            (struct __ThreadBlk *)malloc(sizeof(struct __ThreadBlk));
+        if (blk == NULL) {
+            rc = ENOMEM;
+        } else {
+            atomic_init(&blk->refcnt, 2u);
+            blk->box = NULL;
+            A *_Owned ap = safe_malloc(arg);
+            void *argraw = (void *)__move_to_raw(ap);
+            __ThreadPkt<A, R> *pk =
+                (__ThreadPkt<A, R> *)malloc(sizeof(__ThreadPkt<A, R>));
+            if (pk == NULL) {
+                __thread_drop_box<A>(argraw);
+                free(blk);
+                rc = ENOMEM;
+            } else {
+                pk->func = func;
+                pk->argbox = argraw;
+                pk->blk = (void *)blk;
+                rc = pthread_create(&t.id, NULL,
+                                    (void *(*)(void *))(&__thread_tramp<A, R>),
+                                    (void *)pk);
+                if (rc != 0) {
+                    __thread_drop_box<A>(pk->argbox);
+                    free(pk);
+                    free(blk);
+                    t.id = 0;
+                } else {
+                    t.blk = (void *)blk;
+                }
+            }
+        }
+    }
+    if (rc != 0) {
+        return Result<Thread<A, R>, int>::Err(rc);
+    }
+    return Result<Thread<A, R>, int>::Ok(t);
+}
+
+// detach():显式分离线程,消费句柄;线程在后台跑完后自行回收资源。
+// 等价于让句柄析构(析构默认就 detach),只是把意图写明、并阻止之后再 join。
+_Safe void Thread<A, R>::detach(This this) {
+    _Unsafe {
+        struct __ThreadBlk *blk = (struct __ThreadBlk *)this.blk;
+        if (this.id != 0 && blk != NULL) {
+            int rc = __thread_detach_and_release<R>(this.id, blk);
+            if (!__thread_detach_released(rc)) {
+                return;
+            }
+        }
+        this.id = 0;          // 让尾随析构 no-op
+        this.blk = NULL;      // 防尾随析构再次 dec 同一块
+    }
+}
+
+_Safe Result<R, int> Thread<A, R>::join(This this) {
+    _Unsafe {
+        struct __ThreadBlk *blk = (struct __ThreadBlk *)this.blk;
+        if (this.id == 0 || blk == NULL) {
+            this.id = 0;
+            this.blk = NULL;
+            __thread_release_blk<R>(blk);
+            return Result<R, int>::Err(EINVAL);
+        }
+        int rc = pthread_join(this.id, NULL);
+        if (rc != 0) {
+            return Result<R, int>::Err(rc);
+        }
+        this.id = 0;          // 关键:join 已亲自回收,置 0 让尾随析构(this 形参出栈)no-op
+        this.blk = NULL;      // 防尾随析构再次 __blk_dec 同一块
+        R *_Owned rp = __take_from_raw((R *)blk->box);   // worker 已完成
+        R val = *rp;
+        safe_free((void *_Owned)rp);
+        blk->box = NULL;                                 // 已消费
+        __thread_release_blk<R>(blk);
+        return Result<R, int>::Ok(val);
+    }
+}
+
+#endif /* TC_THREAD_H */

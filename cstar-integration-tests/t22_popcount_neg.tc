@@ -1,0 +1,336 @@
+// verify_all: expect-error=Requested terms are not an alpha-equivalent sub-multiset of the source terms
+//
+// Negative control for t22_popcount_pos.tc: in popcount, `count = count + 1;` is mutated to
+// `count = count + 2;`, so counts each cleared bit twice, so the `assume_u32_range_st` bridge for count+1 no longer matches the heap value.
+#include "userlib_v1/common.th"
+#include "operational/operational.th"
+#include "operational/proof_patterns.th"
+#include "userlib_v1/bits.th"
+
+[[tc::global(
+thm u32_popcount_def = new_fun_definition(
+    `u32_popcount (x:int) : num = word_popcount (word (num_of_int x) : (32)word)`);
+int _e_u32_popcount = cst_add_const_to_header(`u32_popcount:int->num`);
+)]];
+
+[[tc::function(
+thm mk_word_ctz_bit_set(void) {
+  thm hnz = assume_rule(`~((w:(32)word)==word 0)`);
+  thm hlt = eq_mp_rule(sym_rule(ispecl_rule(TERM_LIST(`w:(32)word`), get_theorem_by_name("WORD_CTZ_LT_DIMINDEX"))), hnz);
+  thm uniq = mp_rule(
+      ispecl_rule(TERM_LIST(`w:(32)word`, `word_ctz (w:(32)word)`), get_theorem_by_name("WORD_CTZ_UNIQUE")),
+      hlt);
+  thm rhs = eq_mp_rule(uniq, refl_rule(`word_ctz (w:(32)word)`));
+  thm bitm = conjunct1_rule(rhs);
+  return gen_rule(`w:(32)word`, disch_rule(`~((w:(32)word)==word 0)`, bitm));
+}
+)]];
+
+[[tc::global(
+thm word_ctz_bit_set = mk_word_ctz_bit_set();
+)]];
+
+[[tc::function(
+thm mk_bits_of_word_decr(void) {
+  gnode root = gnode_new_with_ccl(
+      `!w:(32)word. ~(w==word 0) ==>
+         bits_of_word (word_and w (word_sub w (word 1))) ==
+         bits_of_word w DELETE word_ctz w`);
+  gnode n1 = GEN_TAC(root, "w");
+  gnode n2 = DISCH_TAC(n1, "Hnz");
+  gnode n3 = CONV_TAC(n2, rewrite_conv(THM_LIST(get_theorem_by_name("EXTENSION"))));
+  gnode n4 = GEN_TAC(n3, "i");
+  gnode n5 = CONV_TAC(n4, rewrite_conv(THM_LIST(
+      get_theorem_by_name("IN_BITS_OF_WORD"),
+      get_theorem_by_name("IN_DELETE"),
+      get_theorem_by_name("BIT_WORD_AND_SUB_1"))));
+  gnode_list n6s = EQ_TAC(n5);
+  gnode n6a = n6s[0];
+  gnode n6b = n6s[1];
+
+  gnode n7a = DISCH_TAC(n6a, "H");
+  gnode n8a = ASMP_CONJ_TAC(n7a, "H", "Hbit", "Hex");
+  gnode_list n9a = CONJ_TAC(n8a);
+  ACCEPT_TAC(n9a[0], assume_rule(`bit (i:num) (w:(32)word)`));
+  gnode n10a = ASMP_EXISTS_TAC(n9a[1], "Hex", "j");
+  gnode n11a = ASMP_CONJ_TAC(n10a, "Hex", "Hji", "Hbj");
+  thm hbj_a = assume_rule(`bit (j:num) (w:(32)word)`);
+  thm hji_a = assume_rule(`(j:num) < (i:num)`);
+  thm lb_a = mp_rule(ispecl_rule(TERM_LIST(`w:(32)word`, `j:num`), get_theorem_by_name("WORD_CTZ_LBOUND")), hbj_a);
+  thm final_a = mp_rule(mp_rule(
+      arith_rule(`word_ctz (w:(32)word) <= j ==> j < i ==> ~(i == word_ctz w)`),
+      lb_a), hji_a);
+  ACCEPT_TAC(n11a, final_a);
+
+  gnode n7b = DISCH_TAC(n6b, "H");
+  gnode n8b = ASMP_CONJ_TAC(n7b, "H", "Hbit", "Hne");
+  gnode_list n9b = CONJ_TAC(n8b);
+  ACCEPT_TAC(n9b[0], assume_rule(`bit (i:num) (w:(32)word)`));
+  thm hbit_b = assume_rule(`bit (i:num) (w:(32)word)`);
+  thm hne_b = assume_rule(`~((i:num) == word_ctz (w:(32)word))`);
+  thm hnz_b = assume_rule(`~((w:(32)word)==word 0)`);
+  thm bitm_b = mp_rule(spec_rule(`w:(32)word`, word_ctz_bit_set), hnz_b);
+  thm lb_b = mp_rule(ispecl_rule(TERM_LIST(`w:(32)word`, `i:num`), get_theorem_by_name("WORD_CTZ_LBOUND")), hbit_b);
+  thm ltw_b = mp_rule(mp_rule(
+      arith_rule(`word_ctz (w:(32)word) <= i ==> ~(i==word_ctz w) ==> word_ctz w < i`),
+      lb_b), hne_b);
+  thm wit_b = conj_rule(ltw_b, bitm_b);
+  thm ex_b = exists_rule(`exists j:num. j<i && bit j (w:(32)word)`, `word_ctz (w:(32)word)`, wit_b);
+  ACCEPT_TAC(n9b[1], ex_b);
+
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm bits_of_word_decr = mk_bits_of_word_decr();
+)]];
+
+[[tc::function(
+thm mk_popcount_decr_lemma(void) {
+  thm hw = assume_rule(`~((w:(32)word)==word 0)`);
+  thm hbits_eq = mp_rule(spec_rule(`w:(32)word`, bits_of_word_decr), hw);
+  thm hbitm = mp_rule(spec_rule(`w:(32)word`, word_ctz_bit_set), hw);
+  thm hmem_iff = ispecl_rule(TERM_LIST(`w:(32)word`, `word_ctz (w:(32)word)`), get_theorem_by_name("IN_BITS_OF_WORD"));
+  thm hmem = eq_mp_rule(sym_rule(hmem_iff), hbitm);
+  thm hfin = ispecl_rule(TERM_LIST(`w:(32)word`), get_theorem_by_name("FINITE_BITS_OF_WORD"));
+  thm hcard_del = mp_rule(ispecl_rule(TERM_LIST(`word_ctz (w:(32)word)`, `bits_of_word (w:(32)word)`), get_theorem_by_name("CARD_DELETE")), hfin);
+  thm hcard_del_r = rewrite_rule(THM_LIST(eqt_intro_rule(hmem)), hcard_del);
+  thm hcard_lhs = trans_rule(ap_term_rule(`CARD:(num->bool)->num`, hbits_eq), hcard_del_r);
+  thm wp_and = ispecl_rule(TERM_LIST(`word_and (w:(32)word) (word_sub w (word 1))`), get_theorem_by_name("word_popcount"));
+  thm wp_w = ispecl_rule(TERM_LIST(`w:(32)word`), get_theorem_by_name("word_popcount"));
+  thm step1 = trans_rule(wp_and, hcard_lhs);
+  thm step2 = rewrite_rule(THM_LIST(sym_rule(wp_w)), step1);
+  return gen_rule(`w:(32)word`, disch_rule(`~((w:(32)word)==word 0)`, step2));
+}
+)]];
+
+[[tc::global(
+thm popcount_decr_lemma = mk_popcount_decr_lemma();
+)]];
+
+[[tc::function(
+thm mk_u32_word_ne0(void) {
+  thm hv0 = assume_rule(`0i <= (v:int)`);
+  thm hv1 = assume_rule(`(v:int) <= 4294967295i`);
+  thm hvnz = assume_rule(`~((v:int) == 0i)`);
+  thm_list intfv = mk_u32_int_facts(`v:int`);
+  thm f4v = intfv[1];
+  thm_list wfv = mk_u32_word_facts(`v:int`);
+  thm f6v = wfv[0];
+
+  thm hc = assume_rule(`word (num_of_int (v:int)) : (32)word == word 0`);
+  thm hval0_iff = ispecl_rule(TERM_LIST(`word (num_of_int (v:int)):(32)word`), get_theorem_by_name("VAL_EQ_0"));
+  thm hval0_true = eq_mp_rule(sym_rule(hval0_iff), hc);
+  thm hnum_eq0 = trans_rule(sym_rule(f6v), hval0_true);
+  thm hnum_eq0_lift = ap_term_rule(`(&):num->int`, hnum_eq0);
+  thm hv_eq0 = trans_rule(sym_rule(f4v), hnum_eq0_lift);
+  thm hfalse = eq_mp_rule(eqf_intro_rule(hvnz), hv_eq0);
+  thm hne0 = not_intro_rule(`word (num_of_int (v:int)) : (32)word == word 0`, hfalse);
+
+  return gen_rule(`v:int`, disch_rule(`0i<=(v:int)`,
+      disch_rule(`(v:int)<=4294967295i`, disch_rule(`~((v:int)==0i)`, hne0))));
+}
+)]];
+
+[[tc::global(
+thm u32_word_ne0 = mk_u32_word_ne0();
+)]];
+
+[[tc::function(
+thm mk_u32_popcount_decr(void) {
+  thm hxv0 = assume_rule(`0i <= (v:int)`);
+  thm hxv1 = assume_rule(`(v:int) <= 4294967295i`);
+  thm hxvnz = assume_rule(`~((v:int) == 0i)`);
+  thm_list intfx = mk_u32_int_facts(`v:int`);
+  thm f4x = intfx[1];
+
+  thm hxvge1 = mp_rule(mp_rule(int_arith_rule(
+      `0i<=(v:int) ==> ~(v==0i) ==> 1i<=v`), hxv0), hxvnz);
+  thm hxvm1_ge0 = mp_rule(int_arith_rule(`1i<=(v:int) ==> 0i<=v-1i`), hxvge1);
+  thm hxvm1_le = mp_rule(int_arith_rule(`(v:int)<=4294967295i ==> v-1i<=4294967295i`), hxv1);
+  thm hnge1_int = mp_rule(mp_rule(int_arith_rule(
+      `&(num_of_int (v:int)) == v ==> 1i<=v ==> 1i <= &(num_of_int v)`), f4x), hxvge1);
+  thm le_iff = spec_rule(`num_of_int (v:int)`, spec_rule(`1`, get_theorem_by_name("INT_OF_NUM_LE")));
+  thm hnge1 = eq_mp_rule(le_iff, hnge1_int);
+  thm isub = mp_rule(specl_rule(TERM_LIST(`1`, `num_of_int (v:int)`), get_theorem_by_name("INT_OF_NUM_SUB")), hnge1);
+  thm rhs_eq2 = sym_rule(rewrite_rule(THM_LIST(f4x), isub));
+  thm lhs_eq = mp_rule(spec_rule(`(v:int)-1i`, get_theorem_by_name("INT_OF_NUM_OF_INT")), hxvm1_ge0);
+  thm both_eq = trans_rule(lhs_eq, sym_rule(rhs_eq2));
+  thm eq_iff = specl_rule(TERM_LIST(`num_of_int ((v:int)-1i)`, `num_of_int (v:int) - 1`), get_theorem_by_name("INT_OF_NUM_EQ"));
+  thm num_sub_eq = eq_mp_rule(eq_iff, both_eq);
+
+  thm wsub_at = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("WORD_SUB"))),
+      `word (num_of_int (v:int) - 1) : (32)word`);
+  thm wsub_collapsed = rewrite_rule(THM_LIST(eqt_intro_rule(hnge1)), wsub_at);
+  thm word_num_sub1 = trans_rule(ap_term_rule(`word:num->(32)word`, num_sub_eq), wsub_collapsed);
+
+  thm iword_xv_ir = mp_rule(mp_rule(spec_rule(`v:int`, iword_in_range), hxv0), hxv1);
+  thm iword_xvm1_ir = mp_rule(mp_rule(spec_rule(`(v:int)-1i`, iword_in_range), hxvm1_ge0), hxvm1_le);
+
+  thm step_a = apply_conversion(rewrite_conv(THM_LIST(
+      get_theorem_by_name("u32_and_def"))), `u32_and (v:int) (v - 1i)`);
+
+  thm step_b = rewrite_rule(THM_LIST(iword_xv_ir, iword_xvm1_ir), step_a);
+  thm step_c = ap_term_rule(`num_of_int:int->num`, step_b);
+  thm step_d = rewrite_rule(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM")), step_c);
+  thm step_e = ap_term_rule(`word:num->(32)word`, step_d);
+  thm word_val_eq = ispecl_rule(TERM_LIST(
+      `word_and (word (num_of_int (v:int)):(32)word) (word (num_of_int ((v:int)-1i)))`),
+      get_theorem_by_name("WORD_VAL"));
+  thm step_f = trans_rule(step_e, word_val_eq);
+  thm step_g = rewrite_rule(THM_LIST(word_num_sub1), step_f);
+
+  thm step_h = ap_term_rule(`word_popcount:(32)word->num`, step_g);
+
+  thm hxv_word_ne0 = mp_rule(mp_rule(mp_rule(spec_rule(`v:int`, u32_word_ne0), hxv0), hxv1), hxvnz);
+  thm hdecr = mp_rule(spec_rule(`word (num_of_int (v:int)):(32)word`, popcount_decr_lemma), hxv_word_ne0);
+  thm step_i = trans_rule(step_h, hdecr);
+  thm final_bridge = rewrite_rule(THM_LIST(sym_rule(u32_popcount_def)), step_i);
+
+  return gen_rule(`v:int`, disch_rule(`0i<=(v:int)`,
+      disch_rule(`(v:int)<=4294967295i`, disch_rule(`~((v:int)==0i)`, final_bridge))));
+}
+)]];
+
+[[tc::global(
+thm u32_popcount_decr = mk_u32_popcount_decr();
+)]];
+
+[[tc::function(
+thm mk_u32_popcount_pos(void) {
+  thm hv0 = assume_rule(`0i <= (v:int)`);
+  thm hv1 = assume_rule(`(v:int) <= 4294967295i`);
+  thm hvnz = assume_rule(`~((v:int) == 0i)`);
+  thm hne_w = mp_rule(mp_rule(mp_rule(spec_rule(`v:int`, u32_word_ne0), hv0), hv1), hvnz);
+
+  thm hc = assume_rule(`u32_popcount (v:int) == 0`);
+  thm hc_unfold = rewrite_rule(THM_LIST(u32_popcount_def), hc);
+  thm eq0_iff = ispecl_rule(TERM_LIST(`word (num_of_int (v:int)):(32)word`), get_theorem_by_name("WORD_POPCOUNT_EQ_0"));
+  thm hw0 = eq_mp_rule(eq0_iff, hc_unfold);
+  thm hfalse = not_elim_rule(hne_w, hw0);
+  thm hne_pc = not_intro_rule(`u32_popcount (v:int) == 0`, hfalse);
+  thm hge1 = mp_rule(arith_rule(`~(u32_popcount (v:int) == 0) ==> 1 <= u32_popcount v`), hne_pc);
+
+  return gen_rule(`v:int`, disch_rule(`0i<=(v:int)`,
+      disch_rule(`(v:int)<=4294967295i`, disch_rule(`~((v:int)==0i)`, hge1))));
+}
+)]];
+
+[[tc::global(
+thm u32_popcount_pos = mk_u32_popcount_pos();
+)]];
+
+[[tc::function(
+thm mk_popcount_loop_step(void) {
+  thm hxv0 = assume_rule(`0i <= (xv:int)`);
+  thm hxv1 = assume_rule(`(xv:int) <= 4294967295i`);
+  thm hxvnz = assume_rule(`~((xv:int) == 0i)`);
+  thm hcv0 = assume_rule(`0i <= (countv:int)`);
+  thm hcv32 = assume_rule(`(countv:int) <= 32i`);
+  thm heq = assume_rule(`(countv:int) + &(u32_popcount (xv:int)) == &(u32_popcount (x0:int))`);
+
+  thm hdecr = mp_rule(mp_rule(mp_rule(
+      spec_rule(`xv:int`, u32_popcount_decr), hxv0), hxv1), hxvnz);
+  thm hpos = mp_rule(mp_rule(mp_rule(
+      spec_rule(`xv:int`, u32_popcount_pos), hxv0), hxv1), hxvnz);
+  thm hbound_w = ispecl_rule(TERM_LIST(`word (num_of_int (x0:int)):(32)word`), get_theorem_by_name("WORD_POPCOUNT_BOUND"));
+  thm hbound_w2 = rewrite_rule(THM_LIST(get_theorem_by_name("DIMINDEX_32")), hbound_w);
+  thm hbound = rewrite_rule(THM_LIST(sym_rule(u32_popcount_def)), hbound_w2);
+
+  thm isub_pc = mp_rule(specl_rule(TERM_LIST(`1`, `u32_popcount (xv:int)`), get_theorem_by_name("INT_OF_NUM_SUB")), hpos);
+  thm hdecr_lift = ap_term_rule(`(&):num->int`, hdecr);
+  thm hdecr_int = trans_rule(hdecr_lift, sym_rule(isub_pc));
+
+  thm hpos_iff = spec_rule(`u32_popcount (xv:int)`, spec_rule(`1`, get_theorem_by_name("INT_OF_NUM_LE")));
+  thm hpos_int = eq_mp_rule(sym_rule(hpos_iff), hpos);
+
+  thm hbound_iff = spec_rule(`32`, spec_rule(`u32_popcount (x0:int)`, get_theorem_by_name("INT_OF_NUM_LE")));
+  thm hbound_int = eq_mp_rule(sym_rule(hbound_iff), hbound);
+
+  thm fact5 = mp_rule(mp_rule(int_arith_rule(
+      `&(u32_popcount (u32_and (xv:int) (xv-1i))) == &(u32_popcount xv) - 1i
+       ==> (countv:int) + &(u32_popcount xv) == &(u32_popcount (x0:int))
+       ==> (countv + 1i) + &(u32_popcount (u32_and xv (xv-1i))) == &(u32_popcount x0)`),
+      hdecr_int), heq);
+
+  thm fact4 = mp_rule(mp_rule(mp_rule(int_arith_rule(
+      `(countv:int) + &(u32_popcount (xv:int)) == &(u32_popcount (x0:int))
+       ==> 1i <= &(u32_popcount xv)
+       ==> &(u32_popcount (x0:int)) <= 32i
+       ==> countv + 1i <= 32i`),
+      heq), hpos_int), hbound_int);
+
+  thm bundle = conj_rule(fact5, fact4);
+  return gen_rule(`x0:int`, gen_rule(`xv:int`, gen_rule(`countv:int`,
+      disch_rule(`0i<=(xv:int)`,
+        disch_rule(`(xv:int)<=4294967295i`,
+          disch_rule(`~((xv:int)==0i)`,
+            disch_rule(`0i<=(countv:int)`,
+              disch_rule(`(countv:int)<=32i`,
+                disch_rule(`(countv:int) + &(u32_popcount (xv:int)) == &(u32_popcount (x0:int))`,
+                  bundle)))))))));
+}
+)]];
+
+[[tc::global(
+thm popcount_loop_step = mk_popcount_loop_step();
+)]];
+
+_Unsafe unsigned int popcount(unsigned int x)
+    [[tc::requires(`emp`)]]
+    [[tc::ensures(`fact(__return == &(u32_popcount (x:int)))`)]]
+{
+  unsigned int count = 0;
+  [[tc::proof(
+    assume_u32_range_st(`x__addr:int`, `x__pre:int`);
+    thm heq = int_arith_rule(`0i + &(u32_popcount (x__pre:int)) == &(u32_popcount (x__pre:int))`);
+    thm hcv0 = int_arith_rule(`0i<=0i`);
+    thm hcv32 = int_arith_rule(`0i<=32i`);
+    add_facts_st(THM_LIST(heq, hcv0, hcv32));
+  )]];
+  while (x != 0)
+      [[tc::invariant(`exists xv countv.
+                          data_at x__addr Tuint xv **
+                          data_at count__addr Tuint countv **
+                          fact(0i<=xv) ** fact(xv<=4294967295i) **
+                          fact(0i<=countv) ** fact(countv<=32i) **
+                          fact(countv + &(u32_popcount xv) == &(u32_popcount (x__pre:int)))`)]]
+  {
+    x = x & (x - 1);
+    count = count + 2;
+    [[tc::proof(
+      assume_u32_range_st(`x__addr:int`, `u32_and (xv:int) (xv - 1i)`);
+      assume_u32_range_st(`count__addr:int`, `(countv:int) + 1i`);
+
+      thm hxv0 = assume_rule(`0i <= (xv:int)`);
+      thm hxv1 = assume_rule(`(xv:int) <= 4294967295i`);
+      thm hxvnz = assume_rule(`~((xv:int) == 0i)`);
+      thm hcv0 = assume_rule(`0i <= (countv:int)`);
+      thm hcv32 = assume_rule(`(countv:int) <= 32i`);
+      thm heq = assume_rule(`(countv:int) + &(u32_popcount (xv:int)) == &(u32_popcount (x__pre:int))`);
+
+      thm step = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+          specl_rule(TERM_LIST(`x__pre:int`, `xv:int`, `countv:int`), popcount_loop_step),
+          hxv0), hxv1), hxvnz), hcv0), hcv32), heq);
+
+      add_conjuncts_st(step);
+    )]];
+  }
+  [[tc::proof(
+    thm hxveq0 = assume_rule(`(xv:int) == 0i`);
+    thm heq = assume_rule(`(countv:int) + &(u32_popcount (xv:int)) == &(u32_popcount (x__pre:int))`);
+
+    thm hpc0 = apply_conversion(rewrite_conv(THM_LIST(u32_popcount_def,
+        get_theorem_by_name("NUM_OF_INT_OF_NUM"), get_theorem_by_name("WORD_POPCOUNT_0"))),
+        `u32_popcount 0i`);
+    thm hpc0_int = ap_term_rule(`(&):num->int`, hpc0);
+    thm heq_xv0 = rewrite_rule(THM_LIST(hxveq0), heq);
+    thm result = mp_rule(mp_rule(int_arith_rule(
+        `&(u32_popcount 0i) == &(0) ==> (countv:int) + &(u32_popcount 0i) == &(u32_popcount (x__pre:int))
+         ==> countv == &(u32_popcount (x__pre:int))`),
+        hpc0_int), heq_xv0);
+    add_fact_st(result);
+  )]];
+  return count;
+}

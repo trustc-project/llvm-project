@@ -1,0 +1,19 @@
+aspect uaf{
+
+	advice call("% malloc(...)") && result(key) : after(void* key){
+		__RVC_uaf_malloc();
+	}
+
+	advice call("% free(...)") && args(key) : before(void* key){
+		__RVC_uaf_free();
+	}
+
+	advice deref("key") : after(void* key){
+		__RVC_uaf_dref();
+	}
+
+	advice call("% A(...)") && args(key) : before(void* key){
+		__RVC_uaf_A();
+	}
+
+};

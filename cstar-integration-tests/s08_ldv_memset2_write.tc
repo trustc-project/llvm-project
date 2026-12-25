@@ -1,0 +1,31 @@
+// verify_all: expect-error=Cannot derive the precondition of function ldv_memset
+// Source: SVCOMP `ldv-memsafety/memset2_-write.c`.
+#include "userlib_v3/array.th"
+
+[[tc::global(
+static int _LDV_MEMSET_QCP = install_array_qcp_interface();
+)]];
+
+_Unsafe void ldv_memset(char *p, int c, int n)
+  [[tc::params(`xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`char_array p xs`,
+          `fact(0i <= n)`,
+          `fact(n <= &(LENGTH (xs:(int)list)))`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ys:(int)list`),
+    TERM_LIST(`char_array p__pre ys`,
+    `fact(&(LENGTH (ys:(int)list)) = &(LENGTH (xs:(int)list)))`)))]]
+;
+
+_Unsafe int ldv_memset2_write_main(char *cstats)
+  [[tc::params(`xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`char_array cstats xs`,
+          `fact(&(LENGTH (xs:(int)list)) = 40i)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ys:(int)list`),
+    TERM_LIST(`char_array cstats__pre ys`,
+    `fact(&(LENGTH (ys:(int)list)) = 40i)`,
+    `fact(__return = 0i)`)))]]
+{
+  ldv_memset(cstats, 0, 41);
+
+  return 0;
+}

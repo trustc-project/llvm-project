@@ -1,0 +1,23 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -O0 -o - -x tc %s | FileCheck %s
+// RUN: %clang_cc1 -fverify-acsl -fsyntax-only -verify -x tc %s
+
+// \null is the ACSL null pointer term.
+// expected-no-diagnostics
+
+// CHECK: define {{.*}} @returns_null_checked(
+// CHECK: icmp eq ptr {{.*}}, null
+// CHECK: call void @__ikos_ensures_assert(
+// CHECK: define {{.*}} @is_null(
+// CHECK: icmp eq ptr {{.*}}, null
+// CHECK: call void @__ikos_assert(
+int *returns_null(void) { return 0; }
+
+/*@ ensures \result == \null; */
+int *returns_null_checked(void) { return 0; }
+
+int is_null(int *p) {
+  //@ assert p == \null || p != \null;
+  return p == 0;
+}
+
+int main(void) { return is_null(0) + (returns_null() == 0) + (returns_null_checked() == 0); }

@@ -1,0 +1,520 @@
+#pragma once
+
+#include "veriftime.th"
+
+[[tc::global(
+static size_t ARRAY_INDEX_AXIOMS_BEFORE =
+    vector_size(get_all_axioms());
+)]];
+
+[[tc::function(
+static thm prove_num_of_int_suc(void) {
+  term i = `i:int`;
+  term premise = `0i <= i`;
+  thm sum = mp_rule(
+      ispecl_rule(TERM_LIST(i, `1i:int`),
+                  get_theorem_by_name("NUM_OF_INT_ADD")),
+      conj_rule(assume_rule(premise), int_arith_rule(`0i <= 1i`)));
+  thm result = conv_rule(
+      rewrite_conv(THM_LIST(
+          get_theorem_by_name("NUM_OF_INT_OF_NUM"),
+          sym_rule(ispec_rule(`num_of_int i`,
+                              get_theorem_by_name("ADD1"))))),
+      sum);
+  return gen_rule(i, disch_rule(premise, result));
+}
+)]];
+
+[[tc::global(
+thm NUM_OF_INT_SUC = prove_num_of_int_suc();
+)]];
+
+[[tc::function(
+static thm prove_num_of_int_pred(void) {
+  term i = `i:int`;
+  term premise = `1i <= i`;
+  thm hpremise = assume_rule(premise);
+  thm pred_nonnegative = match_mp_rule(
+      int_arith_rule(`forall i:int. 1i <= i ==> 0i <= i - 1i`),
+      hpremise);
+  thm sum = mp_rule(
+      ispecl_rule(TERM_LIST(`i - 1i:int`, `1i:int`),
+                  get_theorem_by_name("NUM_OF_INT_ADD")),
+      conj_rule(pred_nonnegative, int_arith_rule(`0i <= 1i`)));
+  thm restore = match_mp_rule(
+      int_arith_rule(`forall i:int. 1i <= i ==> i - 1i + 1i = i`),
+      hpremise);
+  thm normalized = conv_rule(
+      rewrite_conv(THM_LIST(
+          restore,
+          get_theorem_by_name("NUM_OF_INT_OF_NUM"))),
+      sum);
+  thm result = match_mp_rule(
+      arith_rule(`forall a b:num. a = b + 1 ==> b = a - 1`),
+      normalized);
+  return gen_rule(i, disch_rule(premise, result));
+}
+)]];
+
+[[tc::global(
+thm NUM_OF_INT_PRED = prove_num_of_int_pred();
+)]];
+
+[[tc::function(
+static thm prove_num_of_int_lt(void) {
+  term a = `a:int`;
+  term b = `b:int`;
+  term premise = `(0i <= a && 0i <= b) && a < b`;
+  thm hpremise = assume_rule(premise);
+  thm nonnegative = conjunct1_rule(hpremise);
+  thm a_roundtrip = mp_rule(
+      ispec_rule(a, get_theorem_by_name("INT_OF_NUM_OF_INT")),
+      conjunct1_rule(nonnegative));
+  thm b_roundtrip = mp_rule(
+      ispec_rule(b, get_theorem_by_name("INT_OF_NUM_OF_INT")),
+      conjunct2_rule(nonnegative));
+  thm lifted = conv_rule(
+      once_rewrite_conv(THM_LIST(
+          sym_rule(a_roundtrip), sym_rule(b_roundtrip))),
+      conjunct2_rule(hpremise));
+  thm result = eq_mp_rule(
+      ispecl_rule(TERM_LIST(`num_of_int a`, `num_of_int b`),
+                  get_theorem_by_name("INT_OF_NUM_LT")),
+      lifted);
+  result = disch_rule(premise, result);
+  return gen_rule(a, gen_rule(b, result));
+}
+)]];
+
+[[tc::global(
+thm NUM_OF_INT_LT = prove_num_of_int_lt();
+)]];
+
+[[tc::function(
+static thm prove_num_of_int_le(void) {
+  term a = `a:int`;
+  term b = `b:int`;
+  term premise = `(0i <= a && 0i <= b) && a <= b`;
+  thm hpremise = assume_rule(premise);
+  thm nonnegative = conjunct1_rule(hpremise);
+  thm a_roundtrip = mp_rule(
+      ispec_rule(a, get_theorem_by_name("INT_OF_NUM_OF_INT")),
+      conjunct1_rule(nonnegative));
+  thm b_roundtrip = mp_rule(
+      ispec_rule(b, get_theorem_by_name("INT_OF_NUM_OF_INT")),
+      conjunct2_rule(nonnegative));
+  thm lifted = conv_rule(
+      once_rewrite_conv(THM_LIST(
+          sym_rule(a_roundtrip), sym_rule(b_roundtrip))),
+      conjunct2_rule(hpremise));
+  thm result = eq_mp_rule(
+      ispecl_rule(TERM_LIST(`num_of_int a`, `num_of_int b`),
+                  get_theorem_by_name("INT_OF_NUM_LE")),
+      lifted);
+  result = disch_rule(premise, result);
+  return gen_rule(a, gen_rule(b, result));
+}
+)]];
+
+[[tc::global(
+thm NUM_OF_INT_LE = prove_num_of_int_le();
+)]];
+
+[[tc::function(
+static thm prove_num_of_int_lt_length(void) {
+  term i = `i:int`;
+  term xs = `xs:(A)list`;
+  term premise = `0i <= i && i < &(LENGTH (xs:(A)list))`;
+  thm hpremise = assume_rule(premise);
+  thm roundtrip = mp_rule(
+      ispec_rule(i, get_theorem_by_name("INT_OF_NUM_OF_INT")),
+      conjunct1_rule(hpremise));
+  thm lifted = conv_rule(
+      once_rewrite_conv(THM_LIST(sym_rule(roundtrip))),
+      conjunct2_rule(hpremise));
+  thm result = eq_mp_rule(
+      ispecl_rule(TERM_LIST(`num_of_int i`, `LENGTH (xs:(A)list)`),
+                  get_theorem_by_name("INT_OF_NUM_LT")),
+      lifted);
+  result = disch_rule(premise, result);
+  return gen_rule(i, gen_rule(xs, result));
+}
+)]];
+
+[[tc::global(
+thm NUM_OF_INT_LT_LENGTH = prove_num_of_int_lt_length();
+)]];
+
+[[tc::function(
+static thm prove_num_of_int_le_length(void) {
+  term i = `i:int`;
+  term xs = `xs:(A)list`;
+  term premise = `0i <= i && i <= &(LENGTH (xs:(A)list))`;
+  thm hpremise = assume_rule(premise);
+  thm roundtrip = mp_rule(
+      ispec_rule(i, get_theorem_by_name("INT_OF_NUM_OF_INT")),
+      conjunct1_rule(hpremise));
+  thm lifted = conv_rule(
+      once_rewrite_conv(THM_LIST(sym_rule(roundtrip))),
+      conjunct2_rule(hpremise));
+  thm result = eq_mp_rule(
+      ispecl_rule(TERM_LIST(`num_of_int i`, `LENGTH (xs:(A)list)`),
+                  get_theorem_by_name("INT_OF_NUM_LE")),
+      lifted);
+  result = disch_rule(premise, result);
+  return gen_rule(i, gen_rule(xs, result));
+}
+)]];
+
+[[tc::global(
+thm NUM_OF_INT_LE_LENGTH = prove_num_of_int_le_length();
+)]];
+
+[[tc::function(
+static thm prove_num_of_int_eq_length(void) {
+  term i = `i:int`;
+  term xs = `xs:(A)list`;
+  term premise = `i = &(LENGTH (xs:(A)list))`;
+  thm lifted = ap_term_rule(`num_of_int`, assume_rule(premise));
+  thm result = conv_rule(
+      rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))),
+      lifted);
+  result = disch_rule(premise, result);
+  return gen_rule(i, gen_rule(xs, result));
+}
+)]];
+
+[[tc::global(
+thm NUM_OF_INT_EQ_LENGTH = prove_num_of_int_eq_length();
+)]];
+
+[[tc::function(
+static thm prove_int_eq_length_nonnegative(void) {
+  term i = `i:int`;
+  term xs = `xs:(A)list`;
+  term premise = `i = &(LENGTH (xs:(A)list))`;
+  thm result = conv_rule(
+      once_rewrite_conv(THM_LIST(sym_rule(assume_rule(premise)))),
+      ispec_rule(`LENGTH (xs:(A)list)`,
+                 get_theorem_by_name("INT_POS")));
+  result = disch_rule(premise, result);
+  return gen_rule(i, gen_rule(xs, result));
+}
+)]];
+
+[[tc::global(
+thm INT_EQ_LENGTH_NONNEGATIVE =
+    prove_int_eq_length_nonnegative();
+)]];
+
+[[tc::function(
+static thm prove_num_of_int_last_index(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall n:int. forall xs:(A)list.
+      1i <= n ==> n = &(LENGTH xs) ==>
+      0i <= n - 1i &&
+      n - 1i < &(LENGTH xs) &&
+      num_of_int (n - 1i) = LENGTH xs - 1
+  `);
+  gnode g = AUTO_INTROS_TAC(root);
+  thm one_le = assume_rule(`1i <= n`);
+  thm length_equal = assume_rule(`n:int = &(LENGTH (xs:(A)list))`);
+  thm bounds = match_mp_rule(
+      int_arith_rule(`
+        forall n len:int.
+          1i <= n && n = len ==>
+          0i <= n - 1i && n - 1i < len
+      `),
+      conj_rule(one_le, length_equal));
+  thm pred = mp_rule(ispec_rule(`n:int`, NUM_OF_INT_PRED), one_le);
+  thm natural_length = mp_rule(
+      ispecl_rule(TERM_LIST(`n:int`, `xs:(A)list`),
+                  NUM_OF_INT_EQ_LENGTH),
+      length_equal);
+  thm natural_index = conv_rule(
+      once_rewrite_conv(THM_LIST(natural_length)), pred);
+
+  gnode_list first = CONJ_TAC(g);
+  ACCEPT_TAC(first[0], conjunct1_rule(bounds));
+  gnode_list second = CONJ_TAC(first[1]);
+  ACCEPT_TAC(second[0], conjunct2_rule(bounds));
+  ACCEPT_TAC(second[1], natural_index);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm NUM_OF_INT_LAST_INDEX = prove_num_of_int_last_index();
+)]];
+
+[[tc::function(
+static thm prove_unsigned_last_nbits_64_id(void) {
+  term x = `x:int`;
+  term premise = `0i <= x && x <= 2147483647i`;
+  thm hpremise = assume_rule(premise);
+  thm nonnegative = conjunct1_rule(hpremise);
+  thm at_most = conjunct2_rule(hpremise);
+
+  thm modulus = conv_rule(
+      then_conv(
+          rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))),
+          get_conversion_by_name("NUM_REDUCE_CONV")),
+      ispec_rule(`64i`, get_theorem_by_name("INT_EXP_2_DEF")));
+  thm below_modulus = conv_rule(
+      once_rewrite_conv(THM_LIST(sym_rule(modulus))),
+      mp_rule(int_arith_rule(
+                  `x <= 2147483647i ==> x < 18446744073709551616i`),
+              at_most));
+  thm identity = mp_rule(
+      ispecl_rule(TERM_LIST(x, `64i`),
+                  get_theorem_by_name("unsigned_last_nbits_id")),
+      conj_rule(nonnegative, below_modulus));
+  return gen_rule(x, disch_rule(premise, identity));
+}
+)]];
+
+[[tc::global(
+thm UNSIGNED_LAST_NBITS_64_ID =
+    prove_unsigned_last_nbits_64_id();
+)]];
+
+[[tc::function(
+static thm prove_signed_last_nbits_32_id(void) {
+  term x = `x:int`;
+  term premise = `0i <= x && x <= 2147483647i`;
+  thm hpremise = assume_rule(premise);
+  thm nonnegative = conjunct1_rule(hpremise);
+  thm at_most = conjunct2_rule(hpremise);
+
+
+  thm cast_signed_def = {0};
+  thm_list defs = get_all_definitions();
+  for (size_t i = 0; i < vector_size(defs); ++i) {
+    if (strstr(cstr_term(dest_eq(concl(defs[i])).tm1), "cast_signed"))
+      cast_signed_def = defs[i];
+  }
+
+  conv reduce_modulus = then_conv(
+      rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))),
+      get_conversion_by_name("NUM_REDUCE_CONV"));
+  thm modulus = conv_rule(reduce_modulus,
+      ispec_rule(`32i`, get_theorem_by_name("INT_EXP_2_DEF")));
+  thm sign_bit = conv_rule(reduce_modulus,
+      ispec_rule(`31i`, get_theorem_by_name("INT_EXP_2_DEF")));
+
+
+  thm below_modulus = conv_rule(
+      once_rewrite_conv(THM_LIST(sym_rule(modulus))),
+      mp_rule(int_arith_rule(`x <= 2147483647i ==> x < 4294967296i`),
+              at_most));
+  thm unsigned_id = mp_rule(
+      ispecl_rule(TERM_LIST(x, `32i`),
+                  get_theorem_by_name("unsigned_last_nbits_id")),
+      conj_rule(nonnegative, below_modulus));
+  thm cast_unsigned_id = trans_rule(
+      apply_conversion(rewrite_conv(THM_LIST(
+          sym_rule(get_theorem_by_name("unsigned_last_nbits_def")))),
+          `cast_unsigned 32i x`),
+      unsigned_id);
+
+
+  thm unfolded = apply_conversion(
+      rewrite_conv(THM_LIST(cast_signed_def)), `cast_signed 32i x`);
+  thm width = apply_conversion(
+      get_conversion_by_name("INT_REDUCE_CONV"), `32i - 1i`);
+  thm reduced = conv_rule(
+      rewrite_conv(THM_LIST(cast_unsigned_id, width)), unfolded);
+  thm below_sign_bit = conv_rule(
+      once_rewrite_conv(THM_LIST(sym_rule(sign_bit))),
+      mp_rule(int_arith_rule(`x <= 2147483647i ==> x < 2147483648i`),
+              at_most));
+  thm cast_signed_id = conv_rule(
+      rewrite_conv(THM_LIST(eqt_intro_rule(below_sign_bit),
+                            get_theorem_by_name("COND_CLAUSES"))),
+      reduced);
+  thm folded = trans_rule(
+      apply_conversion(rewrite_conv(THM_LIST(
+          get_theorem_by_name("signed_last_nbits_def"))),
+          `signed_last_nbits x 32i`),
+      cast_signed_id);
+  return gen_rule(x, disch_rule(premise, folded));
+}
+)]];
+
+[[tc::global(
+thm SIGNED_LAST_NBITS_32_ID =
+    prove_signed_last_nbits_32_id();
+)]];
+
+[[tc::function(
+thm int_of_num_of_int_rule(
+    const term i, const thm nonnegative) {
+  return mp_rule(
+      ispec_rule(i, get_theorem_by_name("INT_OF_NUM_OF_INT")),
+      nonnegative);
+}
+)]];
+
+[[tc::function(
+thm num_of_int_of_num_rule(const term n) {
+  return ispec_rule(n, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+}
+)]];
+
+[[tc::function(
+thm num_of_int_suc_rule(
+    const term i, const thm nonnegative) {
+  return mp_rule(ispec_rule(i, NUM_OF_INT_SUC), nonnegative);
+}
+)]];
+
+[[tc::function(
+thm num_of_int_pred_rule(
+    const term i, const thm one_le) {
+  return mp_rule(ispec_rule(i, NUM_OF_INT_PRED), one_le);
+}
+)]];
+
+[[tc::function(
+thm num_of_int_lt_rule(
+    const term a, const term b,
+    const thm a_nonnegative, const thm b_nonnegative,
+    const thm less) {
+  return mp_rule(
+      ispecl_rule(TERM_LIST(a, b), NUM_OF_INT_LT),
+      conj_rule(conj_rule(a_nonnegative, b_nonnegative), less));
+}
+)]];
+
+[[tc::function(
+thm num_of_int_le_rule(
+    const term a, const term b,
+    const thm a_nonnegative, const thm b_nonnegative,
+    const thm less_or_equal) {
+  return mp_rule(
+      ispecl_rule(TERM_LIST(a, b), NUM_OF_INT_LE),
+      conj_rule(conj_rule(a_nonnegative, b_nonnegative), less_or_equal));
+}
+)]];
+
+[[tc::function(
+thm num_of_int_lt_length_rule(
+    const term i, const term xs,
+    const thm nonnegative, const thm upper) {
+  return mp_rule(
+      ispecl_rule(TERM_LIST(i, xs), NUM_OF_INT_LT_LENGTH),
+      conj_rule(nonnegative, upper));
+}
+)]];
+
+[[tc::function(
+thm num_of_int_le_length_rule(
+    const term i, const term xs,
+    const thm nonnegative, const thm upper) {
+  return mp_rule(
+      ispecl_rule(TERM_LIST(i, xs), NUM_OF_INT_LE_LENGTH),
+      conj_rule(nonnegative, upper));
+}
+)]];
+
+[[tc::function(
+thm num_of_int_eq_length_rule(
+    const term i, const term xs, const thm length_equal) {
+  return mp_rule(
+      ispecl_rule(TERM_LIST(i, xs), NUM_OF_INT_EQ_LENGTH),
+      length_equal);
+}
+)]];
+
+[[tc::function(
+thm int_eq_length_nonnegative_rule(
+    const term i, const term xs, const thm length_equal) {
+  return mp_rule(
+      ispecl_rule(TERM_LIST(i, xs), INT_EQ_LENGTH_NONNEGATIVE),
+      length_equal);
+}
+)]];
+
+[[tc::function(
+thm num_of_int_last_index_rule(
+    const term n, const term xs,
+    const thm one_le, const thm length_equal) {
+  thm result = ispecl_rule(TERM_LIST(n, xs), NUM_OF_INT_LAST_INDEX);
+  result = mp_rule(result, one_le);
+  return mp_rule(result, length_equal);
+}
+)]];
+
+[[tc::function(
+thm unsigned_last_nbits_64_id_rule(
+    const term x, const thm nonnegative,
+    const thm at_most_int_max) {
+  return mp_rule(
+      ispec_rule(x, UNSIGNED_LAST_NBITS_64_ID),
+      conj_rule(nonnegative, at_most_int_max));
+}
+)]];
+
+[[tc::function(
+thm signed_last_nbits_32_id_rule(
+    const term x, const thm nonnegative,
+    const thm at_most_int_max) {
+  return mp_rule(
+      ispec_rule(x, SIGNED_LAST_NBITS_32_ID),
+      conj_rule(nonnegative, at_most_int_max));
+}
+)]];
+
+[[tc::function(
+static int audit_index_theory(void) {
+  thm_list public_theorems = THM_LIST(
+      NUM_OF_INT_SUC,
+      NUM_OF_INT_PRED,
+      NUM_OF_INT_LT,
+      NUM_OF_INT_LE,
+      NUM_OF_INT_LT_LENGTH,
+      NUM_OF_INT_LE_LENGTH,
+      NUM_OF_INT_EQ_LENGTH,
+      INT_EQ_LENGTH_NONNEGATIVE,
+      NUM_OF_INT_LAST_INDEX,
+      UNSIGNED_LAST_NBITS_64_ID,
+      SIGNED_LAST_NBITS_32_ID);
+
+  for (size_t i = 0; i < vector_size(public_theorems); ++i) {
+    ENSURE_COND(!IS_NULL(public_theorems[i]),
+                "array index theorem %zu is empty", i);
+    ENSURE_COND(vector_size(hyp(public_theorems[i])) == 0,
+                "array index theorem %zu has hypotheses", i);
+  }
+
+  thm hi_nonnegative = assume_rule(`0i <= i`);
+  thm hj_nonnegative = assume_rule(`0i <= j`);
+  thm hi_lt_j = assume_rule(`i:int < j`);
+  thm transported = num_of_int_lt_rule(
+      `i:int`, `j:int`, hi_nonnegative, hj_nonnegative, hi_lt_j);
+  ENSURE_COND(equals_term(
+                  concl(transported),
+                  `num_of_int i < num_of_int j`),
+              "num_of_int_lt_rule returned the wrong conclusion");
+
+  thm hbound = assume_rule(`i:int < &(LENGTH (xs:(A)list))`);
+  thm bounded = num_of_int_lt_length_rule(
+      `i:int`, `xs:(A)list`, hi_nonnegative, hbound);
+  ENSURE_COND(equals_term(
+                  concl(bounded),
+                  `num_of_int i < LENGTH (xs:(A)list)`),
+              "num_of_int_lt_length_rule returned the wrong conclusion");
+
+  ENSURE_COND(vector_size(get_all_axioms()) ==
+                  ARRAY_INDEX_AXIOMS_BEFORE,
+              "array index theory introduced an axiom");
+  return 0;
+err:
+  ERR_FUN_PUTS("audit_index_theory");
+  return -1;
+}
+)]];
+
+[[tc::global(
+static int _ARRAY_INDEX_AUDIT = audit_index_theory();
+)]];

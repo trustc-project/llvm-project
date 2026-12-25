@@ -1,0 +1,28 @@
+// verify_all: expect-vcs=0
+#include "temporal/tick.th"
+
+_Safe int while_decr(int i)
+  [[tc::params(`b:int`)]]
+  [[tc::requires(Hconj(TERM_LIST(`tk_fuel b`,
+          `fact(i <= b + 5i)`,
+          `fact(0i <= b)`,
+          `fact(i <= 2147483647i)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`),
+    TERM_LIST(`tk_fuel m`,
+    `fact(0i <= m)`,
+    `fact(__return == 0i)`)))]]
+{
+  while (i > 5)
+      [[tc::invariant(`exists k i_v.
+        tk_fuel k **
+        data_at i__addr Tint i_v **
+        fact(i_v <= k + 5i) **
+        fact(0i <= k) **
+        fact(i_v <= 2147483647i)`)]]
+  {
+    tk_tick();
+    i = i - 1;
+  }
+
+  return 0;
+}

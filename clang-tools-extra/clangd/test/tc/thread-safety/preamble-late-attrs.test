@@ -1,0 +1,23 @@
+// RUN: cp %s %t.tc
+// RUN: cp %S/preamble-late-attrs.th %T/preamble-late-attrs.th
+// RUN: clangd --check=%t.tc 2>&1 | FileCheck %s
+
+#include "preamble-late-attrs.th"
+
+static struct RwLock globalLock = {0};
+static int value GUARDED_BY(globalLock) = 0;
+
+_Safe void writeValue(void) EXCLUDES(globalLock) {
+  globalLock.write_lock();
+  value = 1;
+  globalLock.write_unlock();
+}
+
+_Safe int readValue(void) EXCLUDES(globalLock) {
+  globalLock.write_lock();
+  int result = value;
+  globalLock.write_unlock();
+  return result;
+}
+
+// CHECK: All checks completed, 0 errors

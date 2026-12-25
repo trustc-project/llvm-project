@@ -1,0 +1,99 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+
+[[tc::global(
+thm lv_fib_iter_def = new_rec_definition(get_theorem_by_name("num_RECURSION"),
+    `(lv_fib_iter (a:int) (b:int) 0 = a) &&
+     (lv_fib_iter a b (SUC (k:num)) = lv_fib_iter b (unsigned_last_nbits (a + b) 32i) k)`);
+int _lv_fib_iter_export = cst_add_const_to_header(`lv_fib_iter`);
+
+thm lv_fib_def = new_fun_definition(`lv_fib (n:int) : int = lv_fib_iter 0i 1i (num_of_int n)`);
+int _lv_fib_export = cst_add_const_to_header(`lv_fib`);
+
+thm lv_fib_iter_step = conjunct2_rule(lv_fib_iter_def);
+
+thm lv_fib_iter_base = conjunct1_rule(lv_fib_iter_def);
+)]];
+
+[[tc::function(
+thm mk_lv_fib_counter_lemma(void) {
+  thm d_nonneg = undisch_rule(int_arith_rule(`(i:int) < (n:int) ==> 0i <= n - (i + 1i)`));
+  thm ni_nonneg = undisch_rule(int_arith_rule(`(i:int) < (n:int) ==> 0i <= n - i`));
+  thm e1 = mp_rule(spec_rule(`n - (i + 1i):int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), d_nonneg);
+  thm e2 = mp_rule(spec_rule(`n - i:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), ni_nonneg);
+  thm e3 = sym_rule(spec_rule(`num_of_int (n - (i + 1i))`, get_theorem_by_name("INT_OF_NUM_SUC")));
+  thm final_int_eq = int_arith_rule(`!n i:int.
+      &(num_of_int (n - i)) == n - i ==>
+      &(num_of_int (n - (i + 1i))) == n - (i + 1i) ==>
+      &(SUC (num_of_int (n - (i + 1i)))) == &(num_of_int (n - (i + 1i))) + 1i ==>
+      &(num_of_int (n - i)) == &(SUC (num_of_int (n - (i + 1i))))`);
+  thm int_eq = mp_rule(mp_rule(mp_rule(
+      spec_rule(`i:int`, spec_rule(`n:int`, final_int_eq)), e2), e1), e3);
+  thm eq_iff = spec_rule(`SUC (num_of_int (n - (i + 1i)))`,
+                  spec_rule(`num_of_int (n - i)`, get_theorem_by_name("INT_OF_NUM_EQ")));
+  thm num_eq = eq_mp_rule(eq_iff, int_eq);
+  thm implication = disch_rule(`(i:int) < (n:int)`, num_eq);
+  return gen_rule(`n:int`, gen_rule(`i:int`, implication));
+}
+)]];
+
+[[tc::global(
+thm lv_fib_counter_lemma = mk_lv_fib_counter_lemma();
+)]];
+
+_Safe unsigned int fibonacci(unsigned int n)
+    [[tc::requires(`fact(0i <= n && n <= 4294967295i)`)]]
+    [[tc::ensures(`fact(__return == lv_fib n)`)]]
+{
+  unsigned int a = 0;
+  unsigned int b = 1;
+  unsigned int i = 0;
+
+  [[tc::proof(
+    thm zero_eq = int_arith_rule(`(n__pre:int) - 0i == n__pre`);
+    thm entry_eq = apply_conversion(
+        rewrite_conv(THM_LIST(zero_eq, sym_rule(lv_fib_def))),
+        `lv_fib_iter 0i 1i (num_of_int (n__pre - 0i))`);
+    add_fact_st(entry_eq);
+  )]];
+
+  while (i < n)
+      [[tc::invariant(`exists a_v b_v i_v.
+          fact(0i <= n__pre && n__pre <= 4294967295i &&
+               0i <= i_v && i_v <= n__pre &&
+               lv_fib_iter a_v b_v (num_of_int (n__pre - i_v)) ==
+                 lv_fib n__pre) **
+          data_at a__addr Tuint a_v **
+          data_at b__addr Tuint b_v **
+          data_at i__addr Tuint i_v **
+          data_at n__addr Tuint n__pre`)]]
+  {
+    unsigned int next = a + b;
+    a = b;
+    b = next;
+    i = i + 1;
+
+    [[tc::proof(
+      thm counter_here = undisch_rule(spec_rule(`i_v:int`, spec_rule(`n__pre:int`, lv_fib_counter_lemma)));
+      fold_invariant_eq_st(
+          `lv_fib_iter a_v b_v (num_of_int (n__pre - i_v))`,
+          `lv_fib n__pre`,
+          THM_LIST(counter_here, lv_fib_iter_step));
+    )]];
+  }
+
+  [[tc::proof(
+    thm exit_diff_zero = undisch_rule(undisch_rule(
+        int_arith_rule(`(i_v:int) <= (n__pre:int) ==> i_v >= n__pre ==> n__pre - i_v == 0i`)));
+    thm exit_num_zero_step = apply_conversion(rewrite_conv(THM_LIST(exit_diff_zero)),
+        `num_of_int (n__pre - i_v)`);
+    thm exit_num_zero = trans_rule(exit_num_zero_step,
+        spec_rule(`0:num`, get_theorem_by_name("NUM_OF_INT_OF_NUM")));
+    fold_invariant_eq_st(
+        `lv_fib_iter a_v b_v (num_of_int (n__pre - i_v))`,
+        `lv_fib n__pre`,
+        THM_LIST(exit_num_zero, lv_fib_iter_base));
+  )]];
+
+  return a;
+}

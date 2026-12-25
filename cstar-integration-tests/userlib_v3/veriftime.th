@@ -1,0 +1,583 @@
+#pragma once
+
+#include "../cstarstd.th"
+
+[[tc::global(
+typedef struct hol_text_type_pair cst_implicit_type_entry;
+typedef cst_implicit_type_entry *cst_implicit_type_entry_list;
+)]];
+
+[[tc::function(
+static void append_default_types(cst_implicit_type_entry_list *types,
+                                       const term_list variables) {
+  for (int i = 0; i < vector_size(variables); ++i) {
+    struct dest_var_results variable = dest_var(variables[i]);
+    vector_add(types,
+               ((cst_implicit_type_entry){variable.s, variable.ty}));
+  }
+}
+)]];
+
+[[tc::function(
+void set_default_types(const term_list variables) {
+  cst_implicit_type_entry_list types = empty_list(cst_implicit_type_entry);
+  append_default_types(&types, variables);
+  set_the_implicit_types(types);
+}
+)]];
+
+[[tc::function(
+void extend_default_types(const term_list variables) {
+  cst_implicit_type_entry_list types = get_the_implicit_types();
+  append_default_types(&types, variables);
+  set_the_implicit_types(types);
+}
+)]];
+
+[[tc::function(
+static bool builtin_bool_head(const char *name) {
+  return strcmp(name, "=") == 0 ||
+         strcmp(name, "~") == 0 ||
+         strcmp(name, "/\\") == 0 ||
+         strcmp(name, "\\/") == 0 ||
+         strcmp(name, "==>") == 0 ||
+         strcmp(name, "!") == 0 ||
+         strcmp(name, "?") == 0 ||
+         strcmp(name, "<") == 0 ||
+         strcmp(name, "<=") == 0 ||
+         strcmp(name, ">") == 0 ||
+         strcmp(name, ">=") == 0 ||
+         strcmp(name, "int_lt") == 0 ||
+         strcmp(name, "int_le") == 0 ||
+         strcmp(name, "int_gt") == 0 ||
+         strcmp(name, "int_ge") == 0;
+}
+)]];
+
+[[tc::function(
+static bool is_bool_call(const term predicate) {
+  if (!is_bool_type(type_of(predicate)) || !is_comb(predicate)) return false;
+  struct strip_comb_results call = strip_comb(predicate);
+  if (!is_const(call.tm) || vector_size(call.tms) == 0) return false;
+  return !builtin_bool_head(dest_const(call.tm).s);
+}
+)]];
+
+[[tc::function(
+static bool is_encoded_bool_call(const term predicate,
+                                       term *raw_predicate) {
+  if (!is_iff(predicate)) return false;
+  dest_iff_results sides = dest_iff(predicate);
+  if (!is_true(sides.tm2) || !is_bool_call(sides.tm1)) return false;
+  if (raw_predicate != NULL) *raw_predicate = sides.tm1;
+  return true;
+}
+)]];
+
+[[tc::function(
+static thm eq_true_right(const term predicate) {
+  thm clauses = ispec_rule(predicate, get_theorem_by_name("EQ_CLAUSES"));
+  return conjunct1_rule(conjunct2_rule(clauses));
+}
+)]];
+
+[[tc::function(
+static thm bool_calls_eq(const term tm, const bool encode) {
+  if (is_sl_fact(tm)) {
+    term predicate = dest_sl_fact(tm);
+    if (encode && is_bool_call(predicate)) {
+      thm predicate_eq = sym_rule(eq_true_right(predicate));
+      return mk_comb_rule(refl_rule(sl_fact()), predicate_eq);
+    }
+    if (!encode) {
+      term raw_predicate = empty_term;
+      if (is_encoded_bool_call(predicate, &raw_predicate)) {
+        thm predicate_eq = eq_true_right(raw_predicate);
+        return mk_comb_rule(refl_rule(sl_fact()), predicate_eq);
+      }
+    }
+    return refl_rule(tm);
+  }
+
+  if (is_comb(tm)) {
+    dest_comb_results parts = dest_comb(tm);
+    return mk_comb_rule(bool_calls_eq(parts.tm1, encode),
+                        bool_calls_eq(parts.tm2, encode));
+  }
+
+  if (is_abs(tm)) {
+    dest_abs_results abstraction = dest_abs(tm);
+    return abs_rule(abstraction.v, bool_calls_eq(abstraction.tm, encode));
+  }
+
+  return refl_rule(tm);
+}
+)]];
+
+[[tc::function(
+thm encode_bool_calls_eq(const term raw_assertion) {
+  ENSURE_COND(is_sl_prop(raw_assertion),
+              "Term(`%s`) is not a separation-logic assertion",
+              string_of_term(raw_assertion));
+  return bool_calls_eq(raw_assertion, true);
+err:
+  ERR_FUN_PUTS("encode_bool_calls_eq", cstr_term(raw_assertion));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+thm decode_bool_calls_eq(const term qcp_assertion) {
+  ENSURE_COND(is_sl_prop(qcp_assertion),
+              "Term(`%s`) is not a separation-logic assertion",
+              string_of_term(qcp_assertion));
+  return bool_calls_eq(qcp_assertion, false);
+err:
+  ERR_FUN_PUTS("decode_bool_calls_eq", cstr_term(qcp_assertion));
+  return empty_theorem;
+}
+)]];
+
+[[tc::function(
+term bool_calls_for_qcp(const term raw_assertion) {
+  thm encoded = encode_bool_calls_eq(raw_assertion);
+  ENSURE_COND(!IS_NULL(encoded), "Could not encode the QCP assertion boundary");
+  return dest_eq(concl(encoded)).tm2;
+err:
+  ERR_FUN_PUTS("bool_calls_for_qcp", cstr_term(raw_assertion));
+  return empty_term;
+}
+)]];
+
+[[tc::function(
+term get_symbolic_state(void) {
+  term qcp_symst = cst_get_symbolic_state();
+  thm decode_symst_eq = decode_bool_calls_eq(qcp_symst);
+  return dest_eq(concl(decode_symst_eq)).tm2;
+}
+)]];
+
+[[tc::global(
+typedef struct val_cell {
+  term address;
+  term ctype;
+  term value;
+  int matches;
+} val_cell;
+)]];
+
+[[tc::function(
+static bool val_space(const char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\r' ||
+         c == '\f' || c == '\v';
+}
+)]];
+
+[[tc::function(
+static char *val_compact_expression(const char *expression) {
+  size_t length = strlen(expression);
+  char *compact = GC_MALLOC(length + 1);
+  size_t used = 0;
+  for (size_t i = 0; i < length; ++i) {
+    if (!val_space(expression[i])) compact[used++] = expression[i];
+  }
+  compact[used] = '\0';
+  return compact;
+}
+)]];
+
+[[tc::function(
+static bool val_identifier(const char *text) {
+  if (text[0] == '\0' ||
+      !((text[0] >= 'a' && text[0] <= 'z') ||
+        (text[0] >= 'A' && text[0] <= 'Z') || text[0] == '_')) {
+    return false;
+  }
+  for (size_t i = 1; text[i] != '\0'; ++i) {
+    if (!((text[i] >= 'a' && text[i] <= 'z') ||
+          (text[i] >= 'A' && text[i] <= 'Z') ||
+          (text[i] >= '0' && text[i] <= '9') || text[i] == '_')) {
+      return false;
+    }
+  }
+  return true;
+}
+)]];
+
+[[tc::function(
+static bool val_const_named(const term tm, const char *name) {
+  return is_const(tm) && strcmp(dest_const(tm).s, name) == 0;
+}
+)]];
+
+[[tc::function(
+static bool val_call_named(const term tm, const char *name,
+                                 const int arity,
+                                 struct strip_comb_results *call) {
+  struct strip_comb_results parts = strip_comb(tm);
+  if (!val_const_named(parts.tm, name) || vector_size(parts.tms) != arity) {
+    return false;
+  }
+  if (call != NULL) *call = parts;
+  return true;
+}
+)]];
+
+[[tc::function(
+static val_cell val_find_cell(const term symhp, const term address) {
+  val_cell result = {empty_term, empty_term, empty_term, 0};
+  term body = strip_sl_exists(symhp).hp;
+  term_list resources = strip_sl_sep(body);
+  for (int i = 0; i < vector_size(resources); ++i) {
+    struct strip_comb_results data_at_call;
+    if (!val_call_named(resources[i], "data_at", 3, &data_at_call) ||
+        alpha_compare(data_at_call.tms[0], address) != 0) {
+      continue;
+    }
+    result.address = data_at_call.tms[0];
+    result.ctype = data_at_call.tms[1];
+    result.value = data_at_call.tms[2];
+    result.matches += 1;
+  }
+  return result;
+}
+)]];
+
+[[tc::function(
+static val_cell val_read_variable(const term symhp,
+                                        const char *variable) {
+  term address = mk_var(gc_sprintf("%s__addr", variable),
+                        parse_type("addr"));
+  val_cell cell = val_find_cell(symhp, address);
+  ENSURE_COND(
+      cell.matches > 0,
+      "insufficient memory permission to evaluate C expression: no "
+      "initialized `data_at` for `%s`",
+      variable);
+  ENSURE_COND(cell.matches == 1,
+              "ambiguous symbolic value for C variable `%s`", variable);
+  return cell;
+err:
+  ERR_FUN_PUTS("val_read_variable", variable, cstr_term(symhp));
+  return (val_cell){empty_term, empty_term, empty_term, 0};
+}
+)]];
+
+[[tc::function(
+static bool val_field_address(const term address, const term base,
+                                    const char *field) {
+  struct strip_comb_results field_call;
+  if (!val_call_named(address, "field_addr", 3, &field_call) ||
+      alpha_compare(field_call.tms[0], base) != 0) {
+    return false;
+  }
+  char *field_constant = gc_sprintf("F%s", field);
+  return val_const_named(field_call.tms[2], field_constant);
+}
+)]];
+
+[[tc::function(
+static val_cell val_read_field(const term symhp, const char *variable,
+                                     const char *field) {
+  val_cell pointer = val_read_variable(symhp, variable);
+  ENSURE_COND(val_const_named(pointer.ctype, "Tptr"),
+              "C variable `%s` is not a pointer", variable);
+
+  val_cell result = {empty_term, empty_term, empty_term, 0};
+  term body = strip_sl_exists(symhp).hp;
+  term_list resources = strip_sl_sep(body);
+  for (int i = 0; i < vector_size(resources); ++i) {
+    struct strip_comb_results data_at_call;
+    if (!val_call_named(resources[i], "data_at", 3, &data_at_call) ||
+        !val_field_address(data_at_call.tms[0], pointer.value, field)) {
+      continue;
+    }
+    result.address = data_at_call.tms[0];
+    result.ctype = data_at_call.tms[1];
+    result.value = data_at_call.tms[2];
+    result.matches += 1;
+  }
+  ENSURE_COND(
+      result.matches > 0,
+      "insufficient memory permission to evaluate C expression: no "
+      "initialized `data_at` for `%s->%s`",
+      variable, field);
+  ENSURE_COND(result.matches == 1,
+              "ambiguous symbolic field value for `%s->%s`", variable,
+              field);
+  return result;
+err:
+  ERR_FUN_PUTS("val_read_field", variable, field, cstr_term(symhp));
+  return (val_cell){empty_term, empty_term, empty_term, 0};
+}
+)]];
+
+[[tc::function(
+static term val_decimal_int(const char *text) {
+  ENSURE_COND(text[0] != '\0', "missing decimal integer constant");
+  int value = 0;
+  for (size_t i = 0; text[i] != '\0'; ++i) {
+    ENSURE_COND(text[i] >= '0' && text[i] <= '9',
+                "`%s` is not an unsuffixed decimal integer constant", text);
+    int digit = text[i] - '0';
+    ENSURE_COND(value <= (2147483647 - digit) / 10,
+                "decimal integer constant `%s` is outside signed-int range",
+                text);
+    value = value * 10 + digit;
+  }
+  return parse_term(gc_sprintf("%di", value));
+err:
+  ERR_FUN_PUTS("val_decimal_int", text);
+  return empty_term;
+}
+)]];
+
+[[tc::function(
+term val_of(const char *expression) {
+  ENSURE_COND(expression != NULL, "C expression is null");
+  char *compact = val_compact_expression(expression);
+  ENSURE_COND(compact[0] != '\0', "C expression is empty");
+
+  term symst = get_symbolic_state();
+  term_list symhps = strip_binop(sl_or(), symst);
+  ENSURE_COND(
+      vector_size(symhps) == 1,
+      "val_of currently requires a single symbolic-heap branch");
+  term symhp = symhps[0];
+
+  size_t length = strlen(compact);
+  bool address_of_field =
+      length >= 5 && compact[0] == '&' && compact[1] == '(' &&
+      compact[length - 1] == ')';
+  char *field_expression =
+      address_of_field ? gc_sprintf("%.*s", (int)length - 3, compact + 2)
+                       : compact;
+  char *arrow = strstr(field_expression, "->");
+  if (arrow != NULL) {
+    *arrow = '\0';
+    char *variable = field_expression;
+    char *field = arrow + 2;
+    ENSURE_COND(val_identifier(variable) && val_identifier(field),
+                "unsupported field expression `%s`", expression);
+    ENSURE_COND(strstr(field, "->") == NULL,
+                "nested field expressions are not supported");
+    val_cell cell = val_read_field(symhp, variable, field);
+    return address_of_field ? cell.address : cell.value;
+  }
+  ENSURE_COND(!address_of_field,
+              "unsupported address expression `%s`", expression);
+
+  char *plus = strchr(compact, '+');
+  if (plus != NULL) {
+    *plus = '\0';
+    char *variable = compact;
+    char *constant = plus + 1;
+    ENSURE_COND(val_identifier(variable) && strchr(constant, '+') == NULL,
+                "unsupported addition expression `%s`", expression);
+    val_cell cell = val_read_variable(symhp, variable);
+    ENSURE_COND(val_const_named(cell.ctype, "Tint"),
+                "integer addition currently requires a `Tint` variable");
+    term offset = val_decimal_int(constant);
+    return mk_binop(`(+):int->int->int`, cell.value, offset);
+  }
+
+  ENSURE_COND(
+      val_identifier(compact),
+      "unsupported pure C expression `%s`; supported forms are `x`, `x + n`, "
+      "`x->field`, and `&(x->field)`",
+      expression);
+  return val_read_variable(symhp, compact).value;
+err:
+  ERR_FUN_PUTS("val_of", cstr_string(expression));
+  return empty_term;
+}
+)]];
+
+[[tc::function(
+void set_symbolic_state(const thm raw_symst_ent) {
+  term qcp_symst = cst_get_symbolic_state();
+  thm decode_symst_eq = decode_bool_calls_eq(qcp_symst);
+  term raw_symst = dest_eq(concl(decode_symst_eq)).tm2;
+
+  thm aligned_raw_symst_ent = raw_symst_ent;
+  term raw_before = dest_sl_ent(concl(aligned_raw_symst_ent)).tm1;
+  if (!equals_term(raw_before, raw_symst)) {
+    aligned_raw_symst_ent = rehant_slrule(aligned_raw_symst_ent, raw_symst);
+  }
+
+  term raw_after = dest_sl_ent(concl(aligned_raw_symst_ent)).tm2;
+  thm encode_symst_eq = encode_bool_calls_eq(raw_after);
+  thm qcp_symst_ent = trans_slrule(eq2ent(decode_symst_eq),
+                                  aligned_raw_symst_ent);
+  qcp_symst_ent = trans_slrule(qcp_symst_ent,
+                              eq2ent(encode_symst_eq));
+  cst_set_symbolic_state(qcp_symst_ent);
+}
+)]];
+
+[[tc::function(
+term Hconj(const term_list hconjs) { return list_mk_sl_sep(hconjs); }
+)]];
+
+[[tc::function(
+term ExHconj(const term_list exs, const term_list hconjs) {
+  return list_mk_sl_exists(exs, Hconj(hconjs));
+}
+)]];
+
+[[tc::function(
+term Hdisj(const term_list hdisjs1, const term_list hdisjs2) {
+  term hdisj1 = list_mk_sl_sep(hdisjs1);
+  term hdisj2 = list_mk_sl_sep(hdisjs2);
+  term ret_tm = mk_binop(sl_or(), hdisj1, hdisj2);
+  return ret_tm;
+}
+)]];
+
+[[tc::function(
+term ExHdisj(const term_list exs1, const term_list hdisjs1, const term_list exs2, const term_list hdisjs2) {
+  term hdisj1 = list_mk_sl_sep(hdisjs1);
+  hdisj1 = list_mk_sl_exists(exs1, hdisj1);
+  term hdisj2 = list_mk_sl_sep(hdisjs2);
+  hdisj2 = list_mk_sl_exists(exs2, hdisj2);
+  term ret_tm = mk_binop(sl_or(), hdisj1, hdisj2);
+  return ret_tm;
+}
+)]];
+
+[[tc::function(
+term fact(const term b) { return mk_sl_fact(b); }
+)]];
+
+[[tc::function(
+term return_int(const term v) { return `fact(__return == ${v:int}:int)`; }
+)]];
+
+[[tc::function(
+term return_bool(const term b) {
+  term res = Hdisj(
+    TERM_LIST(fact(`${b:bool} <=> T`), return_int(`1i`)),
+    TERM_LIST(fact(`~(${b:bool} <=> T)`), return_int(`0i`))
+  );
+  return res;
+}
+)]];
+
+[[tc::function(
+term return_bool_rel(const term b) {
+  term res = Hdisj(
+    TERM_LIST(fact(`${b:bool}:bool`), return_int(`1i`)),
+    TERM_LIST(fact(`~(${b:bool})`), return_int(`0i`))
+  );
+  return res;
+}
+)]];
+
+[[tc::function(
+term return_eq(term v1, term v2) {
+  term res = Hdisj(
+    TERM_LIST(fact(`${v1:int} == ${v2:int}:int`), return_int(`1i`)),
+    TERM_LIST(fact(`~(${v1:int} == ${v2:int}:int)`), return_int(`0i`))
+  );
+  return res;
+}
+)]];
+
+[[tc::function(
+term return_neq(term v1, term v2) {
+  term res = Hdisj(
+    TERM_LIST(fact(`${v1:int} == ${v2:int}:int`), return_int(`0i`)),
+    TERM_LIST(fact(`~(${v1:int} == ${v2:int}:int)`), return_int(`1i`))
+  );
+  return res;
+}
+)]];
+
+[[tc::function(
+thm cst_new_fun_definition(const char *name, const term tm, const type export_type) {
+  thm th = new_fun_definition(tm);
+  term fun_tm = mk_const(name, export_type);
+  cst_add_const_to_header(fun_tm);
+  return th;
+}
+)]];
+
+[[tc::function(
+thm cst_new_rec_definition(const char *name, const thm rec, const term tm, const type export_type) {
+  thm th = new_rec_definition(rec, tm);
+  term fun_tm = mk_const(name, export_type);
+  cst_add_const_to_header(fun_tm);
+  return th;
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_int(const int x) {
+  return cstr_int(x);
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_term(const term tm) {
+  if (IS_NULL(tm)) return "<null>";
+  return cstr_term(tm);
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_thm(const thm th) {
+  if (IS_NULL(th)) return "<null>";
+  return cstr_thm(th);
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_type(const type ty) {
+  if (IS_NULL(ty)) return "<null>";
+  return cstr_type(ty);
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_indtype(const indtype idt) {
+  return cstr_indtype(idt);
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_inddef(const inddef idf) {
+  return cstr_inddef(idf);
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_term_list(const term_list terms) {
+  return cstr_term_list(terms);
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_thm_list(const thm_list theorems) {
+  return cstr_thm_list(theorems);
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_term_pair_list(
+    const term_pair_list pairs) {
+  return cstr_term_pair_list(pairs);
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_gnode(const gnode gn) {
+  if (gn == NULL) return "<null>";
+  return cstr_gnode(gn);
+}
+)]];
+
+[[tc::function(
+static inline char *cst_string_of_gnode_list(const gnode_list gns) {
+  return cstr_gnode_list(gns);
+}
+)]];

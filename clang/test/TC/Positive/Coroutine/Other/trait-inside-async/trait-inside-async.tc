@@ -1,0 +1,32 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-tc %S/../../../../../../lib/Headers/tc_include/future.th -o %T/future.h
+// RUN: %clang -rewrite-tc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+#include "future.th"
+#include <stdlib.h>
+
+struct A {};
+
+_Trait B {};
+
+_Impl _Trait B for struct A;
+
+struct A* foo() {
+    return 0;
+}
+
+void bar(_Trait B* x) {
+    return;
+}
+
+
+_Async void f() {
+    bar(foo());
+}
+
+int main() {
+  return 0;
+}

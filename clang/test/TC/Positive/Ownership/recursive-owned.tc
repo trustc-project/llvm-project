@@ -1,0 +1,15 @@
+// RUN: %clang -Wno-nullability-completeness %s -o %t && %t
+// RUN: %clang -Wno-nullability-completeness -rewrite-tc %s -o %t.c
+// RUN: %clang %t.c -o %t-rewritten && %t-rewritten
+#include "../../Inputs/recursive-owned.th"
+
+int main(void) {
+  move_deep();
+  null_move();
+  generic_null();
+  Empty empty = move_empty_across_branch(1);
+  struct MutualA a = {.next = nullptr};
+  struct MutualA b = move_mutual(a);
+  destroy_mutual_b(b.next);
+  return run_list() || run_owned_list() || run_tree() || run_field_moves();
+}

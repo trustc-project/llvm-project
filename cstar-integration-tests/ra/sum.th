@@ -1,0 +1,336 @@
+#pragma once
+
+#include "ra.th"
+#include "num.th"
+
+[[tc::global(
+indtype sum_type =
+    new_datatype_definition("e_sum = SUM_L L | SUM_R R | SUM_E");
+int _e_sum_type = cst_add_type_to_header("e_sum", 2);
+int _ra_SUM_L_reg = cst_add_const_to_header(`SUM_L:L->(L,R)e_sum`);
+int _ra_SUM_R_reg = cst_add_const_to_header(`SUM_R:R->(L,R)e_sum`);
+int _ra_SUM_E_reg = cst_add_const_to_header(`SUM_E:(L,R)e_sum`);
+
+thm sum_prod_def = cst_new_fun_definition(
+    "sum_prod",
+    `sum_prod
+        (lprod: L->L->L) (rprod: R->R->R)
+        (SUM_E: (L,R)e_sum) y = SUM_E
+    && sum_prod lprod rprod (x: (L,R)e_sum) SUM_E = SUM_E
+    && sum_prod lprod rprod (SUM_L (l1: L)) (SUM_L (l2: L)) =
+        SUM_L (lprod l1 l2)
+    && sum_prod lprod rprod (SUM_L (l: L)) (SUM_R (r: R)) =
+        SUM_E
+    && sum_prod lprod rprod (SUM_R (r: R)) (SUM_L (l: L)) =
+        SUM_E
+    && sum_prod lprod rprod (SUM_R (r1: R)) (SUM_R (r2: R)) =
+        SUM_R (rprod r1 r2)`,
+    `: (L->L->L)->(R->R->R)->(L,R)e_sum->(L,R)e_sum->(L,R)e_sum`
+);
+
+thm sum_valid_def = cst_new_fun_definition(
+    "sum_valid",
+    `sum_valid
+        (lvalid: L->bool) (rvalid: R->bool)
+        (SUM_E: (L,R)e_sum) = F
+    && sum_valid lvalid rvalid (SUM_L (l: L)) = lvalid l
+    && sum_valid lvalid rvalid (SUM_R (r: R)) = rvalid r`,
+    `: (L->bool)->(R->bool)->(L,R)e_sum->bool`
+);
+
+static thm _sum_pcs_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm sum_pcs_lift(thm left_is_pcs, thm right_is_pcs)
+{
+    if(IS_NULL(_sum_pcs_lift))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!(lprod: L->L->L) (lvalid: L->bool)
+              (rprod: R->R->R) (rvalid: R->bool).
+                is_pcs lprod lvalid
+                ==> is_pcs rprod rvalid
+                ==> is_pcs
+                    (sum_prod lprod rprod)
+                    (sum_valid lvalid rvalid)`
+        );
+        thm_list rules = THM_LIST(
+            is_pcs_def, sum_prod_def, sum_valid_def,
+            get_datatype_cases("e_sum"),
+            get_datatype_distinctness("e_sum")
+        );
+        gnode g = AUTO_INTROS_TAC(root);
+        g = CONV_TAC(g, rewrite_conv(THM_LIST(is_pcs_def)));
+        gnode_list pcs_parts1 = CONJ_TAC(g);
+        gnode assoc = pcs_parts1[0];
+        gnode_list pcs_parts2 = CONJ_TAC(pcs_parts1[1]);
+        gnode comm = pcs_parts2[0];
+        gnode valid_down = pcs_parts2[1];
+
+        assoc = AUTO_INTROS_TAC(assoc);
+        gnode_list assoc_cases = LIST_GNODE(assoc);
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `a:(L,R)e_sum`, "Ca");
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `b:(L,R)e_sum`, "Cb");
+        assoc_cases = CASES_LIST_TAC(assoc_cases, `c:(L,R)e_sum`, "Cc");
+        REWRITE_MESON_ALL_TAC(assoc_cases, rules);
+
+        comm = AUTO_INTROS_TAC(comm);
+        gnode_list comm_cases = LIST_GNODE(comm);
+        comm_cases = CASES_LIST_TAC(comm_cases, `a:(L,R)e_sum`, "Ca");
+        comm_cases = CASES_LIST_TAC(comm_cases, `b:(L,R)e_sum`, "Cb");
+        REWRITE_MESON_ALL_TAC(comm_cases, rules);
+
+        valid_down = AUTO_INTROS_TAC(valid_down);
+        gnode_list valid_cases = LIST_GNODE(valid_down);
+        valid_cases = CASES_LIST_TAC(valid_cases, `a:(L,R)e_sum`, "Ca");
+        valid_cases = CASES_LIST_TAC(valid_cases, `b:(L,R)e_sum`, "Cb");
+        REWRITE_MESON_ALL_TAC(valid_cases, rules);
+        _sum_pcs_lift = gnode_prove(root);
+    }
+    return match_mp_rule(match_mp_rule(_sum_pcs_lift, left_is_pcs),
+                         right_is_pcs);
+}
+)]];
+
+
+[[tc::function(
+thm get_sum_update_left(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (lvalid: L->bool)
+          (rprod: R->R->R) (rvalid: R->bool) a LB.
+            frame_preserve lprod lvalid a LB
+            ==> frame_preserve
+                (sum_prod lprod rprod)
+                (sum_valid lvalid rvalid)
+                (SUM_L a)
+                (\x. ?b. LB b && x = SUM_L b)`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_def,
+        sum_prod_def,
+        sum_valid_def,
+        get_datatype_cases("e_sum"),
+        get_datatype_distinctness("e_sum")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(frame_preserve_def)));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list cases = LIST_GNODE(g);
+    cases = CASES_LIST_TAC(cases, `f:(L,R)e_sum`, "Cf");
+    gnode_list left_goals = ASSERT_TAC(
+        cases[0],
+        `?lb. (LB: L->bool) (lb: L) &&
+              (lvalid: L->bool) ((lprod: L->L->L) lb (a_: L))`,
+        "Hleft"
+    );
+    gnode body = left_goals[0];
+    body = ASMP_EXISTS_TAC(body, "Hleft", "lb");
+    body = ASMP_CONJ_TAC(body, "Hleft", "HLB", "Hlvalid");
+    body = EXISTS_TAC(body, `(SUM_L (lb: L): (L,R)e_sum)`);
+    REWRITE_MESON_TAC(body, rules);
+    REWRITE_MESON_TAC(cases[1], rules);
+    REWRITE_MESON_TAC(cases[2], rules);
+
+    left_goals = ASSERT_TAC(
+        left_goals[1],
+        `(lvalid: L->bool) (lprod (a: L) (a_: L))`,
+        NULL
+    );
+    REWRITE_MESON_ALL_TAC(left_goals, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm sum_update_left = get_sum_update_left();
+)]];
+
+[[tc::function(
+thm get_sum_update_left_singleton(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (lvalid: L->bool)
+          (rprod: R->R->R) (rvalid: R->bool) a b.
+            frame_preserve_singleton lprod lvalid a b
+            ==> frame_preserve_singleton
+                (sum_prod lprod rprod)
+                (sum_valid lvalid rvalid)
+                (SUM_L a)
+                (SUM_L b)`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_singleton_singleton_eq,
+        sum_prod_def,
+        sum_valid_def,
+        get_datatype_distinctness("e_sum")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(frame_preserve_singleton_singleton_eq)));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list cases = LIST_GNODE(g);
+    cases = CASES_LIST_TAC(cases, `f:(L,R)e_sum`, "Cf");
+    REWRITE_MESON_ALL_TAC(cases, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm sum_update_left_singleton = get_sum_update_left_singleton();
+)]];
+
+[[tc::function(
+thm get_sum_update_right(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (lvalid: L->bool)
+          (rprod: R->R->R) (rvalid: R->bool) a RB.
+            frame_preserve rprod rvalid a RB
+            ==> frame_preserve
+                (sum_prod lprod rprod)
+                (sum_valid lvalid rvalid)
+                (SUM_R a)
+                (\x. ?b. RB b && x = SUM_R b)`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_def,
+        sum_prod_def,
+        sum_valid_def,
+        get_datatype_cases("e_sum"),
+        get_datatype_distinctness("e_sum")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(frame_preserve_def)));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list cases = LIST_GNODE(g);
+    cases = CASES_LIST_TAC(cases, `f:(L,R)e_sum`, "Cf");
+    REWRITE_MESON_TAC(cases[0], rules);
+    gnode_list right_goals = ASSERT_TAC(
+        cases[1],
+        `?rb. (RB: R->bool) (rb: R) &&
+              (rvalid: R->bool) ((rprod: R->R->R) rb (a_: R))`,
+        "Hright"
+    );
+    gnode body = right_goals[0];
+    body = ASMP_EXISTS_TAC(body, "Hright", "rb");
+    body = ASMP_CONJ_TAC(body, "Hright", "HRB", "Hrvalid");
+    body = EXISTS_TAC(body, `(SUM_R (rb: R): (L,R)e_sum)`);
+    REWRITE_MESON_TAC(body, rules);
+    REWRITE_MESON_TAC(cases[2], rules);
+
+    right_goals = ASSERT_TAC(
+        right_goals[1],
+        `(rvalid: R->bool) (rprod (a: R) (a_: R))`,
+        NULL
+    );
+    REWRITE_MESON_ALL_TAC(right_goals, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm sum_update_right = get_sum_update_right();
+)]];
+
+[[tc::function(
+thm get_sum_update_right_singleton(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (lvalid: L->bool)
+          (rprod: R->R->R) (rvalid: R->bool) a b.
+            frame_preserve_singleton rprod rvalid a b
+            ==> frame_preserve_singleton
+                (sum_prod lprod rprod)
+                (sum_valid lvalid rvalid)
+                (SUM_R a)
+                (SUM_R b)`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_singleton_singleton_eq,
+        sum_prod_def,
+        sum_valid_def,
+        get_datatype_distinctness("e_sum")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(frame_preserve_singleton_singleton_eq)));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list cases = LIST_GNODE(g);
+    cases = CASES_LIST_TAC(cases, `f:(L,R)e_sum`, "Cf");
+    REWRITE_MESON_ALL_TAC(cases, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm sum_update_right_singleton = get_sum_update_right_singleton();
+)]];
+
+
+[[tc::function(
+thm get_sum_valid_inv(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lvalid: L->bool) (rvalid: R->bool) (x: (L,R)e_sum).
+            sum_valid lvalid rvalid x
+            <=> (?l. x = SUM_L l && lvalid l) ||
+                (?r. x = SUM_R r && rvalid r)`
+    );
+    thm_list rules = THM_LIST(
+        sum_valid_def,
+        get_datatype_cases("e_sum"),
+        get_datatype_distinctness("e_sum")
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list cases = LIST_GNODE(g);
+    cases = CASES_LIST_TAC(cases, `x:(L,R)e_sum`, "Cx");
+    REWRITE_MESON_ALL_TAC(cases, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm sum_valid_inv = get_sum_valid_inv();
+)]];
+
+[[tc::function(
+thm get_sum_incl(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(lprod: L->L->L) (rprod: R->R->R) (x: (L,R)e_sum) y.
+            pcs_incl (sum_prod lprod rprod) x y
+            <=>
+            y = SUM_E ||
+            (?a b. x = SUM_L a && y = SUM_L b && pcs_incl lprod a b) ||
+            (?a b. x = SUM_R a && y = SUM_R b && pcs_incl rprod a b)`
+    );
+    thm_list rules = THM_LIST(
+        pcs_incl_def,
+        sum_prod_def,
+        get_datatype_cases("e_sum"),
+        get_datatype_distinctness("e_sum")
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list dirs = EQ_TAC(g);
+
+    gnode fwd = CONV_TAC(dirs[0], rewrite_conv(THM_LIST(pcs_incl_def)));
+    fwd = AUTO_INTROS_TAC(fwd);
+    fwd = ASMP_EXISTS_TAC(fwd, "H", "frame");
+    gnode_list fwd_cases = LIST_GNODE(fwd);
+    fwd_cases = CASES_LIST_TAC(fwd_cases, `x:(L,R)e_sum`, "Cx");
+    fwd_cases = CASES_LIST_TAC(fwd_cases, `frame:(L,R)e_sum`, "Cframe");
+    REWRITE_MESON_ALL_TAC(fwd_cases, rules);
+
+    gnode rev = CONV_TAC(dirs[1], rewrite_conv(THM_LIST(pcs_incl_def)));
+    REWRITE_MESON_TAC(rev, rules);
+
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm sum_incl = get_sum_incl();
+
+thm sum_prod_e_left_right = meson_solver(
+    THM_LIST(sum_prod_def),
+    `!(lprod: L->L->L) (rprod: R->R->R) x.
+        sum_prod lprod rprod SUM_E x = SUM_E &&
+        sum_prod lprod rprod x SUM_E = SUM_E`
+);
+)]];

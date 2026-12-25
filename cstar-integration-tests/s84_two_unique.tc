@@ -1,0 +1,91 @@
+// verify_all: expect-vcs=0
+// Source: SVCOMP goblint-regression/10-synch_03-two_unique (no-data-race: TRUE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/thread.th"
+
+int myglobal1;
+int myglobal2;
+
+[[tc::global(
+thm tu1pre_def = cst_new_fun_definition(
+    "tu1pre", `tu1pre (c:addr) (y:addr) -|- exists (v:int). data_at c Tint v`,
+    `:addr->addr->hprop`);
+
+thm tu1post_def = cst_new_fun_definition(
+    "tu1post", `tu1post (c:addr) (y:addr) -|- data_at c Tint 42i`,
+    `:addr->addr->hprop`);
+
+thm tu2pre_def = cst_new_fun_definition(
+    "tu2pre", `tu2pre (c:addr) (y:addr) -|- exists (v:int). data_at c Tint v`,
+    `:addr->addr->hprop`);
+
+thm tu2post_def = cst_new_fun_definition(
+    "tu2post", `tu2post (c:addr) (y:addr) -|- data_at c Tint 42i`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm tufam_at(const thm def, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int f1(int *x)
+  [[tc::requires(`tu1pre myglobal1__addr x`)]]
+  [[tc::ensures(`tu1post myglobal1__addr x ** fact(__return == 0i)`)]]
+{
+  [[tc::proof(
+      apply_hconv_st(eq2ent(tufam_at(tu1pre_def, `myglobal1__addr:addr`, `x__pre:addr`)));
+  )]];
+  myglobal1 = 42;
+  [[tc::proof(
+      apply_hconv_st(eq2ent(sym_rule(tufam_at(tu1post_def, `myglobal1__addr:addr`, `x__pre:addr`))));
+  )]];
+  return 0;
+}
+
+_Unsafe int f2(int *x)
+  [[tc::requires(`tu2pre myglobal2__addr x`)]]
+  [[tc::ensures(`tu2post myglobal2__addr x ** fact(__return == 0i)`)]]
+{
+  [[tc::proof(
+      apply_hconv_st(eq2ent(tufam_at(tu2pre_def, `myglobal2__addr:addr`, `x__pre:addr`)));
+  )]];
+  myglobal2 = 42;
+  [[tc::proof(
+      apply_hconv_st(eq2ent(sym_rule(tufam_at(tu2post_def, `myglobal2__addr:addr`, `x__pre:addr`))));
+  )]];
+  return 0;
+}
+
+_Unsafe int tu_main(int *t1, int *t2)
+  [[tc::requires(Hconj(TERM_LIST(`data_at myglobal1__addr Tint 0i`, `data_at myglobal2__addr Tint 0i`)))]]
+  [[tc::ensures(Hconj(TERM_LIST(`thread_handle t1 (tu1post myglobal1__addr t1)`,
+         `thread_handle t2 (tu2post myglobal2__addr t2)`,
+         `fact(__return == 0i)`)))]]
+{
+  [[tc::proof(
+      thm in1 = exists_slrule(
+          `exists (v:int). data_at myglobal1__addr Tint v`, `0i`,
+          refl_slrule(`data_at myglobal1__addr Tint 0i`));
+      apply_hconv_st(trans_slrule(in1, eq2ent(sym_rule(
+          tufam_at(tu1pre_def, `myglobal1__addr:addr`, `t1__pre:addr`)))));
+      thm in2 = exists_slrule(
+          `exists (v:int). data_at myglobal2__addr Tint v`, `0i`,
+          refl_slrule(`data_at myglobal2__addr Tint 0i`));
+      apply_hconv_st(trans_slrule(in2, eq2ent(sym_rule(
+          tufam_at(tu2pre_def, `myglobal2__addr:addr`, `t2__pre:addr`)))));
+  )]];
+
+  [[tc::where(`P:addr->hprop`, `tu1pre myglobal1__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `tu1post myglobal1__addr`)]]
+  int c1 = thread_create(t1, f1, t1);
+
+  [[tc::where(`P:addr->hprop`, `tu2pre myglobal2__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `tu2post myglobal2__addr`)]]
+  int c2 = thread_create(t2, f2, t2);
+
+  return 0;
+}

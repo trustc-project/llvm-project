@@ -1,0 +1,53 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include "arc.th"
+#include <assert.h>
+#include <stdio.h>
+
+int g_drop_count = 0;
+
+_Owned struct DropProbe {
+_Public:
+    int id;
+    ~DropProbe(DropProbe this) {
+        _Unsafe { g_drop_count = g_drop_count + 1; }
+    }
+};
+
+_Safe void test_destructor_called_once(void) {
+    _Unsafe { g_drop_count = 0; }
+    {
+        Arc<DropProbe> a1 = Arc<DropProbe>::new((DropProbe){ .id = 1 });
+        Arc<DropProbe> a2 = a1.clone();
+        Arc<DropProbe> a3 = a1.clone();
+        _Unsafe { assert(a1.strong_ref_count() == 3); }
+        _Unsafe { assert(g_drop_count == 0); }
+    }
+    _Unsafe { assert(g_drop_count == 1); }
+    _Unsafe { printf("test_destructor_called_once passed\n"); }
+}
+
+_Safe void test_destructor_with_weak(void) {
+    _Unsafe { g_drop_count = 0; }
+    ArcWeak<DropProbe> w = ArcWeak<DropProbe>::null();
+    {
+        Arc<DropProbe> a = Arc<DropProbe>::new((DropProbe){ .id = 2 });
+        w = ArcWeak<DropProbe>::new(&_Const a);
+    }
+    _Unsafe { assert(g_drop_count == 1); }
+
+    {
+        Option<Arc<DropProbe>> oa = w.upgrade();
+        _Unsafe { assert(oa.is_none()); }
+    }
+    _Unsafe { printf("test_destructor_with_weak passed\n"); }
+}
+
+_Safe int main(void) {
+    test_destructor_called_once();
+    test_destructor_with_weak();
+    _Unsafe { printf("All arc_drop_once tests passed\n"); }
+    return 0;
+}

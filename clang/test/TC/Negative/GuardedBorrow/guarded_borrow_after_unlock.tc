@@ -1,0 +1,69 @@
+// RUN: %clang_cc1 -verify %s
+//
+// Direction H: a borrow taken from a GUARDED_BY(L) field is bound to the lock
+// interval [lock, unlock]. If the borrow is still live past unlock(L), the
+// borrow checker reports an error at the release point of the matching lock.
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+struct Mutex {} __attribute__((capability("mutex")));
+_Safe void struct Mutex::lock(const struct Mutex *_Borrow this) __attribute__((acquire_capability(*this)));
+_Safe void struct Mutex::unlock(const struct Mutex *_Borrow this) __attribute__((release_capability(*this)));
+struct Data { struct Mutex mu; struct Mutex mu2; int counter GUARDED_BY(mu); };
+
+// returning a guarded borrow that outlives the unlock
+_Safe int *_Borrow leak(struct Data *_Borrow d) {
+    d->mu.lock();
+    int *_Borrow p = &_Mut d->counter;
+    d->mu.unlock(); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return p;
+}
+
+// dereferencing a guarded borrow after unlock
+_Safe void deref_after(struct Data *_Borrow d) {
+    d->mu.lock();
+    int *_Borrow p = &_Mut d->counter;
+    d->mu.unlock(); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    *p = 1;
+}
+
+// use after unlock on one branch
+_Safe void branch_after(struct Data *_Borrow d, int c) {
+    d->mu.lock();
+    int *_Borrow p = &_Mut d->counter;
+    d->mu.unlock(); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    if (c) { *p = 1; }
+}
+
+// use after unlock inside a loop
+_Safe void loop_after(struct Data *_Borrow d, int n) {
+    for (int i = 0; i < n; i = i + 1) {
+        d->mu.lock();
+        int *_Borrow p = &_Mut d->counter;
+        d->mu.unlock(); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+        *p = 1;
+    }
+}
+
+// shared (const) borrow used after unlock
+_Safe int const_after(struct Data *_Borrow d) {
+    d->mu.lock();
+    const int *_Borrow p = &_Const d->counter;
+    d->mu.unlock(); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+// the lock is released through an equivalent but differently-written base
+// ((*d).mu vs the borrow's d->counter); matching normalizes a->f and (*a).f
+_Safe int mixed_base_arrow_dot(struct Data *_Borrow d) {
+    d->mu.lock();
+    int *_Borrow p = &_Mut d->counter;
+    (*d).mu.unlock(); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}
+
+_Safe int mixed_base_dot_arrow(struct Data *_Borrow d) {
+    (*d).mu.lock();
+    int *_Borrow p = &_Mut (*d).counter;
+    d->mu.unlock(); // expected-error{{borrow of lock-guarded data used after the lock is released}}
+    return *p;
+}

@@ -1,0 +1,46 @@
+# RUN: clangd -lit-test < %s | FileCheck -strict-whitespace %s
+
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":123,"rootPath":"clangd","capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true}}}}},"trace":"off"}
+---
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"test:///arc_completion.tc","languageId":"tc","version":1,"text":"_Owned struct Arc<T> {\n_Public:\n  int *ptr;\n};\n\n_Safe Arc<T> Arc<T>::new(T data);\n_Safe Arc<T> Arc<T>::clone(const This * _Borrow this);\n_Safe const T * _Borrow Arc<T>::deref(const This * _Borrow this);\n\nvoid type_completion() {\n  Ar\n}\n\nvoid static_completion() {\n  Arc<int> a = Arc<int>::n;\n}\n\nvoid static_filter() {\n  Arc<int>::c;\n}\n\nvoid instance_completion() {\n  Arc<int> a = Arc<int>::new(1);\n  a.cl;\n  a.de;\n  a.n;\n}\n"}}}
+---
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///arc_completion.tc"},"position":{"line":10,"character":4}}}
+# CHECK:      "id": 1,
+# CHECK-DAG:  "insertText": "Arc<${1:class T}>",
+# CHECK-DAG:  "label": " Arc<class T>",
+---
+{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///arc_completion.tc"},"position":{"line":14,"character":26}}}
+# CHECK:      "id": 2,
+# CHECK-DAG:  "insertText": "new(${1:T data})",
+# CHECK-DAG:  "kind": 2,
+# CHECK-DAG:  "label": " new(T data)",
+# CHECK-NOT:  "label": " clone
+# CHECK-NOT:  "label": " deref
+---
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///arc_completion.tc"},"position":{"line":18,"character":13}}}
+# CHECK:      "id": 3,
+# CHECK:      "items": []
+---
+{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///arc_completion.tc"},"position":{"line":23,"character":6}}}
+# CHECK:      "id": 4,
+# CHECK-NOT:  this
+# CHECK-DAG:  "insertText": "clone()",
+# CHECK-DAG:  "kind": 2,
+# CHECK-DAG:  "label": " clone()",
+# CHECK-NOT:  this
+---
+{"jsonrpc":"2.0","id":5,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///arc_completion.tc"},"position":{"line":24,"character":6}}}
+# CHECK:      "id": 5,
+# CHECK-NOT:  this
+# CHECK-DAG:  "insertText": "deref()",
+# CHECK-DAG:  "kind": 2,
+# CHECK-DAG:  "label": " deref()",
+# CHECK-NOT:  this
+---
+{"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"test:///arc_completion.tc"},"position":{"line":25,"character":5}}}
+# CHECK:      "id": 6,
+# CHECK:      "items": []
+---
+{"jsonrpc":"2.0","id":7,"method":"shutdown"}
+---
+{"jsonrpc":"2.0","method":"exit"}

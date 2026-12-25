@@ -1,0 +1,11 @@
+aspect NullCheck{
+
+	advice call("% alloc_buf(...)") && result(key) : after(void* key){
+		__RVC_NullCheck_allocResult();
+	}
+
+	advice endProgram() : before(){
+		__RVC_NullCheck_endProg();
+	}
+
+};

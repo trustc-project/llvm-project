@@ -1,0 +1,20 @@
+// RUN: %check_clang_tidy %s tc-add-new-field %t -- \
+// RUN:   -config='{CheckOptions: [{key: tc-add-new-field.TargetStructs, value: S}]}' --
+
+typedef struct {
+  int v;
+} S;
+
+struct Holder {
+  S s;
+  // CHECK-MESSAGES: :[[@LINE-1]]:{{[0-9]+}}: warning: insert __DBID field [tc-add-new-field]
+};
+
+struct HolderWithDBID {
+  S s;
+  void *__s_DBID;
+};
+
+struct Unrelated {
+  int x;
+};

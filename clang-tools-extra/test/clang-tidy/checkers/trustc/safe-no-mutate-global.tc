@@ -1,0 +1,59 @@
+// RUN: %check_clang_tidy %s trustc-safenomutateglobal %t
+
+_Atomic int global_int = 0;
+
+// ===== 违规：_Safe { } 内直接赋值全局变量 =====
+
+_Safe void safe_block_mutate(void) {
+  _Safe {
+    global_int = 1;
+    // CHECK-MESSAGES: :[[@LINE-1]]:16: warning: modifying global variable is not allowed in safe zone [trustc-safenomutateglobal]
+  }
+}
+
+// ===== 违规：_Safe 函数体直接赋值全局变量 =====
+
+_Safe void safe_func_mutate(void) {
+  global_int = 42;
+  // CHECK-MESSAGES: :[[@LINE-1]]:14: warning: modifying global variable is not allowed in safe zone [trustc-safenomutateglobal]
+}
+
+// ===== 违规：_Safe 内复合赋值全局变量 =====
+
+_Safe void safe_compound_assign(void) {
+  global_int += 1;
+  // CHECK-MESSAGES: :[[@LINE-1]]:14: warning: modifying global variable is not allowed in safe zone [trustc-safenomutateglobal]
+}
+
+// ===== 违规：_Safe 内自增自减全局变量 =====
+
+_Safe void safe_incdec_global(void) {
+  global_int++;
+  // CHECK-MESSAGES: :[[@LINE-1]]:13: warning: modifying global variable is not allowed in safe zone [trustc-safenomutateglobal]
+}
+
+// ===== 正常：_Unsafe { } 内修改全局变量 =====
+
+_Safe void safe_with_unsafe_mutate(void) {
+  _Unsafe {
+    global_int = 1;
+  }
+}
+
+// ===== 正常：非 _Safe 函数修改全局变量 =====
+
+void normal_mutate_global(void) {
+  global_int = 10;
+  global_int++;
+}
+
+_Unsafe void unsafe_mutate_global(void) {
+  global_int = 20;
+}
+
+// ===== 正常：_Safe 内只读全局变量 =====
+
+_Safe void safe_read_global(void) {
+  int x = global_int;
+  (void)x;
+}

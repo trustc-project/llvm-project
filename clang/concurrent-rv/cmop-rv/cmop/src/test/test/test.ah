@@ -1,0 +1,26 @@
+#ifndef __TEST_AH__
+#define __TEST_AH__
+#include "__RVC_UAF_Monitor.c"
+#include <stdio.h>
+aspect UAF{
+  advice execution("% main(...)") : after() {
+    for(int i=0;i<list->current_index;i++){
+      if(list->data[i]->monitor->__RVC_state>0)
+      {
+        printf("memleak!\n");
+      }
+    }
+  }
+  advice call("% use(...)") && args(ptr)  : before(% ptr) {
+    __RVC_UAF_use(ptr);
+  }
+  advice execution("% create(...)") : after() {
+    void* ptr=(void*)(*tjp->result());
+    __RVC_UAF_create(ptr);
+  }
+  advice call("% delete1(...)") && args(ptr)  : before(% ptr) {
+    __RVC_UAF_delete1(ptr);
+  }
+
+};
+#endif

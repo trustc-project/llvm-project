@@ -1,0 +1,11 @@
+aspect prop{
+
+	advice call("% pthread_mutex_lock(...)") && args(key) : before(void* key){
+		__RVC_prop_lock();
+	}
+
+	advice call("% pthread_mutex_unlock(...)") && args(key) : after(void* key){
+		__RVC_prop_unlock();
+	}
+
+};

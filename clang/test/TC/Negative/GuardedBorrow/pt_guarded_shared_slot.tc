@@ -1,0 +1,32 @@
+// RUN: %clang_cc1 -Wno-nullability-completeness -verify %s
+// RUN: %clang_cc1 -Wno-nullability-completeness -Wno-thread-safety -verify %s
+// PT_GUARDED_BY does not grant interior mutability to the pointer slot.
+// This is a Sema error even if the pointee lock is held or TSA is disabled.
+#include "../../Inputs/pt_guarded_storage.th"
+
+_Safe void raw_unlocked(const struct PtSlots *_Borrow _Nonnull d) { // expected-note 2{{variable 'd' declared const here}}
+    d->raw = nullptr; // expected-error{{cannot assign to variable 'd' with const-qualified type}}
+    d->raw += 1; // expected-error{{cannot assign to variable 'd' with const-qualified type}}
+}
+
+_Safe void raw_locked(const struct PtSlots *_Borrow _Nonnull d) { // expected-note{{variable 'd' declared const here}}
+    d->mu.lock();
+    d->raw = nullptr; // expected-error{{cannot assign to variable 'd' with const-qualified type}}
+    d->mu.unlock();
+}
+
+_Safe void owned_unlocked(const struct PtSlots *_Borrow _Nonnull d) { // expected-note{{variable 'd' declared const here}}
+    d->owned = nullptr; // expected-error{{cannot assign to variable 'd' with const-qualified type}}
+}
+
+_Safe void owned_locked(const struct PtSlots *_Borrow _Nonnull d) { // expected-note{{variable 'd' declared const here}}
+    d->mu.lock();
+    d->owned = nullptr; // expected-error{{cannot assign to variable 'd' with const-qualified type}}
+    d->mu.unlock();
+}
+
+// Unary updates use the same modifiable-lvalue check outside the safe zone,
+// where pointer increment is otherwise allowed.
+void raw_increment(const struct PtSlots *_Borrow _Nonnull d) { // expected-note{{variable 'd' declared const here}}
+    d->raw++; // expected-error{{cannot assign to variable 'd' with const-qualified type}}
+}

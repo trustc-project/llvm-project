@@ -1,0 +1,10 @@
+// RUN: %clang_cc1 -x tc -triple x86_64-unknown-unknown -emit-pch -o %t.pch %S/safe_pch_function_type.th
+// RUN: %clang_cc1 -x tc -triple x86_64-unknown-unknown -include-pch %t.pch -fsyntax-only %s
+// expected-no-diagnostics
+
+void test(void) {
+  _Safe {
+    int *_Owned p = safe_malloc(1);
+    safe_free((void *_Owned)p);
+  }
+}

@@ -1,0 +1,5 @@
+# REQUIRES: crv
+# RUN: %clang -frv=race_atomic.mop test.c -o %t -frv-concurrent
+# RUN: %t 2>&1 | FileCheck --check-prefix=NORACE %s
+# NORACE-NOT: [RVC] DATA RACE DETECTED
+# NORACE: data = 42

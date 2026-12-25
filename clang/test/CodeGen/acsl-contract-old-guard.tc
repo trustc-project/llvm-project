@@ -1,0 +1,43 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -o - -x tc %s | FileCheck %s
+
+// A memory read inside \old must only be evaluated on the paths where the
+// postcondition actually reaches it, exactly like the lazy evaluation of
+// Frama-C: `\old(*p)` in `!p || ...` is never loaded when p is null.
+
+// CHECK: define {{.*}} @guarded(
+// CHECK: icmp ne ptr
+// CHECK: br i1 {{.*}}, label %acsl.old.eval, label %acsl.old.skip
+// CHECK: acsl.old.eval:
+// CHECK: load i32, ptr
+// CHECK: br label %acsl.old.end
+// CHECK: acsl.old.skip:
+// CHECK: br label %acsl.old.end
+// CHECK: acsl.old.end:
+// CHECK: phi i32
+// CHECK: store i32 {{.*}}, ptr %acsl.old
+/*@ ensures !p || \result == \old(*p); */
+int guarded(int *p) {
+  int r = 1;
+  if (p) { r = *p; *p = 0; }
+  return r;
+}
+
+// Two levels of guarding: `p` then `cond`.
+// CHECK: define {{.*}} @nested(
+// CHECK: acsl.old.eval:
+// CHECK: acsl.old.skip:
+// CHECK: acsl.old.end:
+/*@ ensures !p || !cond || \result == \old(*p); */
+int nested(int *p, int cond) {
+  if (p && cond) { int v = *p; *p = 0; return v; }
+  return 0;
+}
+
+// Without a guard the value is read directly, as before.
+// CHECK: define {{.*}} @plain(
+// CHECK-NOT: acsl.old.eval
+// CHECK: ret i32
+/*@ ensures \result == \old(v); */
+int plain(int v) { v = 1; return 1; }
+
+int main(void) { return guarded(0) + nested(0, 0) + plain(0); }

@@ -1,0 +1,173 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include "option.th"
+#include "result.th"
+#include <assert.h>
+#include <stdint.h>
+
+// Do not rely on the stack happening to place an under-aligned payload at a
+// suitable address. Check the container alignment and the field offsets.
+void check_layout<T, E>(void) {
+    _Static_assert(_Alignof(Option<T>) >= _Alignof(T),
+                   "Option must preserve its payload alignment");
+    _Static_assert(__builtin_offsetof(Option<T>, val) % _Alignof(T) == 0,
+                   "Option payload offset must be aligned");
+    _Static_assert(_Alignof(Result<T, E>) >= _Alignof(T),
+                   "Result must preserve its success alignment");
+    _Static_assert(_Alignof(Result<T, E>) >= _Alignof(E),
+                   "Result must preserve its error alignment");
+    _Static_assert(__builtin_offsetof(Result<T, E>, t) % _Alignof(T) == 0,
+                   "Result success offset must be aligned");
+    _Static_assert(__builtin_offsetof(Result<T, E>, e) % _Alignof(E) == 0,
+                   "Result error offset must be aligned");
+}
+
+struct Payload32 { long value; } __attribute__((aligned(32)));
+struct Payload64 { long value; } __attribute__((aligned(64)));
+
+int drops = 0;
+int dropped_ids = 0;
+
+_Owned struct Drop64 {
+_Public:
+    long id;
+    ~Drop64(Drop64 this) {
+        _Unsafe {
+            assert(this.id >= 1 && this.id <= 6);
+            drops = drops + 1;
+            dropped_ids = dropped_ids | (1 << this.id);
+        }
+    }
+} __attribute__((aligned(64)));
+
+_Safe void test_overaligned_records(void) {
+    _Unsafe {
+        check_layout<struct Payload32, struct Payload64>();
+        check_layout<struct Payload64, struct Payload32>();
+    }
+    struct Payload32 small = {32};
+    struct Payload64 large = {64};
+    Option<struct Payload64> some = Option<struct Payload64>::Some(large);
+    Result<struct Payload32, struct Payload64> ok =
+        Result<struct Payload32, struct Payload64>::Ok(small);
+    Result<struct Payload32, struct Payload64> err =
+        Result<struct Payload32, struct Payload64>::Err(large);
+    _Unsafe {
+        assert((uintptr_t)some.val % _Alignof(struct Payload64) == 0);
+        assert((uintptr_t)ok.t % _Alignof(struct Payload32) == 0);
+        assert((uintptr_t)err.e % _Alignof(struct Payload64) == 0);
+    }
+    struct Payload64 got_some = option_unwrap<struct Payload64>(some);
+    struct Payload32 got_ok =
+        result_unwrap<struct Payload32, struct Payload64>(ok);
+    struct Payload64 got_err =
+        result_unwrap_err<struct Payload32, struct Payload64>(err);
+    _Unsafe {
+        assert(got_some.value == 64);
+        assert(got_ok.value == 32);
+        assert(got_err.value == 64);
+    }
+
+    // Also execute the destructors without going through unwrap.
+    Option<struct Payload64> dropped_some =
+        Option<struct Payload64>::Some(large);
+    Result<struct Payload64, struct Payload32> dropped_ok =
+        Result<struct Payload64, struct Payload32>::Ok(large);
+    Result<struct Payload32, struct Payload64> dropped_err =
+        Result<struct Payload32, struct Payload64>::Err(large);
+    Option<struct Payload64> none = Option<struct Payload64>::None();
+    _Unsafe { assert(none.is_none()); }
+}
+
+#ifdef __SIZEOF_FLOAT128__
+_Safe void test_float128(void) {
+    _Unsafe { check_layout<__float128, __float128>(); }
+    __float128 payload = 1.0;
+    Option<__float128> some = Option<__float128>::Some(payload);
+    Result<__float128, __float128> ok =
+        Result<__float128, __float128>::Ok(payload);
+    Result<__float128, __float128> err =
+        Result<__float128, __float128>::Err(payload);
+    __float128 got_some = option_unwrap<__float128>(some);
+    __float128 got_ok = result_unwrap<__float128, __float128>(ok);
+    __float128 got_err = result_unwrap_err<__float128, __float128>(err);
+    _Unsafe {
+        assert(got_some == payload);
+        assert(got_ok == payload);
+        assert(got_err == payload);
+    }
+    Option<__float128> dropped_some = Option<__float128>::Some(payload);
+    Result<__float128, __float128> dropped_ok =
+        Result<__float128, __float128>::Ok(payload);
+    Result<__float128, __float128> dropped_err =
+        Result<__float128, __float128>::Err(payload);
+}
+#endif
+
+typedef double Vector16 __attribute__((vector_size(16)));
+
+_Safe void test_vector(void) {
+    _Unsafe { check_layout<Vector16, Vector16>(); }
+    Vector16 payload = {1.0, 2.0};
+    Option<Vector16> some = Option<Vector16>::Some(payload);
+    Result<Vector16, Vector16> ok = Result<Vector16, Vector16>::Ok(payload);
+    Result<Vector16, Vector16> err = Result<Vector16, Vector16>::Err(payload);
+    Vector16 got_some = option_unwrap<Vector16>(some);
+    Vector16 got_ok = result_unwrap<Vector16, Vector16>(ok);
+    Vector16 got_err = result_unwrap_err<Vector16, Vector16>(err);
+    _Unsafe {
+        assert(got_some[0] == 1.0 && got_some[1] == 2.0);
+        assert(got_ok[0] == 1.0 && got_ok[1] == 2.0);
+        assert(got_err[0] == 1.0 && got_err[1] == 2.0);
+    }
+    Option<Vector16> dropped_some = Option<Vector16>::Some(payload);
+    Result<Vector16, Vector16> dropped_ok =
+        Result<Vector16, Vector16>::Ok(payload);
+    Result<Vector16, Vector16> dropped_err =
+        Result<Vector16, Vector16>::Err(payload);
+}
+
+_Safe void test_owned_destruction(void) {
+    _Unsafe {
+        check_layout<Drop64, Drop64>();
+        drops = 0;
+        dropped_ids = 0;
+    }
+    {
+        Option<Drop64> none = Option<Drop64>::None();
+        _Unsafe { assert(none.is_none()); }
+    }
+    _Unsafe { assert(drops == 0); }
+    {
+        Option<Drop64> some = Option<Drop64>::Some((Drop64){1});
+        Result<Drop64, Drop64> ok = Result<Drop64, Drop64>::Ok((Drop64){2});
+        Result<Drop64, Drop64> err = Result<Drop64, Drop64>::Err((Drop64){3});
+        _Unsafe { assert(drops == 0); }
+    }
+    _Unsafe { assert(drops == 3 && dropped_ids == 14); }
+    {
+        Option<Drop64> some = Option<Drop64>::Some((Drop64){4});
+        Result<Drop64, Drop64> ok = Result<Drop64, Drop64>::Ok((Drop64){5});
+        Result<Drop64, Drop64> err = Result<Drop64, Drop64>::Err((Drop64){6});
+        Drop64 got_some = option_unwrap<Drop64>(some);
+        Drop64 got_ok = result_unwrap<Drop64, Drop64>(ok);
+        Drop64 got_err = result_unwrap_err<Drop64, Drop64>(err);
+        _Unsafe {
+            assert(got_some.id == 4 && got_ok.id == 5 && got_err.id == 6);
+            assert(drops == 3);
+        }
+    }
+    _Unsafe { assert(drops == 6 && dropped_ids == 126); }
+}
+
+int main(void) {
+    test_overaligned_records();
+#ifdef __SIZEOF_FLOAT128__
+    test_float128();
+#endif
+    test_vector();
+    test_owned_destruction();
+    return 0;
+}

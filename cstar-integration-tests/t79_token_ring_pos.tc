@@ -1,0 +1,316 @@
+// verify_all: expect-vcs=0
+#include "temporal/tla.th"
+
+[[tc::global(
+thm ring_next_def = new_fun_definition(
+    `ring_next (p:num) : num = (p + 1) MOD 3`);
+
+thm ring_at_def = new_fun_definition(
+    `ring_at (p:num) : (num->num)->bool = tl_lift_state (\s:num. s = p)`);
+
+thm ring_fair_def = new_fun_definition(
+    `ring_fair (tr:num->num) : bool =
+       (forall k:num. exists j:num. tr (j + k) = ring_next (tr k))`);
+
+thm RING_NEXT_0 = conv_rule(
+    get_conversion_by_name("NUM_REDUCE_CONV"),
+    inst_rule(TERM_PAIR_LIST((term_pair){`0`, `p:num`}), ring_next_def));
+
+thm RING_NEXT_1 = conv_rule(
+    get_conversion_by_name("NUM_REDUCE_CONV"),
+    inst_rule(TERM_PAIR_LIST((term_pair){`1`, `p:num`}), ring_next_def));
+)]];
+
+[[tc::function(
+static thm prove_ring_progress(void) {
+  term hfair = `forall k:num.
+                  exists j:num. (tr:num->num) (j + k) = ring_next (tr k)`;
+  term hn = `(tr:num->num) i = (p:num)`;
+  term hj = `(tr:num->num) ((d:num) + i) = ring_next (tr i)`;
+
+  gnode root = gnode_new_with_ccl(`
+    forall tr:num->num. forall p:num.
+      ring_fair tr ==> tl_leads_to (ring_at p) (ring_at (ring_next p)) tr
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      ring_fair_def, ring_at_def, tl_leads_to_def, tl_always_def,
+      tl_eventually_def, tl_lift_state_def, tl_suffix_def,
+      get_theorem_by_name("ADD_CLAUSES"))));
+  g = GEN_TAC(g, "tr");
+  g = GEN_TAC(g, "p");
+  g = DISCH_TAC(g, "HF");
+  g = GEN_TAC(g, "i");
+  g = DISCH_TAC(g, "HN");
+
+  g = ASSUME_TAC(g, spec_rule(`i:num`, assume_rule(hfair)), "HJ");
+  g = ASMP_EXISTS_TAC(g, "HJ", "d");
+
+  g = EXISTS_TAC(g, `d:num`);
+  ACCEPT_TAC(g, conv_rule(rewrite_conv(THM_LIST(assume_rule(hn))),
+                          assume_rule(hj)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RING_PROGRESS = prove_ring_progress();
+)]];
+
+[[tc::function(
+static thm prove_ring_chain(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall tr:num->num.
+      ring_fair tr ==> tl_leads_to (ring_at 0) (ring_at 2) tr
+  `);
+  gnode g = GEN_TAC(root, "tr");
+  g = DISCH_TAC(g, "HF");
+
+  thm hfair = assume_rule(`ring_fair (tr:num->num)`);
+  thm step0 = conv_rule(
+      rewrite_conv(THM_LIST(RING_NEXT_0)),
+      mp_rule(specl_rule(TERM_LIST(`tr:num->num`, `0`), RING_PROGRESS),
+              hfair));
+  thm step1 = conv_rule(
+      rewrite_conv(THM_LIST(RING_NEXT_1)),
+      mp_rule(specl_rule(TERM_LIST(`tr:num->num`, `1`), RING_PROGRESS),
+              hfair));
+
+  ACCEPT_TAC(g, mp_rule(mp_rule(
+      specl_rule(TERM_LIST(`ring_at 0`, `ring_at 1`, `ring_at 2`,
+                           `tr:num->num`), TL_LEADS_TO_TRANS),
+      step0), step1));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RING_CHAIN = prove_ring_chain();
+)]];
+
+[[tc::function(
+static thm prove_ring_now(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall tr:num->num. forall p:num.
+      tr 0 = p ==> tl_eventually (ring_at p) tr
+  `);
+  gnode g = GEN_TAC(root, "tr");
+  g = GEN_TAC(g, "p");
+  g = DISCH_TAC(g, "H0");
+  g = CONV_TAC(g, rewrite_conv(THM_LIST(
+      ring_at_def, tl_eventually_def, tl_lift_state_def, tl_suffix_def,
+      get_theorem_by_name("ADD_CLAUSES"))));
+  g = EXISTS_TAC(g, `0`);
+  ACCEPT_TAC(g, assume_rule(`(tr:num->num) 0 = (p:num)`));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RING_NOW = prove_ring_now();
+)]];
+
+[[tc::function(
+static thm prove_ring_reaches(void) {
+  gnode root = gnode_new_with_ccl(`
+    forall tr:num->num.
+      ring_fair tr /\ tr 0 < 3 ==> tl_eventually (ring_at 2) tr
+  `);
+  gnode g = GEN_TAC(root, "tr");
+  g = DISCH_TAC(g, "H");
+  g = ASMP_CONJ_TAC(g, "H", "HF", "HLT");
+
+  thm hfair = assume_rule(`ring_fair (tr:num->num)`);
+  thm cases3 = mp_rule(
+      spec_rule(`(tr:num->num) 0`,
+                arith_rule(`forall n:num.
+                              n < 3 ==> (n = 0 \/ n = 1 \/ n = 2)`)),
+      assume_rule(`(tr:num->num) 0 < 3`));
+  gnode_list br = DISJ_CASES_TAC(g, cases3, "HC");
+
+  ACCEPT_TAC(br[0], mp_rule(
+      specl_rule(TERM_LIST(`ring_at 0`, `ring_at 2`, `tr:num->num`),
+                 TL_EVENTUALLY_LEADSTO),
+      conj_rule(
+          mp_rule(specl_rule(TERM_LIST(`tr:num->num`, `0`), RING_NOW),
+                  assume_rule(`(tr:num->num) 0 = 0`)),
+          mp_rule(spec_rule(`tr:num->num`, RING_CHAIN), hfair))));
+
+  ACCEPT_TAC(br[1], mp_rule(
+      specl_rule(TERM_LIST(`ring_at 1`, `ring_at 2`, `tr:num->num`),
+                 TL_EVENTUALLY_LEADSTO),
+      conj_rule(
+          mp_rule(specl_rule(TERM_LIST(`tr:num->num`, `1`), RING_NOW),
+                  assume_rule(`(tr:num->num) 0 = 1`)),
+          conv_rule(
+              rewrite_conv(THM_LIST(RING_NEXT_1)),
+              mp_rule(specl_rule(TERM_LIST(`tr:num->num`, `1`),
+                                 RING_PROGRESS), hfair)))));
+
+  ACCEPT_TAC(br[2], mp_rule(
+      specl_rule(TERM_LIST(`tr:num->num`, `2`), RING_NOW),
+      assume_rule(`(tr:num->num) 0 = 2`)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RING_REACHES = prove_ring_reaches();
+
+thm ring_ctr_def = new_rec_definition(
+    get_theorem_by_name("num_RECURSION"),
+    `(ring_ctr 0 = 0) /\ (ring_ctr (SUC i) = ring_next (ring_ctr i))`);
+)]];
+
+[[tc::function(
+static thm prove_ring_ctr_fair(void) {
+  gnode root = gnode_new_with_ccl(`ring_fair ring_ctr`);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(ring_fair_def)));
+  g = GEN_TAC(g, "k");
+  g = EXISTS_TAC(g, `1`);
+  CONV_TAC(g, rewrite_conv(THM_LIST(
+      arith_rule(`forall n:num. 1 + n = SUC n`), ring_ctr_def)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RING_CTR_FAIR = prove_ring_ctr_fair();
+)]];
+
+[[tc::function(
+static thm prove_ring_ctr_start(void) {
+  gnode root = gnode_new_with_ccl(`ring_ctr 0 < 3`);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(ring_ctr_def)));
+  RULE_TAC(g, arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RING_CTR_START = prove_ring_ctr_start();
+
+thm RING_CTR_REACHES = mp_rule(
+    spec_rule(`ring_ctr`, RING_REACHES),
+    conj_rule(RING_CTR_FAIR, RING_CTR_START));
+
+thm ring_reaches_int_def = cst_new_fun_definition(
+    "ring_reaches_int",
+    `ring_reaches_int (m:int) =
+       tl_eventually (ring_at (num_of_int m)) ring_ctr`,
+    `:int->bool`);
+
+thm RING_REACHES2 = eq_mp_rule(
+    sym_rule(conv_rule(
+        rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))),
+        inst_rule(TERM_PAIR_LIST((term_pair){`2i`, `m:int`}),
+                  ring_reaches_int_def))),
+    RING_CTR_REACHES);
+
+thm ring_adv_def = cst_new_fun_definition(
+    "ring_adv",
+    `ring_adv (v:int) (w:int) =
+       ((v = 0i /\ w = 1i) \/ (v = 1i /\ w = 2i) \/ (v = 2i /\ w = 0i))`,
+    `:int->int->bool`);
+)]];
+
+[[tc::function(
+static thm prove_ring_adv_case(term ccl) {
+  gnode root = gnode_new_with_ccl(ccl);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(ring_adv_def)));
+  g = GEN_TAC(g, "v");
+  g = GEN_TAC(g, "w");
+  RULE_TAC(g, int_arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RING_ADV_CASE2 = prove_ring_adv_case(
+    `forall v:int. forall w:int.
+       ring_adv v w ==> v = 2i ==> w = 0i`);
+thm RING_ADV_CASE1 = prove_ring_adv_case(
+    `forall v:int. forall w:int.
+       ring_adv v w ==> v = 1i ==> w = 2i`);
+thm RING_ADV_CASE0 = prove_ring_adv_case(
+    `forall v:int. forall w:int.
+       ring_adv v w ==> ~(v = 2i) ==> ~(v = 1i) ==> w = 1i`);
+)]];
+
+[[tc::function(
+static thm prove_ring_adv_at(term ccl) {
+  gnode root = gnode_new_with_ccl(ccl);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(ring_adv_def)));
+  g = GEN_TAC(g, "w");
+  RULE_TAC(g, int_arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm RING_ADV_0 = prove_ring_adv_at(
+    `forall w:int. ring_adv 0i w <=> (w = 1i)`);
+thm RING_ADV_1 = prove_ring_adv_at(
+    `forall w:int. ring_adv 1i w <=> (w = 2i)`);
+thm RING_ADV_2 = prove_ring_adv_at(
+    `forall w:int. ring_adv 2i w <=> (w = 0i)`);
+
+thm RING_ADV_01 = eq_mp_rule(
+    sym_rule(spec_rule(`1i`, RING_ADV_0)), refl_rule(`1i:int`));
+thm RING_ADV_12 = eq_mp_rule(
+    sym_rule(spec_rule(`2i`, RING_ADV_1)), refl_rule(`2i:int`));
+thm RING_ADV_20 = eq_mp_rule(
+    sym_rule(spec_rule(`0i`, RING_ADV_2)), refl_rule(`0i:int`));
+)]];
+
+[[tc::function(
+static thm ring_adv_flip(thm case_thm, term guard) {
+  return sym_rule(mp_rule(
+      mp_rule(specl_rule(TERM_LIST(`v:int`, `w:int`), case_thm),
+              assume_rule(`ring_adv (v:int) (w:int)`)),
+      assume_rule(guard)));
+}
+)]];
+
+_Safe void ring_step(int *_Borrow c)
+  [[tc::params(`v:int`, `w:int`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at c Tint v`,
+          `fact(ring_adv v w)`))))]]
+  [[tc::ensures(`data_at c__pre Tint w`)]]
+{
+  if (*c == 2)
+  {
+    *c = 0;
+    [[tc::proof(substitute_st(ring_adv_flip(RING_ADV_CASE2, `(v:int) = 2i`));)]];
+  }
+  else if (*c == 1)
+  {
+    *c = 2;
+    [[tc::proof(substitute_st(ring_adv_flip(RING_ADV_CASE1, `(v:int) = 1i`));)]];
+  }
+  else
+  {
+    *c = 1;
+    [[tc::proof(substitute_st(sym_rule(mp_rule(mp_rule(
+        mp_rule(specl_rule(TERM_LIST(`v:int`, `w:int`), RING_ADV_CASE0),
+                assume_rule(`ring_adv (v:int) (w:int)`)),
+        assume_rule(`~((v:int) = 2i)`)),
+        assume_rule(`~((v:int) = 1i)`))));)]];
+  }
+}
+
+_Safe void ring_drive(int *_Borrow c)
+  [[tc::requires(`data_at c Tint 0i`)]]
+  [[tc::ensures(bool_calls_for_qcp(Hconj(TERM_LIST(`data_at c__pre Tint 0i`,
+         `fact(ring_reaches_int 2i)`))))]]
+{
+  [[tc::proof(add_fact_st(RING_ADV_01);)]];
+  ring_step(c);
+
+  [[tc::proof(add_fact_st(RING_ADV_12);)]];
+  ring_step(c);
+
+  [[tc::proof(add_fact_st(RING_ADV_20);)]];
+  ring_step(c);
+
+  [[tc::proof(add_fact_st(RING_REACHES2);)]];
+}

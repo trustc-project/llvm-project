@@ -1,0 +1,25 @@
+// RUN: %clang_cc1 -fverify-acsl -fsyntax-only -verify -x tc %s
+
+// A statement annotation is evaluated in the current state, so it has no
+// pre-state and no return value: Frama-C rejects both.
+
+int f(int x) {
+  // expected-error@+1 {{'\result' is only allowed in an 'ensures' clause}}
+  //@ assert \result == 0;
+  // expected-error@+1 {{'\old' is only allowed in an 'ensures' clause}}
+  //@ check \old(x) == 0;
+  // expected-error@+1 {{'\old' is only allowed in an 'ensures' clause}}
+  //@ admit \old(x) == 0;
+  return x;
+}
+
+// Same in a precondition: there is no pre-state to refer to.
+// expected-error@+1 {{'\old' is only allowed in an 'ensures' clause}}
+/*@ requires \old(x) > 0; */
+int g(int x) { return x; }
+
+// A postcondition is the one place where both are meaningful.
+/*@ ensures \old(x) <= \result; */
+int h(int x) { return x; }
+
+int main(void) { return f(0) + g(0) + h(0); }

@@ -1,0 +1,14 @@
+#include <stdio.h>
+lock() {
+   event lock()  {}
+   event release() {}
+
+   cfg : S -> lock S release ,
+         S -> epsilon
+
+    @match
+    {
+        printf("lock not release\n");
+    }
+
+}

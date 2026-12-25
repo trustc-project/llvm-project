@@ -1,0 +1,98 @@
+// RUN: %check_clang_tidy %s trustc-safeinitvar %t
+
+// ===== 违规：_Safe { } 代码块内变量未初始化 =====
+
+_Safe void safe_block_uninit_var(void) {
+  _Safe {
+    int x;
+    // CHECK-MESSAGES: :[[@LINE-1]]:9: warning: variable 'x' is not initialized in safe zone [trustc-safeinitvar]
+    (void)x;
+  }
+}
+
+_Safe void safe_block_multi_uninit(void) {
+  _Safe {
+    int a;
+    // CHECK-MESSAGES: :[[@LINE-1]]:9: warning: variable 'a' is not initialized in safe zone [trustc-safeinitvar]
+    int b;
+    // CHECK-MESSAGES: :[[@LINE-1]]:9: warning: variable 'b' is not initialized in safe zone [trustc-safeinitvar]
+    (void)a;
+    (void)b;
+  }
+}
+
+// ===== 违规：_Safe 函数体内变量未初始化 =====
+
+_Safe void safe_func_uninit(void) {
+  int x;
+  // CHECK-MESSAGES: :[[@LINE-1]]:7: warning: variable 'x' is not initialized in safe zone [trustc-safeinitvar]
+  (void)x;
+}
+
+_Safe void safe_func_mixed(void) {
+  int a = 0;
+  int b;
+  // CHECK-MESSAGES: :[[@LINE-1]]:7: warning: variable 'b' is not initialized in safe zone [trustc-safeinitvar]
+  (void)a;
+  (void)b;
+}
+
+// ===== 违规：嵌套 _Safe 块内变量未初始化 =====
+
+_Safe void safe_nested(void) {
+  _Safe {
+    int x = 0;
+    _Safe {
+      int y;
+      // CHECK-MESSAGES: :[[@LINE-1]]:11: warning: variable 'y' is not initialized in safe zone [trustc-safeinitvar]
+      (void)y;
+    }
+    (void)x;
+  }
+}
+
+// ===== 正常：_Safe { } 内变量已初始化 =====
+
+_Safe void safe_block_init_ok(void) {
+  _Safe {
+    int a = 0;
+    int b = 1;
+    (void)a;
+    (void)b;
+  }
+}
+
+// ===== 正常：_Safe 函数体内变量已初始化 =====
+
+_Safe void safe_func_init_ok(void) {
+  int x = 0;
+  int y = 1;
+  (void)x;
+  (void)y;
+}
+
+// ===== 正常：非 _Safe 上下文变量未初始化 =====
+
+void normal_uninit(void) {
+  int x;
+  (void)x;
+}
+
+_Unsafe void unsafe_uninit(void) {
+  int y;
+  (void)y;
+}
+
+// ===== 正常：函数参数无需初始化 =====
+
+_Safe void safe_param(int p, int q) {
+  (void)p;
+  (void)q;
+}
+
+// ===== 正常：extern 声明的变量 =====
+
+extern int external_var;
+_Safe void safe_extern_var(void) {
+  (void)external_var;
+}

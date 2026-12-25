@@ -1,0 +1,110 @@
+#ifndef TC_SYS_MUTEX_H
+#define TC_SYS_MUTEX_H
+
+#include "tsa.th"
+#include <stdatomic.h>
+#include <linux/futex.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#define SYS_MUTEX_UNLOCKED  0u
+#define SYS_MUTEX_LOCKED    1u
+#define SYS_MUTEX_CONTENDED 2u
+#define SPIN_COUNT 100
+
+_Static_assert(SYS_MUTEX_UNLOCKED == 0u,
+               "static SysMutex storage must zero-initialize to unlocked");
+
+_Owned struct SysMutex {
+_Private:
+    atomic_uint state;
+_Public:
+    _Safe SysMutex new(void);
+    _Safe void lock(const This *_Borrow this);
+    _Safe void unlock(const This *_Borrow this);
+};
+
+static unsigned int cas(atomic_uint *ptr, unsigned int expected, unsigned int desired) {
+    atomic_compare_exchange_strong_explicit(ptr, &expected, desired,
+        memory_order_acquire, memory_order_relaxed);
+    return expected;
+}
+
+static unsigned int atomic_swap(atomic_uint *ptr, unsigned int val) {
+    return atomic_exchange_explicit(ptr, val, memory_order_acquire);
+}
+
+static unsigned int atomic_load_relaxed(atomic_uint *ptr) {
+    return atomic_load_explicit(ptr, memory_order_relaxed);
+}
+
+static void futex_wait(atomic_uint *ptr, unsigned int expected) {
+    syscall(SYS_futex, ptr, FUTEX_WAIT | FUTEX_PRIVATE_FLAG, (int)expected, 0, 0, 0);
+}
+
+static void futex_wake(atomic_uint *ptr) {
+    syscall(SYS_futex, ptr, FUTEX_WAKE | FUTEX_PRIVATE_FLAG, 1, 0, 0, 0);
+}
+
+static inline void spin_hint(void) {
+#if defined(__x86_64__) || defined(__i386__)
+    __asm__ volatile("pause" ::: "memory");
+#else
+    atomic_thread_fence(memory_order_seq_cst);
+#endif
+}
+
+static unsigned int spin(atomic_uint *state) {
+    int count = SPIN_COUNT;
+    while (1) {
+        unsigned int s = atomic_load_relaxed(state);
+        if (s != SYS_MUTEX_LOCKED || count == 0) return s;
+        spin_hint();
+        count--;
+    }
+}
+
+static void lock_contended(atomic_uint *state) {
+    unsigned int s = spin(state);
+    if (s == SYS_MUTEX_UNLOCKED) {
+        if (cas(state, SYS_MUTEX_UNLOCKED, SYS_MUTEX_LOCKED) == SYS_MUTEX_UNLOCKED)
+            return;
+        s = atomic_load_relaxed(state);
+    }
+    while (1) {
+        if (s != SYS_MUTEX_CONTENDED &&
+            atomic_swap(state, SYS_MUTEX_CONTENDED) == SYS_MUTEX_UNLOCKED)
+            return;
+        futex_wait(state, SYS_MUTEX_CONTENDED);
+        s = spin(state);
+    }
+}
+
+_Safe SysMutex SysMutex::new(void) {
+    _Unsafe {
+        SysMutex m = {0};
+        atomic_init(&m.state, SYS_MUTEX_UNLOCKED);
+        return m;
+    }
+}
+
+_Safe void SysMutex::lock(const This *_Borrow this) {
+    _Unsafe {
+        SysMutex *mt = (SysMutex *)(void *)this;
+        atomic_uint *st = &mt->state;
+        if (cas(st, SYS_MUTEX_UNLOCKED, SYS_MUTEX_LOCKED) != SYS_MUTEX_UNLOCKED)
+            lock_contended(st);
+    }
+}
+
+_Safe void SysMutex::unlock(const This *_Borrow this) {
+    _Unsafe {
+        SysMutex *mt = (SysMutex *)(void *)this;
+        atomic_uint *st = &mt->state;
+        if (atomic_exchange_explicit(st, SYS_MUTEX_UNLOCKED, memory_order_release)
+                == SYS_MUTEX_CONTENDED)
+            futex_wake(st);
+    }
+}
+
+#endif

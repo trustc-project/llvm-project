@@ -1,0 +1,468 @@
+#pragma once
+
+#include "ra.th"
+#include "num.th"
+
+[[tc::global(
+int _ra_fun_FINITE_reg = cst_add_const_to_header(`FINITE:(A->bool)->bool`);
+
+thm fun_prod_def = cst_new_fun_definition(
+    "fun_prod",
+    `fun_prod (prod: A->A->A) (a: D->A) (b: D->A) =
+    \v. prod (a v) (b v)`,
+    `: (A->A->A)->(D->A)->(D->A)->(D->A)`
+);
+
+thm fun_valid_def = cst_new_fun_definition(
+    "fun_valid",
+    `fun_valid (valid: A->bool) (a: D->A) <=>
+    !v. valid (a v)`,
+    `: (A->bool)->(D->A)->bool`
+);
+
+static thm _fun_pcs_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm fun_pcs_lift(thm is_pcs)
+{
+    if(IS_NULL(_fun_pcs_lift))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!prod valid.
+                is_pcs prod valid
+                ==> is_pcs (fun_prod prod)
+                           ((fun_valid valid): (D->A)->bool)`
+        );
+        gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(is_pcs_def)));
+        g = AUTO_INTROS_TAC(g);
+        gnode_list pcs_parts1 = CONJ_TAC(g);
+        gnode assoc = pcs_parts1[0];
+        gnode_list pcs_parts2 = CONJ_TAC(pcs_parts1[1]);
+        gnode comm = pcs_parts2[0];
+        gnode valid_down = pcs_parts2[1];
+
+        assoc = CONV_TAC(assoc, rewrite_conv(THM_LIST(fun_prod_def)));
+        assoc = CONV_WITH_ASMP_TAC(assoc, rewrite_conv, THM_LIST());
+
+        comm = CONV_TAC(comm, rewrite_conv(THM_LIST(fun_prod_def)));
+        comm = REWRITE_MESON_TAC(comm, THM_LIST());
+
+        valid_down = CONV_TAC(
+            valid_down,
+            rewrite_conv(THM_LIST(
+                fun_valid_def,
+                fun_prod_def
+            ))
+        );
+        valid_down = MESON_TAC(valid_down, THM_LIST());
+
+        _fun_pcs_lift = gnode_prove(root);
+    }
+    return match_mp_rule(_fun_pcs_lift, is_pcs);
+}
+)]];
+
+[[tc::global(
+thm fun_unit_def = cst_new_fun_definition(
+    "fun_unit",
+    `fun_unit (unit: A) = \(v: D). unit`,
+    `: A->(D->A)`
+);
+
+static thm _fun_pcm_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm fun_pcm_lift(thm is_pcm)
+{
+    if(IS_NULL(_fun_pcm_lift))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!prod valid unit.
+                is_pcm prod valid unit
+                ==> is_pcm (fun_prod prod)
+                           (fun_valid valid)
+                           ((fun_unit unit): D->A)`
+        );
+        gnode g = CONV_TAC(root, rewrite_conv(
+            THM_LIST(
+                is_pcm_def,
+                fun_prod_def,
+                fun_valid_def,
+                fun_unit_def
+            )
+        ));
+        g = AUTO_INTROS_TAC(g);
+        g = ASMP_CONJ_TAC(g, "H", "H1", "H2");
+        gnode_list gs = CONJ_TAC(g);
+        MESON_TAC(
+            gs[0],
+            THM_LIST(
+                disch_all_rule(
+                    fun_pcs_lift(assume_rule(`is_pcs (prod: A->A->A) valid`))
+                )
+            )
+        );
+        thm _ETA_AX = get_theorem_by_name("ETA_AX");
+        CONV_WITH_ASMP_TAC(gs[1], rewrite_conv, THM_LIST(_ETA_AX));
+
+        _fun_pcm_lift = gnode_prove(root);
+    }
+    return match_mp_rule(_fun_pcm_lift, is_pcm);
+}
+)]];
+
+[[tc::global(
+static thm _fun_cancellative_lift = empty_theorem;
+)]];
+
+[[tc::function(
+thm fun_cancellative_lift(thm is_cancellative)
+{
+    if(IS_NULL(_fun_cancellative_lift))
+    {
+        gnode root = gnode_new_with_ccl(
+            `!prod valid.
+                is_cancellative prod valid
+                ==> is_cancellative (fun_prod prod) ((fun_valid valid): (D->A)->bool)`
+        );
+        gnode g = CONV_TAC(
+            root,
+            rewrite_conv(THM_LIST(
+                is_cancellative_def,
+                fun_prod_def,
+                fun_valid_def
+            ))
+        );
+        g = AUTO_INTROS_TAC(g);
+        thm _ETA_AX = ispec_rule(`a: D->A`, get_theorem_by_name("ETA_AX"));
+        thm _FUN_EQ = get_theorem_by_name("FUN_EQ_THM");
+        g = MESON_TAC(g, THM_LIST(_ETA_AX, _FUN_EQ));
+
+        _fun_cancellative_lift = gnode_prove(root);
+    }
+    return match_mp_rule(_fun_cancellative_lift, is_cancellative);
+}
+)]];
+
+
+[[tc::global(
+thm fun_singleton_def = cst_new_fun_definition(
+    "fun_singleton",
+    `fun_singleton (unit: A) (k: D) (v: A) =
+        \(k': D). if k' = k then v else unit`,
+    `: A->D->A->D->A`
+);
+)]];
+
+
+[[tc::function(
+thm get_fun_update(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) (a: D->A) B.
+            (!v. frame_preserve prod valid (a v) (B v))
+            ==> frame_preserve
+                (fun_prod prod)
+                (fun_valid valid)
+                a
+                (\bfun. !v. B v (bfun v))`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_def,
+        fun_prod_def,
+        fun_valid_def,
+        get_theorem_by_name("SKOLEM_THM")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+        frame_preserve_def,
+        fun_prod_def,
+        fun_valid_def
+    )));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list point_goals = ASSERT_TAC(
+        g,
+        `!v. ?b. (B: D->A->bool) v (b: A) &&
+                  (valid: A->bool) ((prod: A->A->A) b ((f: D->A) v))`,
+        "Hpoint"
+    );
+    MESON_TAC(point_goals[1], THM_LIST());
+    REWRITE_MESON_TAC(point_goals[0], rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fun_update = get_fun_update();
+)]];
+
+[[tc::function(
+thm get_fun_update_singleton(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) (a: D->A) b.
+            (!v. frame_preserve_singleton prod valid (a v) (b v))
+            ==> frame_preserve_singleton
+                (fun_prod prod)
+                (fun_valid valid)
+                a b`
+    );
+    gnode g = CONV_TAC(
+        root,
+        rewrite_conv(THM_LIST(
+            frame_preserve_singleton_singleton_eq,
+            fun_prod_def,
+            fun_valid_def
+        ))
+    );
+    MESON_TAC(g, THM_LIST());
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fun_update_singleton = get_fun_update_singleton();
+)]];
+
+[[tc::function(
+thm get_fun_singleton_update(void)
+{
+    thm lookup_same = meson_solver(
+        THM_LIST(fun_singleton_def),
+        `!(unit: A) (k: D) a. fun_singleton unit k a k = a`
+    );
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) (unit: A) (k: D) (a: A) (B: A->bool).
+            is_pcm prod valid unit
+            ==> frame_preserve prod valid a B
+            ==> frame_preserve
+                (fun_prod prod)
+                (fun_valid valid)
+                (fun_singleton unit k a)
+                (\g. ?b. B b && g = fun_singleton unit k b)`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_def,
+        is_pcm_def,
+        is_pcs_def,
+        fun_prod_def,
+        fun_valid_def,
+        fun_singleton_def,
+        get_theorem_by_name("FUN_EQ_THM")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+        frame_preserve_def,
+        fun_prod_def,
+        fun_valid_def
+    )));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list source_goals = ASSERT_TAC(
+        g,
+        `(valid: A->bool)
+            ((prod: A->A->A) (a: A) ((f: D->A) (k: D)))`,
+        "Hsource"
+    );
+    MESON_TAC(source_goals[1], THM_LIST(lookup_same));
+    gnode_list target_goals = ASSERT_TAC(
+        source_goals[0],
+        `?b. (B: A->bool) (b: A) &&
+             (valid: A->bool) ((prod: A->A->A) b ((f: D->A) (k: D)))`,
+        "Htarget"
+    );
+    MESON_TAC(target_goals[1], THM_LIST());
+    gnode body = target_goals[0];
+    body = ASMP_EXISTS_TAC(body, "Htarget", "b");
+    body = ASMP_CONJ_TAC(body, "Htarget", "HB", "Hvalid_b");
+    body = EXISTS_TAC(body, `fun_singleton (unit: A) (k: D) (b: A)`);
+    gnode_list bodies = CONJ_TAC(body);
+    gnode body_left = EXISTS_TAC(bodies[0], `b: A`);
+    REWRITE_MESON_TAC(body_left, rules);
+    gnode body_right = AUTO_INTROS_TAC(bodies[1]);
+    body_right = CONV_TAC(body_right, rewrite_conv(rules));
+    gnode_list body_cases = BOOL_CASES_TAC(body_right, `(v: D) = k`, NULL);
+    REWRITE_MESON_TAC(body_cases[0], rules);
+    gnode_list fold = ASSERT_TAC(
+        body_cases[1],
+        `(if (v: D) == k then (b: A) else unit) =
+         fun_singleton unit k a v`,
+         NULL
+    );
+    REWRITE_MESON_ALL_TAC(fold, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fun_singleton_update = get_fun_singleton_update();
+)]];
+
+[[tc::function(
+thm get_fun_singleton_update_singleton(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) (unit: A) (k: D) (a: A) b.
+            is_pcm prod valid unit
+            ==> frame_preserve_singleton prod valid a b
+            ==> frame_preserve_singleton
+                (fun_prod prod)
+                (fun_valid valid)
+                (fun_singleton unit k a)
+                (fun_singleton unit k b)`
+    );
+    thm_list rules = THM_LIST(
+        frame_preserve_singleton_singleton_eq,
+        fun_prod_def,
+        fun_valid_def,
+        fun_singleton_def
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rules));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list cases = BOOL_CASES_TAC(g, `v:D = k`, "Heq");
+    REWRITE_MESON_ALL_TAC(cases, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fun_singleton_update_singleton =
+    get_fun_singleton_update_singleton();
+
+
+thm fun_singleton_lookup_same = meson_solver(
+    THM_LIST(fun_singleton_def),
+    `!(unit: A) (k: D) v.
+        fun_singleton unit k v k = v`
+);
+
+thm fun_singleton_lookup_diff = meson_solver(
+    THM_LIST(fun_singleton_def),
+        `!(unit: A) (k: D) (k': D) v.
+        ~(k' = k) ==> fun_singleton unit k v k' = unit`
+);
+)]];
+
+[[tc::function(
+thm get_fun_singleton_unit(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(unit: A) (k: D).
+            fun_singleton unit k unit = fun_unit unit`
+    );
+    gnode g = CONV_TAC(
+        root,
+        rewrite_conv(THM_LIST(
+            fun_singleton_def,
+            fun_unit_def,
+            get_theorem_by_name("FUN_EQ_THM")
+        ))
+    );
+    REWRITE_MESON_TAC(g, THM_LIST());
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fun_singleton_unit = get_fun_singleton_unit();
+)]];
+
+[[tc::function(
+thm get_fun_singleton_valid(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) (unit: A) (k: D) v.
+            is_pcm prod valid unit
+            ==> (fun_valid valid (fun_singleton unit k v) <=> valid v)`
+    );
+    thm_list rules = THM_LIST(
+        is_pcm_def,
+        fun_valid_def,
+        fun_singleton_def
+    );
+    gnode g = AUTO_INTROS_TAC(root);
+    gnode_list dirs = EQ_TAC(g);
+
+    gnode fwd = CONV_TAC(dirs[0], rewrite_conv(rules));
+    MESON_TAC(fwd, THM_LIST());
+
+    gnode rev = CONV_TAC(dirs[1], rewrite_conv(rules));
+    rev = AUTO_INTROS_TAC(rev);
+    gnode_list cases = BOOL_CASES_TAC(rev, `v':D = k`, "Heq");
+    REWRITE_MESON_ALL_TAC(cases, rules);
+
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fun_singleton_valid = get_fun_singleton_valid();
+)]];
+
+[[tc::function(
+thm get_fun_singleton_prod_same(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) (unit: A) (k: D) a b.
+            is_pcm prod valid unit
+            ==> fun_prod prod (fun_singleton unit k a) (fun_singleton unit k b)
+                = fun_singleton unit k (prod a b)`
+    );
+    thm_list rules = THM_LIST(
+        is_pcm_def,
+        is_pcs_def,
+        fun_prod_def,
+        fun_singleton_def,
+        get_theorem_by_name("FUN_EQ_THM")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rules));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list cases = BOOL_CASES_TAC(g, `x:D = k`, "Heq");
+    REWRITE_MESON_ALL_TAC(cases, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fun_singleton_prod_same = get_fun_singleton_prod_same();
+)]];
+
+[[tc::function(
+thm get_fun_singleton_prod_diff(void)
+{
+    gnode root = gnode_new_with_ccl(
+        `!(prod: A->A->A) (valid: A->bool) (unit: A) (k1: D) (k2: D) a b.
+            is_pcm prod valid unit
+            ==> ~(k1 = k2)
+            ==> fun_prod prod (fun_singleton unit k1 a) (fun_singleton unit k2 b)
+                = (\k. if k = k1 then a else if k = k2 then b else unit)`
+    );
+    thm_list rules = THM_LIST(
+        is_pcm_def,
+        is_pcs_def,
+        fun_prod_def,
+        fun_singleton_def,
+        get_theorem_by_name("FUN_EQ_THM")
+    );
+    gnode g = CONV_TAC(root, rewrite_conv(rules));
+    g = AUTO_INTROS_TAC(g);
+    gnode_list cases = BOOL_CASES_TAC(g, `x:D = k1`, "Hk1");
+    cases = BOOL_CASES_LIST_TAC(cases, `x:D = k2`, "Hk2");
+    REWRITE_MESON_ALL_TAC(cases, rules);
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fun_singleton_prod_diff = get_fun_singleton_prod_diff();
+
+thm fun_singleton_incl = meson_solver(
+    THM_LIST(pcs_incl_def, fun_singleton_prod_same),
+    `!(prod: A->A->A) (valid: A->bool) (unit: A) (k: D) a b.
+        is_pcm prod valid unit
+        ==> pcs_incl prod a b
+        ==> pcs_incl
+            (fun_prod prod)
+            (fun_singleton unit k a)
+            (fun_singleton unit k b)`
+);
+)]];

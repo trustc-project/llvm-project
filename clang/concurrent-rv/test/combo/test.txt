@@ -1,0 +1,9 @@
+# REQUIRES: crv
+# All three together: custom mop (-frv) + deadlock (-frv-deadlock) + data race
+# (-frv-datarace), all mutually independent. Run under timeout (the cycle can
+# truly deadlock; SPD predicts before the block).
+# RUN: %clang -frv=prop.mop test.c -o %t -frv-deadlock -frv-datarace -lpthread
+# RUN: ( timeout 30 %t > %t.out 2>&1 ) || true
+# RUN: FileCheck --check-prefix=COMBO %s < %t.out
+# COMBO: [SPDOnline] SYNC-PRESERVING DEADLOCK PREDICTED
+# COMBO: [RVC] DATA RACE DETECTED

@@ -1,0 +1,80 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+struct SyncData {
+  int value;
+};
+
+struct NonSyncData {
+  int *raw;
+};
+
+struct UnsafeSyncData {
+  int *raw;
+} __attribute__((tc_unsafe_sync));
+
+struct SyncData g_sync;
+struct NonSyncData g_non_sync;
+const struct NonSyncData g_const_non_sync = { .raw = 0 };
+struct NonSyncData g_non_sync_array[2];
+struct UnsafeSyncData g_unsafe_sync;
+extern int *g_raw;
+_Thread_local struct NonSyncData tls_non_sync;
+
+_Safe int safe_read_sync(void) {
+  return g_sync.value;
+}
+
+_Safe int *safe_read_non_sync(void) {
+  // expected-error@+1 {{cannot access global or static variable}}
+  return g_non_sync.raw;
+}
+
+_Safe int *safe_read_raw(void) {
+  // expected-error@+1 {{cannot access global or static variable}}
+  return g_raw;
+}
+
+_Safe int *safe_read_const_non_sync(void) {
+  // const does not turn the reachable raw pointer into a _Sync contract.
+  return g_const_non_sync.raw; // expected-error {{cannot access global or static variable}}
+}
+
+_Safe int *safe_read_non_sync_array(void) {
+  return g_non_sync_array[0].raw; // expected-error {{cannot access global or static variable}}
+}
+
+_Safe void safe_borrow_non_sync(void) {
+  const struct NonSyncData *_Borrow p =
+      &_Const g_non_sync; // expected-error {{cannot access global or static variable}}
+  (void)p;
+}
+
+_Safe int safe_read_explicit_unsafe_sync(void) {
+  return g_unsafe_sync.raw == 0;
+}
+
+_Safe int safe_read_thread_local(void) {
+  return tls_non_sync.raw == 0;
+}
+
+_Safe unsigned long unevaluated_non_sync(void) {
+  return sizeof(g_non_sync);
+}
+
+// An unannotated function is an explicit unsafe boundary and may use the
+// declaration; operations through the raw pointer remain subject to the usual
+// unsafe rules.
+int *unsafe_read_non_sync(void) {
+  return g_non_sync.raw;
+}
+
+int *unsafe_read_raw(void) {
+  return g_raw;
+}
+
+int safe_read_function_static(void) {
+  static struct NonSyncData function_static = { .raw = 0 };
+  _Safe {
+    return function_static.raw == 0; // expected-error {{cannot access global or static variable}}
+  }
+}

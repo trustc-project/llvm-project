@@ -1,0 +1,40 @@
+#pragma once
+
+#include "common.th"
+
+[[tc::function(
+thm mk_container_of_inverse(void) {
+  thm fa_prop = get_theorem_by_name("field_addr_prop");
+  term goal_tm = `!s f ia. (field_addr (ia:addr) (s:struct_name) (f:field) - field_addr 0i s f) / sizeof Tchar == ia`;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g0 = GEN_TAC(root, "s");
+  gnode g1 = GEN_TAC(g0, "f");
+  gnode g2 = GEN_TAC(g1, "ia");
+  gnode g3 = CONV_TAC(g2, rewrite_conv(THM_LIST(fa_prop, get_sizeof_def())));
+  gnode_accept(g3, int_arith_rule(goal_ccl(g3->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm container_of_inverse = mk_container_of_inverse();
+)]];
+
+[[tc::function(
+thm mk_field_addr_inj(void) {
+  thm fa_prop = get_theorem_by_name("field_addr_prop");
+  term goal_tm = `!s f ia1 ia2. (field_addr (ia1:addr) (s:struct_name) (f:field) == field_addr (ia2:addr) s f) ==> ia1 == ia2`;
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g0 = GEN_TAC(root, "s");
+  gnode g1 = GEN_TAC(g0, "f");
+  gnode g2 = GEN_TAC(g1, "ia1");
+  gnode g3 = GEN_TAC(g2, "ia2");
+  gnode g4 = CONV_TAC(g3, rewrite_conv(THM_LIST(fa_prop)));
+  gnode_accept(g4, int_arith_rule(goal_ccl(g4->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm field_addr_inj = mk_field_addr_inj();
+)]];

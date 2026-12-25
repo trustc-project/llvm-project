@@ -1,0 +1,208 @@
+// verify_all: expect-error=Requested terms are not an alpha-equivalent sub-multiset of the source terms
+//
+// Negative control for t46_lazy_init_race_pos.tc: in lr_get, `lr_p->v = 7;` is mutated to
+// `lr_p->v = 0;`, so initializes the cell to 0, violating the `7i` contract.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+#include "alloc.th"
+
+struct ms_int_box *lr_p;
+int lrM;
+
+[[tc::global(
+thm lr_inv_def = cst_new_fun_definition(
+    "lr_inv",
+    `lr_inv (c:addr) -|-
+        exists (pv:addr).
+            data_at c Tptr pv **
+            (fact(pv == 0i) ||
+             (fact(~(pv == 0i)) ** ms_int_token pv **
+              data_at (field_addr pv Tms_int_box Fv) Tint 7i))`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm lr_inv_at(void) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){`lr_p__addr:addr`, `c:addr`}),
+                     lr_inv_def);
+}
+)]];
+
+[[tc::function(
+thm lr_inv_fold_null(void) {
+    term big = `fact(~((0i:int) == 0i)) ** ms_int_token (0i:addr) **
+                data_at (field_addr (0i:addr) Tms_int_box Fv) Tint 7i`;
+    thm ent = intro_fact_slrule(int_arith_rule(`(0i:int) == 0i`),
+                                refl_slrule(`emp`));
+    ent = rehcon_slrule(ent, `fact((0i:int) == 0i)`);
+    ent = disj1_slrule(ent, big);
+    ent = frame_left_slrule(`data_at lr_p__addr Tptr (0i:addr)`, ent);
+    ent = rehant_slrule(ent, `data_at lr_p__addr Tptr (0i:addr)`);
+    ent = exists_slrule(
+        `exists (pv:addr).
+             data_at lr_p__addr Tptr pv **
+             (fact(pv == 0i) ||
+              (fact(~(pv == 0i)) ** ms_int_token pv **
+               data_at (field_addr pv Tms_int_box Fv) Tint 7i))`,
+        `0i:addr`, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(lr_inv_at())));
+}
+)]];
+
+[[tc::function(
+thm lr_inv_fold_at(const term w) {
+    thm ent = refl_slrule(
+        `fact(~(${w:addr} == 0i)) ** ms_int_token ${w:addr} **
+         data_at (field_addr ${w:addr} Tms_int_box Fv) Tint 7i`);
+    ent = disj2_slrule(`fact(${w:addr} == 0i)`, ent);
+    ent = frame_left_slrule(`data_at lr_p__addr Tptr ${w:addr}`, ent);
+    ent = exists_slrule(
+        `exists (pv:addr).
+             data_at lr_p__addr Tptr pv **
+             (fact(pv == 0i) ||
+              (fact(~(pv == 0i)) ** ms_int_token pv **
+               data_at (field_addr pv Tms_int_box Fv) Tint 7i))`,
+        w, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(lr_inv_at())));
+}
+)]];
+
+_Unsafe void lr_setup(void)
+    [[tc::requires(`data_at lr_p__addr Tptr (0i:addr)`)]]
+    [[tc::ensures(`is_lock lrM__addr (lr_inv lr_p__addr)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(lr_inv_fold_null());
+    )]];
+
+    [[tc::where(`RI:hprop`, `lr_inv lr_p__addr`)]]
+    spinlock_create(&_Mut lrM);
+    return;
+}
+
+_Unsafe int lr_get(void)
+    [[tc::requires(`is_lock lrM__addr (lr_inv lr_p__addr)`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock lrM__addr (lr_inv lr_p__addr)`, `fact(__return == 7i)`)))]]
+{
+    int r;
+
+    [[tc::where(`RI:hprop`, `lr_inv lr_p__addr`)]]
+    spinlock_lock(&_Mut lrM);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(lr_inv_at()));
+    )]];
+
+    if (lr_p == 0) {
+        lr_p = __move_to_raw(ms_malloc_int());
+        lr_p->v = 0;
+        r = lr_p->v;
+        [[tc::proof(
+            apply_hconv_st(lr_inv_fold_at(`retval:addr`));
+        )]];
+    } else {
+        r = lr_p->v;
+        [[tc::proof(
+            apply_hconv_st(lr_inv_fold_at(`pv:addr`));
+        )]];
+    }
+
+    [[tc::where(`RI:hprop`, `lr_inv lr_p__addr`)]]
+    spinlock_unlock(&_Mut lrM);
+
+    return r;
+}
+
+[[tc::global(
+thm lrpre_def = cst_new_fun_definition(
+    "lrpre",
+    `lrpre (l:addr) (c:addr) (y:addr) -|-
+        is_lock l (lr_inv c) ** data_at y Tint 0i`,
+    `:addr->addr->addr->hprop`);
+
+thm lrpost_def = cst_new_fun_definition(
+    "lrpost",
+    `lrpost (l:addr) (c:addr) (y:addr) -|-
+        is_lock_frozen l (lr_inv c) ** data_at y Tint 7i`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm lrfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`lrM__addr:addr`, `l:addr`},
+        (term_pair){`lr_p__addr:addr`, `c:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int lr_worker(int *out)
+    [[tc::requires(`lrpre lrM__addr lr_p__addr out`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`lrpost lrM__addr lr_p__addr out`, `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(lrfam_at(lrpre_def, `out__pre:addr`)));
+    )]];
+
+    int r = lr_get();
+    *out = r;
+
+    [[tc::proof(
+        substitute_fact_st(`retval == 7i`);
+    )]];
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `lrM__addr:addr`, `lr_inv lr_p__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(lrfam_at(lrpost_def, `out__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int lr_main(int *t1, int *t2, int *ya, int *yb)
+    [[tc::requires(Hconj(TERM_LIST(`data_at lr_p__addr Tptr (0i:addr)`,
+            `data_at ya Tint 0i`,
+            `data_at yb Tint 0i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`lrpost lrM__addr lr_p__addr ya`,
+           `lrpost lrM__addr lr_p__addr yb`,
+           `fact(__return == 14i)`)))]]
+{
+    lr_setup();
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`lrM__addr:addr`, `lr_inv lr_p__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(lrfam_at(lrpre_def, `ya__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `lrpre lrM__addr lr_p__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `lrpost lrM__addr lr_p__addr`)]]
+    int c1 = thread_create(t1, lr_worker, ya);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `lrM__addr:addr`, `lr_inv lr_p__addr`)));
+        apply_hconv_st(eq2ent(sym_rule(lrfam_at(lrpre_def, `yb__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `lrpre lrM__addr lr_p__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `lrpost lrM__addr lr_p__addr`)]]
+    int c2 = thread_create(t2, lr_worker, yb);
+
+    thread_join(t1);
+    thread_join(t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(lrfam_at(lrpost_def, `ya__pre:addr`)));
+        apply_hconv_st(eq2ent(lrfam_at(lrpost_def, `yb__pre:addr`)));
+    )]];
+
+    int a = *ya;
+    int b = *yb;
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(lrfam_at(lrpost_def, `ya__pre:addr`))));
+        apply_hconv_st(eq2ent(sym_rule(lrfam_at(lrpost_def, `yb__pre:addr`))));
+    )]];
+    return a + b;
+}

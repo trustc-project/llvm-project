@@ -1,0 +1,271 @@
+#pragma once
+
+#include "common.th"
+#include "../operational/operational.th"
+#include "../operational/proof_patterns.th"
+
+[[tc::global(
+static size_t _bits_axioms_before = vector_size(get_all_axioms());
+
+int _e_num_of_int = cst_add_const_to_header(`num_of_int:int->num`);
+)]];
+
+[[tc::function(
+thm mk_u32_wrap_id(void) {
+  thm ulnb_id = get_theorem_by_name("unsigned_last_nbits_id");
+
+  thm exp2_def_32 = spec_rule(`32i`, get_theorem_by_name("INT_EXP_2_DEF"));
+  thm num_of_int_32 = apply_conversion(
+      rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))), `num_of_int 32i`);
+  thm exp2_step2 = rewrite_rule(THM_LIST(num_of_int_32), exp2_def_32);
+  thm exp2_rhs_reduced = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `&(2 EXP 32):int`);
+  thm exp2_32_eq = trans_rule(exp2_step2, exp2_rhs_reduced);
+
+  thm at_e = spec_rule(`e:int`, ulnb_id);
+  thm at_e_32 = spec_rule(`32i`, at_e);
+  thm at_e_32r = rewrite_rule(THM_LIST(exp2_32_eq), at_e_32);
+
+  thm nested_bridge = int_arith_rule(
+      `!e:int. 0i<=e ==> e<=4294967295i ==> (0i<=e && e<4294967296i)`);
+  thm nested_body = undisch_rule(undisch_rule(spec_rule(`e:int`, nested_bridge)));
+  thm final_body = mp_rule(at_e_32r, nested_body);
+
+  thm d2 = disch_rule(`(e:int)<=4294967295i`, final_body);
+  thm d1 = disch_rule(`0i<=(e:int)`, d2);
+  return gen_rule(`e:int`, d1);
+}
+)]];
+
+[[tc::global(
+thm u32_wrap_id = mk_u32_wrap_id();
+)]];
+
+[[tc::function(
+void collapse_u32_wraps_st(void) {
+  rewrite_st(THM_LIST(u32_wrap_id));
+}
+)]];
+
+[[tc::function(
+thm mk_u32_facts_law(void) {
+  type ty_32word = type_of(`word 0 : (32)word`);
+  dest_app_type_results dt = dest_app_type(ty_32word);
+  type ty32 = dt.tys[0];
+  type tyN = mk_var_type("N");
+  type_pair_list tps = (type_pair_list)vector_create();
+  vector_add(&tps, ((type_pair){ty32, tyN}));
+  thm vwe32 = inst_type_rule(tps, get_theorem_by_name("VAL_WORD_EQ"));
+
+  thm h_lo = assume_rule(`0i <= (x:int)`);
+  thm h_hi = assume_rule(`(x:int) <= 4294967295i`);
+
+  thm f3 = arith_rule(`0 <= num_of_int (x:int)`);
+
+  thm f4 = mp_rule(spec_rule(`x:int`, get_theorem_by_name("INT_OF_NUM_OF_INT")), h_lo);
+
+  thm f5_bridge = int_arith_rule(
+      `&(num_of_int (x:int)) == x ==> x <= 4294967295i ==> &(num_of_int x) <= 4294967295i`);
+  thm f5_int_le = mp_rule(mp_rule(f5_bridge, f4), h_hi);
+  thm le_iff = spec_rule(`4294967295`, spec_rule(`num_of_int (x:int)`, get_theorem_by_name("INT_OF_NUM_LE")));
+  thm f5_le = eq_mp_rule(le_iff, f5_int_le);
+  thm f5 = mp_rule(arith_rule(`num_of_int (x:int) <= 4294967295 ==> num_of_int x < 4294967296`), f5_le);
+
+  thm vwe32_at_x = spec_rule(`num_of_int (x:int)`, vwe32);
+  thm exp32_num_eq = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `2 EXP 32`);
+  thm vwe32_at_x_r = rewrite_rule(
+      THM_LIST(get_theorem_by_name("DIMINDEX_32"), exp32_num_eq), vwe32_at_x);
+  thm f6 = mp_rule(vwe32_at_x_r, f5);
+
+  thm f7_lift = ap_term_rule(`(&):num->int`, f6);
+  thm f7 = trans_rule(f7_lift, f4);
+
+  thm bundle5 = conj_rule(f3, conj_rule(f4, conj_rule(f5, conj_rule(f6, f7))));
+  thm bundle_d2 = disch_rule(`(x:int)<=4294967295i`, bundle5);
+  thm bundle_d1 = disch_rule(`0i<=(x:int)`, bundle_d2);
+  return gen_rule(`x:int`, bundle_d1);
+}
+)]];
+
+[[tc::global(
+thm u32_facts_law = mk_u32_facts_law();
+)]];
+
+[[tc::function(
+thm_list mk_u32_int_facts(const term xval) {
+  thm at_x = spec_rule(xval, u32_facts_law);
+  thm body = undisch_rule(undisch_rule(at_x));
+  thm c3 = conjunct1_rule(body);
+  thm rest3 = conjunct2_rule(body);
+  thm c4 = conjunct1_rule(rest3);
+  thm rest4 = conjunct2_rule(rest3);
+  thm c5 = conjunct1_rule(rest4);
+  return THM_LIST(c3, c4, c5);
+}
+)]];
+
+[[tc::function(
+thm_list mk_u32_word_facts(const term xval) {
+  thm at_x = spec_rule(xval, u32_facts_law);
+  thm body = undisch_rule(undisch_rule(at_x));
+  thm rest3 = conjunct2_rule(body);
+  thm rest4 = conjunct2_rule(rest3);
+  thm rest5 = conjunct2_rule(rest4);
+  thm c6 = conjunct1_rule(rest5);
+  thm c7 = conjunct2_rule(rest5);
+  return THM_LIST(c6, c7);
+}
+)]];
+
+[[tc::function(
+void install_u32_facts_st(const term xval) {
+  add_facts_st(mk_u32_int_facts(xval));
+}
+)]];
+
+[[tc::function(
+void assume_u32_range_st(const term addr, const term val) {
+  add_data_at_range_st(addr, `Tuint`, val);
+}
+)]];
+
+[[tc::function(
+void u32_context_st(const term addr, const term val) {
+  assume_u32_range_st(addr, val);
+  install_u32_facts_st(val);
+}
+)]];
+
+[[tc::function(
+thm mk_iword_in_range(void) {
+  thm he0 = assume_rule(`0i <= (e:int)`);
+  thm he1 = assume_rule(`(e:int) <= 4294967295i`);
+  thm iword_e_eq = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("iword"))), `iword (e:int) : (32)word`);
+  thm dim_reduced = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("DIMINDEX_32"))), `2i pow dimindex(:32)`);
+  thm pow_reduced = apply_conversion(get_conversion_by_name("INT_REDUCE_CONV"), `2i pow 32`);
+  thm exp_full = trans_rule(dim_reduced, pow_reduced);
+  thm iword_e_eq2 = rewrite_rule(THM_LIST(exp_full), iword_e_eq);
+  thm hcond = mp_rule(mp_rule(int_arith_rule(
+      `0i<=(e:int) ==> e<=4294967295i ==> ((~(4294967296i==0i) ==> 0i<=e) && e<4294967296i)`),
+      he0), he1);
+  thm remlt_gen = specl_rule(TERM_LIST(`e:int`, `4294967296i`), get_theorem_by_name("INT_REM_LT"));
+  thm rem_eq = mp_rule(remlt_gen, hcond);
+  thm iword_e_final = rewrite_rule(THM_LIST(rem_eq), iword_e_eq2);
+  return gen_rule(`e:int`, disch_rule(`0i<=(e:int)`, disch_rule(`(e:int)<=4294967295i`, iword_e_final)));
+}
+)]];
+
+[[tc::global(
+thm iword_in_range = mk_iword_in_range();
+)]];
+
+[[tc::function(
+thm mk_u32_not_eq(void) {
+  conv nred = get_conversion_by_name("NUM_REDUCE_CONV");
+  thm hv0 = assume_rule(`0i <= (v:int)`);
+  thm hv1 = assume_rule(`(v:int) <= 4294967295i`);
+  thm iword_v_eq = mp_rule(mp_rule(spec_rule(`v:int`, iword_in_range), hv0), hv1);
+  thm nofi = mp_rule(spec_rule(`(v:int)`, get_theorem_by_name("INT_OF_NUM_OF_INT")), hv0);
+  thm b2 = rewrite_rule(
+      THM_LIST(get_theorem_by_name("INT_OF_NUM_LE")),
+      mp_rule(mp_rule(int_arith_rule(
+                          `&(num_of_int (v:int)) == v ==> v <= 4294967295i
+                           ==> &(num_of_int v) <= 4294967295i`),
+                      nofi),
+              hv1));
+  thm modlt = mp_rule(
+      spec_rule(`(4294967296:num)`,
+                spec_rule(`num_of_int (v:int)`,
+                          get_theorem_by_name("MOD_LT"))),
+      mp_rule(arith_rule(`num_of_int (v:int) <= 4294967295
+                          ==> num_of_int v < 4294967296`),
+              b2));
+  thm n1 = apply_conversion(
+      rewrite_conv(THM_LIST(get_theorem_by_name("u32_not_def"),
+                            iword_v_eq,
+                            get_theorem_by_name("VAL_WORD_NOT"),
+                            get_theorem_by_name("VAL_WORD"),
+                            get_theorem_by_name("DIMINDEX_32"))),
+      `u32_not (v:int)`);
+  thm isub = mp_rule(
+      spec_rule(`(4294967295:num)`,
+                spec_rule(`num_of_int (v:int)`,
+                          get_theorem_by_name("INT_OF_NUM_SUB"))),
+      b2);
+  thm not_eq = rewrite_rule(THM_LIST(sym_rule(isub), nofi),
+                            rewrite_rule(THM_LIST(modlt), conv_rule(nred, n1)));
+  return gen_rule(`(v:int)`,
+                  disch_rule(`0i <= (v:int)`,
+                             disch_rule(`(v:int) <= 4294967295i`, not_eq)));
+}
+)]];
+
+[[tc::global(
+thm u32_not_eq = mk_u32_not_eq();
+)]];
+
+[[tc::function(
+thm mk_word32_val_int_range(void) {
+  thm vb = ispecl_rule(TERM_LIST(`w:(32)word`), get_theorem_by_name("VAL_BOUND"));
+  thm vb_r = rewrite_rule(THM_LIST(get_theorem_by_name("DIMINDEX_32")), vb);
+  thm exp32_eq = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `2 EXP 32`);
+  thm vb_num = rewrite_rule(THM_LIST(exp32_eq), vb_r);
+  thm vb_le = mp_rule(arith_rule(`val (w:(32)word) < 4294967296 ==> val w <= 4294967295`), vb_num);
+  thm le_iff = specl_rule(TERM_LIST(`val (w:(32)word)`, `4294967295`), get_theorem_by_name("INT_OF_NUM_LE"));
+  thm hi = eq_mp_rule(sym_rule(le_iff), vb_le);
+  thm lo = spec_rule(`val (w:(32)word)`, get_theorem_by_name("INT_POS"));
+  return gen_rule(`w:(32)word`, conj_rule(lo, hi));
+}
+)]];
+
+[[tc::global(
+thm word32_val_int_range = mk_word32_val_int_range();
+)]];
+
+[[tc::function(
+thm mk_iword_of_val_wrapper(void) {
+  thm hv = assume_rule(`(V:int) == &(val (W:(32)word))`);
+  thm rng_w = ispecl_rule(TERM_LIST(`W:(32)word`), word32_val_int_range);
+  thm rng_v = rewrite_rule(THM_LIST(sym_rule(hv)), rng_w);
+  thm lo = conjunct1_rule(rng_v);
+  thm hi = conjunct2_rule(rng_v);
+  thm iword_v_eq = mp_rule(mp_rule(spec_rule(`V:int`, iword_in_range), lo), hi);
+
+  thm noi_v = ap_term_rule(`num_of_int:int->num`, hv);
+  thm noi_red = spec_rule(`val (W:(32)word)`, get_theorem_by_name("NUM_OF_INT_OF_NUM"));
+  thm noi_final = trans_rule(noi_v, noi_red);
+  thm word_noi = ap_term_rule(`word:num->(32)word`, noi_final);
+  thm word_val = ispecl_rule(TERM_LIST(`W:(32)word`), get_theorem_by_name("WORD_VAL"));
+
+  thm chain = trans_rule(iword_v_eq, trans_rule(word_noi, word_val));
+  return gen_rule(`V:int`, gen_rule(`W:(32)word`,
+      disch_rule(`(V:int) == &(val (W:(32)word))`, chain)));
+}
+)]];
+
+[[tc::global(
+thm iword_of_val_wrapper = mk_iword_of_val_wrapper();
+)]];
+
+[[tc::function(
+thm mk_val_word32_eq(void) {
+  type ty_32word = type_of(`word 0 : (32)word`);
+  dest_app_type_results dt = dest_app_type(ty_32word);
+  type ty32 = dt.tys[0];
+  type tyN = mk_var_type("N");
+  type_pair_list tps = (type_pair_list)vector_create();
+  vector_add(&tps, ((type_pair){ty32, tyN}));
+  thm vwe32 = inst_type_rule(tps, get_theorem_by_name("VAL_WORD_EQ"));
+  thm exp32_reduced = apply_conversion(get_conversion_by_name("NUM_REDUCE_CONV"), `2 EXP 32`);
+  return rewrite_rule(THM_LIST(get_theorem_by_name("DIMINDEX_32"), exp32_reduced), vwe32);
+}
+)]];
+
+[[tc::global(
+thm val_word32_eq = mk_val_word32_eq();
+)]];
+
+[[tc::global(
+int _BITS_AUDIT = audit_closed_proof_unit("bits.th", _bits_axioms_before,
+    THM_LIST(u32_wrap_id, u32_facts_law, u32_not_eq, iword_in_range, word32_val_int_range,
+        iword_of_val_wrapper, val_word32_eq));
+)]];

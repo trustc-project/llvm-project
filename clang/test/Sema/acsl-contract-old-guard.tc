@@ -1,0 +1,16 @@
+// RUN: %clang_cc1 -fverify-acsl -fsyntax-only -verify -x tc %s
+
+int g;
+
+// The guard of a \old memory read must be knowable in the pre-state: a global
+// that the body writes decides at the exit whether the read is reached, so no
+// entry snapshot is sound.
+// expected-error@+1 {{'\old' memory guard depends on the exit state}}
+/*@ ensures g != 0 || \result == \old(*p); */
+int unstable_guard(int *p) { g = 1; return 0; }
+
+// A parameter is implicitly \old in a postcondition, so it is a stable guard.
+/*@ ensures !p || \result == \old(*p); */
+int stable_guard(int *p) { return 0; }
+
+int main(void) { return unstable_guard(0) + stable_guard(0); }

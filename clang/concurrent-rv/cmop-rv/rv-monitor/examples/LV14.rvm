@@ -1,0 +1,12 @@
+LV14() {
+	event Play(char* loc){}
+	event Teardown(char* loc){}
+	cfg: S-> Play S Teardown | S S | Play S | epsilon
+
+	@match
+	{
+		std::cout<<"error occurs!"<<std::endl;
+
+	}
+
+}

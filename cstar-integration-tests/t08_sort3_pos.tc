@@ -1,0 +1,139 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+
+[[tc::global(
+thm perm3_def = new_fun_definition(
+    `perm3 (a:int) (b:int) (c:int) (x:int) (y:int) (z:int) : bool =
+       ((x == a && y == b && z == c) ||
+        (x == a && y == c && z == b) ||
+        (x == b && y == a && z == c) ||
+        (x == b && y == c && z == a) ||
+        (x == c && y == a && z == b) ||
+        (x == c && y == b && z == a))`);
+int _e_perm3 = cst_add_const_to_header(`perm3`);
+
+thm sort3_case1 = conj_rule(
+    apply_conversion(rewrite_conv(THM_LIST(perm3_def)),
+                      `perm3 in0 in1 in2 in1 in2 in0`),
+    undisch_all_rule(int_arith_rule(
+        `(in2 < in0) ==> (in1 <= in2) ==> (in1 <= in0) ==>
+         (in1 <= in2 && in2 <= in0)`)));
+
+thm sort3_case2 = conj_rule(
+    apply_conversion(rewrite_conv(THM_LIST(perm3_def)),
+                      `perm3 in0 in1 in2 in2 in0 in1`),
+    undisch_all_rule(int_arith_rule(
+        `(in0 < in1) ==> (in2 <= in1) ==> (in2 <= in0) ==> (in1 > in0) ==>
+         (in2 <= in0 && in0 <= in1)`)));
+
+thm sort3_case3 = conj_rule(
+    apply_conversion(rewrite_conv(THM_LIST(perm3_def)),
+                      `perm3 in0 in1 in2 in0 in2 in1`),
+    undisch_all_rule(int_arith_rule(
+        `(in2 < in1) ==> (in2 > in0) ==> (in1 > in0) ==>
+         (in0 <= in2 && in2 <= in1)`)));
+
+thm sort3_case4 = conj_rule(
+    apply_conversion(rewrite_conv(THM_LIST(perm3_def)),
+                      `perm3 in0 in1 in2 in1 in0 in2`),
+    undisch_all_rule(int_arith_rule(
+        `(in2 >= in0) ==> (in1 <= in2) ==> (in1 <= in0) ==>
+         (in1 <= in0 && in0 <= in2)`)));
+
+thm sort3_case5 = conj_rule(
+    apply_conversion(rewrite_conv(THM_LIST(perm3_def)),
+                      `perm3 in0 in1 in2 in2 in1 in0`),
+    undisch_all_rule(int_arith_rule(
+        `(in0 >= in1) ==> (in2 <= in1) ==> (in2 <= in0) ==> (in1 > in2) ==> (in1 <= in0) ==>
+         (in2 <= in1 && in1 <= in0)`)));
+
+thm sort3_case6 = conj_rule(
+    apply_conversion(rewrite_conv(THM_LIST(perm3_def)),
+                      `perm3 in0 in1 in2 in0 in1 in2`),
+    undisch_all_rule(int_arith_rule(
+        `(in2 >= in1) ==> (in2 > in0) ==> (in1 > in0) ==>
+         (in0 <= in1 && in1 <= in2)`)));
+)]];
+
+_Unsafe void sort3(unsigned int *a)
+    [[tc::params(`in0:int`, `in1:int`, `in2:int`)]]
+    [[tc::requires(`data_at a Tuint in0 **
+                    data_at (a + 1i * sizeof Tuint) Tuint in1 **
+                    data_at (a + 2i * sizeof Tuint) Tuint in2`)]]
+    [[tc::ensures(`exists out0 out1 out2.
+                     data_at a Tuint out0 **
+                     data_at (a + 1i * sizeof Tuint) Tuint out1 **
+                     data_at (a + 2i * sizeof Tuint) Tuint out2 **
+                     fact((perm3 in0 in1 in2 out0 out1 out2 <=> T) &&
+                          out0 <= out1 && out1 <= out2)`)]]
+{
+  unsigned int w0 = *a;
+  unsigned int w1 = *(a + 1);
+  unsigned int w2 = *(a + 2);
+
+  if (w1 <= w0 && w1 <= w2) {
+    *a = w1;
+    w1 = w0;
+  } else {
+    if (w2 <= w0 && w2 <= w1) {
+      *a = w2;
+      w2 = w0;
+    }
+  }
+
+  if (w2 < w1) {
+    *(a + 1) = w2;
+    *(a + 2) = w1;
+    [[tc::proof(
+      add_fact_per_branch_st(THM_LIST(sort3_case1, sort3_case2, sort3_case3));
+    )]];
+  } else {
+    *(a + 1) = w1;
+    *(a + 2) = w2;
+    [[tc::proof(
+      add_fact_per_branch_st(THM_LIST(sort3_case4, sort3_case5, sort3_case6));
+    )]];
+  }
+}
+
+_Safe void sort3_separate_args(unsigned int *_Borrow a0, unsigned int *_Borrow a1,
+                               unsigned int *_Borrow a2)
+    [[tc::params(`in0:int`, `in1:int`, `in2:int`)]]
+    [[tc::requires(`data_at a0 Tuint in0 **
+                    data_at a1 Tuint in1 **
+                    data_at a2 Tuint in2`)]]
+    [[tc::ensures(`exists out0 out1 out2.
+                     data_at a0 Tuint out0 **
+                     data_at a1 Tuint out1 **
+                     data_at a2 Tuint out2 **
+                     fact((perm3 in0 in1 in2 out0 out1 out2 <=> T) &&
+                          out0 <= out1 && out1 <= out2)`)]]
+{
+  unsigned int w0 = *a0;
+  unsigned int w1 = *a1;
+  unsigned int w2 = *a2;
+
+  if (w1 <= w0 && w1 <= w2) {
+    *a0 = w1;
+    w1 = w0;
+  } else {
+    if (w2 <= w0 && w2 <= w1) {
+      *a0 = w2;
+      w2 = w0;
+    }
+  }
+
+  if (w2 < w1) {
+    *a1 = w2;
+    *a2 = w1;
+    [[tc::proof(
+      add_fact_per_branch_st(THM_LIST(sort3_case1, sort3_case2, sort3_case3));
+    )]];
+  } else {
+    *a1 = w1;
+    *a2 = w2;
+    [[tc::proof(
+      add_fact_per_branch_st(THM_LIST(sort3_case4, sort3_case5, sort3_case6));
+    )]];
+  }
+}

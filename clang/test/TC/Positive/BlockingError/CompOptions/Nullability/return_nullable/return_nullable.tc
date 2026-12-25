@@ -1,0 +1,12 @@
+// RUN: %clang -Eno-return-nullable -rewrite-tc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// expected-no-diagnostics
+
+_Safe int *_Borrow foo1(int *_Borrow _Nullable a) {
+    return a;             // cannot return nullable pointer type
+}
+
+// CHECK:      int * foo1(int * a) {
+// CHECK-NEXT:     return a;
+// CHECK-NEXT: }
+// CHECK-EMPTY:

@@ -1,0 +1,27 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+// RUN: %clang -rewrite-tc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// expected-no-diagnostics
+
+_Trait Print {
+  void print(This * _Borrow this);
+};
+
+_Trait Print_Owned {
+  void print_owned(This * _Owned this);
+};
+
+_Trait Print_Borrow {
+  void print_borrow(This * _Borrow this);
+};
+
+_Trait Print_Vtable {
+  void print_vtable(This * _Borrow this);
+};
+
+// CHECK-DAG: struct __Trait_Print_Owned {
+// CHECK-DAG: struct __Trait_Print_Owned__tc1 {
+// CHECK-DAG: struct __Trait_Print_Borrow {
+// CHECK-DAG: struct __Trait_Print_Borrow__tc1 {
+// CHECK-DAG: struct __Trait_Print_Vtable {
+// CHECK-DAG: struct __Trait_Print_Vtable__tc1 {

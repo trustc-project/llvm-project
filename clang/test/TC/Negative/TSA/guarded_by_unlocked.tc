@@ -1,0 +1,28 @@
+// RUN: %clang_cc1 -verify %s
+//
+// TSA: 未持锁读写 GUARDED_BY 字段必须报错;持锁访问不报。
+
+#define GUARDED_BY(x) __attribute__((guarded_by(x)))
+
+struct Mutex {} __attribute__((capability("mutex")));
+_Safe void struct Mutex::lock(const struct Mutex *_Borrow this)
+    __attribute__((acquire_capability(*this)));
+_Safe void struct Mutex::unlock(const struct Mutex *_Borrow this)
+    __attribute__((release_capability(*this)));
+
+struct Data {
+    struct Mutex mu;
+    int counter GUARDED_BY(mu);
+};
+
+_Safe void bad(const struct Data *_Borrow d) {
+    d->counter = 1;        // expected-error{{writing variable 'counter' requires holding mutex}}
+    int x = d->counter;    // expected-error{{reading variable 'counter' requires holding mutex}}
+    (void)x;
+}
+
+_Safe void good(const struct Data *_Borrow d) {
+    d->mu.lock();
+    d->counter = d->counter + 1;
+    d->mu.unlock();
+}

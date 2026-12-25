@@ -1,0 +1,29 @@
+#include <stdio.h>
+
+// Built-in default property for -frv-deadlock / -frv-datarace (used when no
+// user -frv=<mop> is given). Its sole purpose is to drive cmop -> rv-monitor to
+// GENERATE a monitor carrying the SPD-Online deadlock detector and the RaceHB
+// race detector, plus the __RVC_crvdefault_* wrapper declarations the plugin's
+// concurrent matchers call. rv-monitor emits the full set of concurrent
+// wrappers (lock/unlock/read/write/signal/wait/acquire/thread_create/
+// thread_join) and the __crv_enable_* enable machinery for any `pattern:`
+// specification, so this minimal mop is sufficient; the plugin's hardcoded
+// concurrent matchers (conc-ptm / conc-mem-*) perform the actual event
+// hooking in the user's code.
+crv_default(void* key) {
+    event lock before(void* key) :
+              call(% pthread_mutex_lock(...)) && args(key) {}
+
+    event unlock after(void* key) :
+              call(% pthread_mutex_unlock(...)) && args(key) {}
+
+    event write before(void* key) :
+              assign(key) {}
+
+    pattern: lock unlock
+
+    @violation {
+        // Intentionally empty: real detection lives in the SPD / RaceHB
+        // detectors, not in this scaffold property.
+    }
+}

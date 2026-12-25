@@ -1,0 +1,17 @@
+// init-list 中调用 safe_malloc（接收者是聚合成员）：块应注册到成员 s.a 上，
+// 随后的读写与 safe_free 全程无误报。参见 libtc trustc_safety_test.tc 用法。
+#include "trustc_safety.th"
+
+struct S {
+    int *_Owned a;
+    int *_Owned b;
+};
+
+int main(void) {
+    struct S s = { .a = safe_malloc(3), .b = safe_malloc(5) };
+    *s.a = 1;
+    *s.b = 2;
+    safe_free((void *_Owned)s.a);
+    safe_free((void *_Owned)s.b);
+    return 0;
+}

@@ -1,0 +1,12 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+struct S {};
+
+void int::valid_receiver(int *_Borrow this) {}
+void struct S::valid_struct_receiver(struct S *_Borrow this) {}
+
+void int *_Borrow::invalid_receiver(int *_Borrow this) {}
+// expected-error@-1 {{extended type of a TC member function cannot be a '_Borrow' qualified type}}
+
+void struct S *_Borrow::invalid_struct_receiver(struct S *_Borrow this) {}
+// expected-error@-1 {{extended type of a TC member function cannot be a '_Borrow' qualified type}}

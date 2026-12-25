@@ -1,0 +1,8 @@
+// RUN: cp %s %t.tc
+// RUN: not clangd --check=%t.tc 2>&1 | FileCheck %s
+
+_Owned struct A {};
+_Owned struct A {};
+
+// [redefinition] Line 5: redefinition of 'A'
+// CHECK: All checks completed, 1 errors

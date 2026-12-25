@@ -1,0 +1,86 @@
+#include "recursive-owned.th"
+#ifdef CASE_DOUBLE_MOVE
+void double_move(struct Node *_Owned node) {
+  destroy_list(node);
+  destroy_list(node);
+}
+#endif
+#ifdef CASE_LEAK
+void leak(struct Node *_Owned node) {}
+#endif
+#ifdef CASE_FREE_CHILD
+void free_parent(struct Node *_Owned node) {
+  release((void *_Owned)node);
+}
+#endif
+#ifdef CASE_BRANCH
+void branch_leak(struct Node *_Owned _Nullable node, int condition) {
+  if (condition)
+    destroy_list(node);
+}
+#endif
+#ifdef CASE_DEEP
+void double_move_deep(struct Level12 a) {
+  release((void *_Owned)a.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.value);
+  release((void *_Owned)a.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.value);
+}
+#endif
+
+#ifdef CASE_BORROW_ESCAPE
+
+void consume_last(struct BorrowLast node);
+void escape(void) {
+  struct BorrowLast node = {.next = nullptr, .value = nullptr};
+  {
+    int value = 1;
+    node = (struct BorrowLast){.next = nullptr, .value = &_Const value};
+  }
+  consume_last(node);
+}
+
+#endif
+
+#ifdef CASE_NESTED_ESCAPE
+
+struct Holder { struct BorrowLast *_Owned _Nullable node; };
+void consume_holder(struct Holder holder);
+void nested_escape(void) {
+  struct Holder holder = {.node = nullptr};
+  {
+    int value = 1;
+    struct BorrowLast node = {.next = nullptr, .value = &_Const value};
+    holder = (struct Holder){.node = allocate(node)};
+  }
+  consume_holder(holder);
+}
+
+#endif
+
+#ifdef CASE_RECURSIVE_DEEP
+
+void deep_consume(struct Node *_Owned root) {
+  struct Node *_Owned _Nullable tail = root->next->next->next->next->next->next->next->next->next->next->next->next;
+  destroy_list(tail);
+  destroy_list(root);
+}
+
+#endif
+
+#ifdef CASE_DOUBLE_FREE_NULL
+void double_free_null_field(void) {
+  struct Node n = {.next = nullptr};
+  release((void *_Owned)n.next);
+  release((void *_Owned)n.next);
+}
+#endif
+#ifdef CASE_NULL_VERSUS_MOVED
+void null_or_moved(struct Node n, int condition) {
+  if (condition)
+    destroy_list(n.next);
+  else {
+    destroy_list(n.next);
+    n.next = nullptr;
+  }
+  destroy_list(n.next);
+}
+#endif

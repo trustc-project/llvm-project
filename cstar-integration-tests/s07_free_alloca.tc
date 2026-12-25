@@ -1,0 +1,25 @@
+// verify_all: expect-error=Cannot derive the precondition of function ms_free_int
+// Source: SVCOMP `memsafety-ext3/freeAlloca.c`.
+#include "alloc.th"
+
+_Safe int ms_nondet_int(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Unsafe int free_alloca_main(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(__return == 0i)`)))]]
+{
+  struct ms_int_box b;
+
+  if (ms_nondet_int() == 97)
+  {
+    ms_free_int(__take_from_raw(&b));
+  }
+  else
+  {
+  }
+
+  return 0;
+}

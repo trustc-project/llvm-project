@@ -1,0 +1,19 @@
+#include "__RVC_UnsafeIterator_Monitor.c"
+aspect UnsafeIterator{
+
+	advice call("Collection+ iterator()") && target(c) : after(Collection c){
+		__RVC_UnsafeIterator_create(key);
+		{}
+	}
+
+	advice (call("Collection+ remove*(...)") || call("Collection+ add*(...)")) && target(c) : after(Collection c){
+		__RVC_UnsafeIterator_updatesource(key);
+		{}
+	}
+
+	advice call("Iterator next()") && target(i) : before(Iterator i){
+		__RVC_UnsafeIterator_next(key);
+		{}
+	}
+
+};

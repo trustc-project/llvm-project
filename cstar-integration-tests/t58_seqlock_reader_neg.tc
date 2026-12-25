@@ -1,0 +1,269 @@
+// verify_all: expect-error=is not an exact top-level fact
+//
+// Negative control for t58_seqlock_reader_pos.tc: in sq_read, `if (v1 == v2)` is mutated to
+// `if (v1 != v2)`, so accepts mismatched seqlock versions, so the read value cannot be certified consistent.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "relational/exec.th"
+
+[[tc::global(
+thm sq_rely_def = cst_new_fun_definition(
+    "sq_rely",
+    `sq_rely (s0:int#int) (s1:int#int) : bool =
+       (FST s0 < FST s1 \/ (FST s0 = FST s1 /\ SND s0 = SND s1))`,
+    `:(int#int)->(int#int)->bool`);
+
+thm sq_ver_def = cst_new_fun_definition(
+    "sq_ver", `sq_ver (s:int#int) : int = FST s`, `:(int#int)->int`);
+
+thm sq_dat_def = cst_new_fun_definition(
+    "sq_dat", `sq_dat (s:int#int) : int = SND s`, `:(int#int)->int`);
+
+thm sq_outside_def = cst_new_fun_definition(
+    "sq_outside", `sq_outside (l:int#int) -|- OutsideCritical l`,
+    `:(int#int)->hprop`);
+
+thm sq_snap_def = cst_new_fun_definition(
+    "sq_snap",
+    `sq_snap (sp:(int#int)->bool) (r:int) (sq:(int#int)->bool) : bool =
+       (exists s0. sp s0 /\ r = sq_dat s0 /\ LastSeen sq_rely s0 sq)`,
+    `:((int#int)->bool)->int->((int#int)->bool)->bool`);
+
+thm sq_abs_def = cst_new_fun_definition(
+    "sq_abs",
+    `sq_abs : ((int#int)->bool)->int->((int#int)->bool)->bool =
+       Abind sq_snap Areturn`,
+    `:((int#int)->bool)->int->((int#int)->bool)->bool`);
+
+thm sq_pre_def = cst_new_fun_definition(
+    "sq_pre",
+    `sq_pre (l:int#int) (X:int->((int#int)->bool)->bool) : bool =
+       safeExec (LastSeen sq_rely l) sq_abs X`,
+    `:(int#int)->(int->((int#int)->bool)->bool)->bool`);
+
+thm sq_post_def = cst_new_fun_definition(
+    "sq_post",
+    `sq_post (r:int) (l:int#int) (X:int->((int#int)->bool)->bool) : bool =
+       safeExec (LastSeen sq_rely l) (Areturn r) X`,
+    `:int->(int#int)->(int->((int#int)->bool)->bool)->bool`);
+)]];
+
+_Safe int sq_load_ver(void)
+  [[tc::params(`l:int#int`)]]
+  [[tc::requires(`sq_outside l`)]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`la:int#int`),
+            TERM_LIST(`fact(sq_rely l la)`,
+                      `sq_outside la`,
+                      `fact(__return == sq_ver la)`))))]]
+;
+
+_Safe int sq_load_data(void)
+  [[tc::params(`l:int#int`)]]
+  [[tc::requires(`sq_outside l`)]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`lb:int#int`),
+            TERM_LIST(`fact(sq_rely l lb)`,
+                      `sq_outside lb`,
+                      `fact(__return == sq_dat lb)`))))]]
+;
+
+_Safe int sq_load_ver_again(void)
+  [[tc::params(`l:int#int`)]]
+  [[tc::requires(`sq_outside l`)]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`lc:int#int`),
+            TERM_LIST(`fact(sq_rely l lc)`,
+                      `sq_outside lc`,
+                      `fact(__return == sq_ver lc)`))))]]
+;
+
+[[tc::function(
+static thm sq_pair_arith(const term goal_tm, const thm_list defs) {
+  gnode root = gnode_new_with_ccl(goal_tm);
+  gnode g = CONV_TAC(root, rewrite_conv(defs));
+  if (IS_NULL(g->solved)) RULE_TAC(g, int_arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::function(
+static thm prove_sq_rely_trans(void) {
+  return sq_pair_arith(
+      `forall a b c:int#int.
+         sq_rely a b ==> sq_rely b c ==> sq_rely a c`,
+      THM_LIST(sq_rely_def,
+               get_theorem_by_name("FORALL_PAIR_THM"),
+               get_theorem_by_name("FST"),
+               get_theorem_by_name("SND"),
+               get_theorem_by_name("PAIR_EQ")));
+}
+)]];
+
+[[tc::global(
+thm SQ_RELY_TRANS = prove_sq_rely_trans();
+)]];
+
+[[tc::function(
+static thm sq_trans(const term a, const term b, const term c,
+                          const thm ab, const thm bc) {
+  return mp_rule(mp_rule(ispecl_rule(TERM_LIST(a, b, c), SQ_RELY_TRANS),
+                         ab),
+                 bc);
+}
+)]];
+
+[[tc::function(
+static thm prove_sq_pin(void) {
+  return sq_pair_arith(
+      `forall a b c:int#int.
+         sq_rely a b ==> sq_rely b c ==> sq_ver a = sq_ver c
+         ==> (b = a /\ c = a)`,
+      THM_LIST(sq_rely_def, sq_ver_def,
+               get_theorem_by_name("FORALL_PAIR_THM"),
+               get_theorem_by_name("FST"),
+               get_theorem_by_name("SND"),
+               get_theorem_by_name("PAIR_EQ")));
+}
+)]];
+
+[[tc::global(
+thm SQ_PIN = prove_sq_pin();
+)]];
+
+[[tc::function(
+static thm prove_sq_snap_step(void) {
+  gnode root = gnode_new_with_ccl(
+      `forall l v:int#int.
+         sq_rely l v ==>
+         hs_eval (LastSeen sq_rely l) sq_snap (sq_dat v)
+                 (LastSeen sq_rely v)`);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(hs_eval_def, lastseen_eq,
+                                                 sq_snap_def)));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm SQ_SNAP_STEP = prove_sq_snap_step();
+)]];
+
+[[tc::function(
+static thm prove_sq_ride(void) {
+  gnode root = gnode_new_with_ccl(
+      `forall (l:int#int) (l2:int#int) (X:int->((int#int)->bool)->bool).
+         sq_rely l l2 ==>
+         safeExec (LastSeen sq_rely l) sq_abs X ==>
+         safeExec (LastSeen sq_rely l2) sq_abs X`);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(safeExec_def, safe_def,
+                                                 lastseen_eq, sq_abs_def,
+                                                 Abind_def, Areturn_def,
+                                                 sq_snap_def)));
+  if (IS_NULL(g->solved))
+    ACCEPT_TAC(g, meson_solver(THM_LIST(SQ_RELY_TRANS), goal_ccl(g->g)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm SQ_RIDE = prove_sq_ride();
+)]];
+
+[[tc::function(
+static void sq_commit(const term lk, const term ls, const term r,
+                            const term l2, const thm_list rws) {
+  thm step = mp_rule(ispecl_rule(TERM_LIST(lk, ls), SQ_SNAP_STEP),
+                     assume_rule(`sq_rely ${lk:int#int} ${ls:int#int}`));
+  thm pre = eq_mp_rule(
+      inst_rule(TERM_PAIR_LIST((term_pair){lk, `l:int#int`}), sq_pre_def),
+      assume_rule(`sq_pre ${lk:int#int} (X:int->((int#int)->bool)->bool)`));
+  thm pre_open = conv_rule(rewrite_conv(THM_LIST(sq_abs_def)), pre);
+  thm post = match_mp_rule(match_mp_rule(highstep_bind, step), pre_open);
+  thm shaped = conv_rule(rewrite_conv(rws), post);
+  add_fact_st(eq_mp_rule(
+      sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){r, `r:int`},
+                                        (term_pair){l2, `l:int#int`}),
+                         sq_post_def)),
+      shaped));
+}
+)]];
+
+_Safe int sq_read(void)
+  [[tc::params(`l:int#int`, `X:int->((int#int)->bool)->bool`)]]
+  [[tc::requires(bool_calls_for_qcp(Hconj(TERM_LIST(`fact(sq_pre l X)`, `sq_outside l`))))]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`l2:int#int`),
+            TERM_LIST(`fact(sq_post __return l2 X)`,
+                      `sq_outside l2`))))]]
+{
+  while (1)
+      [[tc::invariant(bool_calls_for_qcp(`exists lk:int#int.
+           fact(sq_pre lk X) **
+           sq_outside lk`))]]
+  {
+    int v1 = sq_load_ver();
+    int d = sq_load_data();
+    int v2 = sq_load_ver_again();
+
+    if (v1 != v2)
+    {
+      [[tc::proof(
+          thm veq = mp_rule(
+              int_arith_rule(
+                  `(retval:int) == sq_ver (la:int#int) /\
+                   (retval_2:int) == sq_ver (lc:int#int) /\
+                   retval == retval_2
+                   ==> sq_ver (la:int#int) == sq_ver (lc:int#int)`),
+              conj_rule(assume_rule(`(retval:int) == sq_ver (la:int#int)`),
+                        conj_rule(assume_rule(
+                                      `(retval_2:int) == sq_ver (lc:int#int)`),
+                                  assume_rule(`(retval:int) == retval_2`))));
+          thm pin = mp_rule(
+              mp_rule(mp_rule(ispecl_rule(TERM_LIST(`la:int#int`, `lb:int#int`,
+                                                    `lc:int#int`),
+                                          SQ_PIN),
+                              assume_rule(`sq_rely la lb`)),
+                      assume_rule(`sq_rely lb lc`)),
+              veq);
+          thm b_is_a = conjunct1_rule(pin);
+          thm c_is_a = conjunct2_rule(pin);
+          add_fact_st(b_is_a);
+          add_fact_st(c_is_a);
+
+          thm a_to_c = sym_rule(c_is_a);
+          thm d_at_c = sym_rule(conv_rule(
+              rewrite_conv(THM_LIST(b_is_a, a_to_c)),
+              assume_rule(`(retval_1:int) == sq_dat (lb:int#int)`)));
+          sq_commit(`lk:int#int`, `la:int#int`, `retval_1:int`, `lc:int#int`,
+                    THM_LIST(a_to_c, d_at_c));
+      )]];
+      return d;
+    }
+    else
+    {
+      [[tc::proof(
+          thm chain = sq_trans(`lk:int#int`, `lb:int#int`, `lc:int#int`,
+                               sq_trans(`lk:int#int`, `la:int#int`,
+                                        `lb:int#int`,
+                                        assume_rule(`sq_rely lk la`),
+                                        assume_rule(`sq_rely la lb`)),
+                               assume_rule(`sq_rely lb lc`));
+          thm pre = eq_mp_rule(
+              inst_rule(TERM_PAIR_LIST((term_pair){`lk:int#int`, `l:int#int`}),
+                        sq_pre_def),
+              assume_rule(`sq_pre lk (X:int->((int#int)->bool)->bool)`));
+          thm rode = mp_rule(
+              mp_rule(ispecl_rule(TERM_LIST(`lk:int#int`, `lc:int#int`,
+                                            `X:int->((int#int)->bool)->bool`),
+                                  SQ_RIDE),
+                      chain),
+              pre);
+          add_fact_st(eq_mp_rule(
+              sym_rule(inst_rule(TERM_PAIR_LIST((term_pair){`lc:int#int`,
+                                                            `l:int#int`}),
+                                 sq_pre_def)),
+              rode));
+      )]];
+    }
+  }
+
+  return 0;
+}

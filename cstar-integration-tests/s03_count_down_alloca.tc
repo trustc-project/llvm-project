@@ -1,0 +1,172 @@
+// verify_all: expect-vcs=0
+// Source: SVCOMP `array-memsafety/count_down-alloca-1.c`.
+#include "userlib_v3/array_access.th"
+
+[[tc::global(
+static int _COUNT_DOWN_QCP = install_array_qcp_interface();
+)]];
+
+[[tc::function(
+static thm cd_length_after_store(
+    const term index, const term value, const term xs) {
+  return ap_term_rule(`int_of_num`,
+      ispecl_rule(TERM_LIST(index, value, xs), LENGTH_LIST_UPDATE));
+}
+)]];
+
+_Safe int cd_nondet(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Safe int cd_clamp_nonneg(int val)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`emp`, `fact(0i <= __return)`)))]]
+{
+  if (val < 0)
+  {
+    return 0;
+  }
+  else
+  {
+    return val;
+  }
+}
+
+_Unsafe void cd_fill_one(int *arr, int i)
+  [[tc::params(`q:addr`, `xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`int_span arr q xs`,
+          `fact(0i <= i)`,
+          `fact(i < &(LENGTH (xs:(int)list)))`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ys:(int)list`),
+    TERM_LIST(`int_span arr__pre q ys`,
+    `fact(&(LENGTH (ys:(int)list)) = &(LENGTH (xs:(int)list)))`)))]]
+{
+  int raw = cd_nondet();
+  int val = cd_clamp_nonneg(raw);
+
+  store_int_span_cell(arr, i, val);
+
+  [[tc::proof(add_fact_st(cd_length_after_store(
+      `num_of_int i__pre`, `retval_1:int`, `xs:(int)list`));)]];
+}
+
+_Unsafe void cd_dec_one(int *arr, int j)
+  [[tc::params(`q:addr`, `xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`int_span arr q xs`,
+          `fact(0i <= j)`,
+          `fact(j < &(LENGTH (xs:(int)list)))`,
+          `fact(EL (num_of_int j) (xs:(int)list) > 0i)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ys:(int)list`),
+    TERM_LIST(`int_span arr__pre q ys`,
+    `fact(&(LENGTH (ys:(int)list)) = &(LENGTH (xs:(int)list)))`)))]]
+{
+  int cur = load_int_span_cell(arr, j);
+
+  [[tc::proof(add_data_at_range_st(`cur__addr:addr`, `Tint`, `retval:int`);)]];
+
+  store_int_span_cell(arr, j, cur - 1);
+
+  [[tc::proof(add_fact_st(cd_length_after_store(
+      `num_of_int j__pre`, `retval - 1i`, `xs:(int)list`));)]];
+}
+
+_Unsafe int count_down_alloca(int *arr, int length)
+  [[tc::params(`q:addr`, `xs:(int)list`)]]
+  [[tc::requires(Hconj(TERM_LIST(`int_span arr q xs`,
+          `fact(&(LENGTH (xs:(int)list)) = length)`,
+          `fact(1i <= length)`)))]]
+  [[tc::ensures(ExHconj(TERM_LIST(`ys:(int)list`),
+    TERM_LIST(`int_span arr__pre q ys`,
+    `fact(&(LENGTH (ys:(int)list)) = length__pre)`,
+    `fact(__return = 0i)`)))]]
+{
+  int i = 0;
+
+  [[tc::proof(add_fact_st(int_arith_rule(`1i <= length__pre ==> 0i <= 0i && 0i <= length__pre`));)]];
+
+  while (i < length)
+      [[tc::invariant(`exists ys i_v.
+        int_span arr__pre q ys **
+        data_at arr__addr Tptr arr__pre **
+        data_at length__addr Tint length__pre **
+        data_at i__addr Tint i_v **
+        fact(&(LENGTH (ys:(int)list)) = length__pre) **
+        fact(1i <= length__pre) **
+        fact(0i <= i_v && i_v <= length__pre)`)]]
+  {
+    [[tc::proof(add_fact_st(conv_rule(
+        rewrite_conv(THM_LIST(sym_rule(
+            assume_rule(`&(LENGTH (ys:(int)list)) = length__pre`)))),
+        assume_rule(`i_v < length__pre`)));)]];
+
+    cd_fill_one(arr, i);
+
+    [[tc::proof(
+        add_data_at_range_st(`length__addr:addr`, `Tint`, `length__pre:int`);
+        add_fact_st(int_arith_rule(`
+          0i <= i_v ==> i_v < length__pre ==>
+          0i <= i_v + 1i && i_v + 1i <= length__pre
+        `));
+    )]];
+
+    i++;
+  }
+
+  int j = 0;
+
+  [[tc::proof(add_fact_st(int_arith_rule(`1i <= length__pre ==> 0i <= 0i && 0i <= length__pre`));)]];
+
+  while (j < length)
+      [[tc::invariant(`exists zs j_v i_o.
+        int_span arr__pre q zs **
+        data_at arr__addr Tptr arr__pre **
+        data_at length__addr Tint length__pre **
+        data_at i__addr Tint i_o **
+        data_at j__addr Tint j_v **
+        fact(&(LENGTH (zs:(int)list)) = length__pre) **
+        fact(0i <= j_v && j_v <= length__pre)`)]]
+  {
+    [[tc::proof(add_fact_st(conv_rule(
+        rewrite_conv(THM_LIST(sym_rule(
+            assume_rule(`&(LENGTH (zs:(int)list)) = length__pre`)))),
+        assume_rule(`j_v < length__pre`)));)]];
+
+    while (load_int_span_cell(arr, j) > 0)
+        [[tc::invariant(`exists ws j_w i_w.
+          int_span arr__pre q ws **
+          data_at arr__addr Tptr arr__pre **
+          data_at length__addr Tint length__pre **
+          data_at i__addr Tint i_w **
+          data_at j__addr Tint j_w **
+          fact(&(LENGTH (ws:(int)list)) = length__pre) **
+          fact(0i <= j_w && j_w <= length__pre) **
+          fact(j_w < length__pre)`)]]
+    {
+      [[tc::proof(
+          add_fact_st(conv_rule(
+              rewrite_conv(THM_LIST(sym_rule(
+                  assume_rule(`&(LENGTH (ws:(int)list)) = length__pre`)))),
+              assume_rule(`j_w < length__pre`)));
+          add_fact_st(conv_rule(
+              rewrite_conv(THM_LIST(
+                  assume_rule(`(retval:int) = EL (num_of_int j_w) (ws:(int)list)`))),
+              assume_rule(`(retval:int) > 0i`)));
+      )]];
+
+      cd_dec_one(arr, j);
+    }
+
+    [[tc::proof(
+        add_data_at_range_st(`length__addr:addr`, `Tint`, `length__pre:int`);
+        add_fact_st(int_arith_rule(`
+          0i <= j_w ==> j_w < length__pre ==>
+          0i <= j_w + 1i && j_w + 1i <= length__pre
+        `));
+    )]];
+
+    j++;
+  }
+
+  return 0;
+}

@@ -1,0 +1,35 @@
+// RUN: %clang_cc1 -fverify-acsl -emit-llvm -debug-info-kind=line-tables-only -o - -x tc %s | FileCheck %s
+
+/*@ requires b != 0;
+    ensures \result == a / b; */
+int f(int a, int b) { return a / b; }
+
+int main(void) {
+  int r = f(10, 1);
+  //@ assert r > 0;
+  return r;
+}
+
+// CHECK: define {{.*}} @f(
+// The precondition is assumed at the callee entry, as a branch to unreachable.
+// CHECK: br i1 {{.*}} label %acsl.assume.end, label %acsl.assume.fail
+// CHECK: acsl.assume.fail:
+// CHECK: unreachable
+// The postcondition is checked once, on the merged return path.
+// CHECK: call void @__ikos_ensures_assert(
+// CHECK: ret i32
+
+// CHECK: define {{.*}} @main(
+// The precondition is checked at the call site ...
+// CHECK: call void @__ikos_requires_assert(
+// CHECK: call i32 @f(
+// ... and the statement annotation is checked, then assumed.
+// CHECK: call void @__ikos_assert(
+// CHECK: br i1 {{.*}} label %acsl.assume.end{{[0-9]*}}, label %acsl.assume.fail{{[0-9]*}}
+// CHECK: acsl.assume.fail{{[0-9]*}}:
+// CHECK: unreachable
+
+// The checks carry the source locations of the clauses: the requires clause is
+// on line 3, the ensures clause on line 4.
+// CHECK-DAG: !DILocation(line: 3,
+// CHECK-DAG: !DILocation(line: 4,

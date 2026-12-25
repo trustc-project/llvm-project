@@ -1,0 +1,103 @@
+#pragma once
+
+#include "ra.th"
+
+[[tc::global(
+thm num_valid_def = cst_new_fun_definition(
+    "num_valid",
+    `num_valid (n: num) = T`,
+    `: num->bool`
+);
+)]];
+
+[[tc::function(
+thm get_num_is_pcs(void)
+{
+    thm add_assoc = arith_rule(
+        `!(a: num) (b: num) (c: num).
+            (a + b) + c = a + (b + c)`
+    );
+    thm add_comm = arith_rule(
+        `!(a: num) (b: num). a + b = b + a`
+    );
+
+    gnode root = gnode_new_with_ccl(
+        `is_pcs ((+):num->num->num) num_valid`
+    );
+    REWRITE_MESON_TAC(
+        root,
+        THM_LIST(is_pcs_def, num_valid_def, add_assoc, add_comm)
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm num_is_pcs = get_num_is_pcs();
+)]];
+
+[[tc::function(
+thm get_num_is_pcm(void)
+{
+    thm add_zero_left = arith_rule(
+        `!(a: num). 0 + a = a`
+    );
+    gnode root = gnode_new_with_ccl(
+        `is_pcm ((+):num->num->num) num_valid 0`
+    );
+    REWRITE_MESON_TAC(
+        root,
+        THM_LIST(is_pcm_def, num_valid_def, add_zero_left, num_is_pcs)
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm num_is_pcm = get_num_is_pcm();
+)]];
+
+[[tc::function(
+thm get_num_is_cancellative(void)
+{
+    thm add_cancel_left = arith_rule(
+        `!(f: num) a b. f + a = f + b ==> a = b`
+    );
+    gnode root = gnode_new_with_ccl(
+        `is_cancellative ((+):num->num->num) num_valid`
+    );
+    REWRITE_MESON_TAC(
+        root,
+        THM_LIST(is_cancellative_def, num_valid_def, add_cancel_left)
+    );
+    return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm num_is_cancellative = get_num_is_cancellative();
+
+
+thm num_update = meson_solver(
+    THM_LIST(frame_preserve_def, num_valid_def),
+    `!(a: num) B.
+        (?b. B b)
+        ==> frame_preserve ((+):num->num->num) num_valid a B`
+);
+
+thm num_update_singleton = meson_solver(
+    THM_LIST(frame_preserve_singleton_singleton_eq, num_valid_def),
+    `!(a: num) b.
+        frame_preserve_singleton ((+):num->num->num) num_valid a b`
+);
+
+
+thm num_incl = meson_solver(
+    THM_LIST(
+        pcs_incl_def,
+        get_theorem_by_name("LE_EXISTS")
+    ),
+    `!(a: num) b.
+        pcs_incl ((+):num->num->num) a b <=> a <= b`
+);
+)]];

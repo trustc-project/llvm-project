@@ -1,0 +1,576 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+#include "userlib_v3/array.th"
+
+int gTotal;
+int gMutex;
+
+[[tc::global(
+thm pl_inv_def = cst_new_fun_definition(
+    "pl_inv",
+    `pl_inv (c:addr) -|-
+        exists (n:int). data_at c Tint n ** fact(0i <= n) ** fact(n <= 4i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm pl_inv_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), pl_inv_def);
+}
+)]];
+
+[[tc::function(
+thm pl_inv_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (n:int). data_at ${c:addr} Tint n ** fact(0i <= n) ** fact(n <= 4i)`,
+        w,
+        refl_slrule(`data_at ${c:addr} Tint ${w:int} **
+                     fact(0i <= ${w:int}) ** fact(${w:int} <= 4i)`));
+    return trans_slrule(fold, eq2ent(sym_rule(pl_inv_at(c))));
+}
+)]];
+
+[[tc::global(
+thm plpre_def = cst_new_fun_definition(
+    "plpre",
+    `plpre (g:addr) (c:addr) (y:addr) -|- is_lock g (pl_inv c)`,
+    `:addr->addr->addr->hprop`);
+
+thm plpost_def = cst_new_fun_definition(
+    "plpost",
+    `plpost (g:addr) (c:addr) (y:addr) -|- is_lock_frozen g (pl_inv c)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm plfam_at(const thm def, const term g, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+[[tc::global(
+static int _PL_ARRAY_QCP =
+    install_array_qcp_interface();
+
+thm pl_done_def = cst_new_fun_definition(
+    "pl_done",
+    `pl_done (g:addr) (c:addr) (k:num) (v:int) -|- is_lock_frozen g (pl_inv c)`,
+    `:addr->addr->num->int->hprop`);
+
+thm pool_out_def = cst_new_fun_definition(
+    "pool_out",
+    `pool_out (g:addr) (c:addr) (t:addr) (n:int) -|-
+        undef_seg (\k:num. thread_handle (t + &k * sizeof Tint)
+                               (plpost g c (t + &k * sizeof Tint)))
+                  0 (num_of_int n)`,
+    `:addr->addr->addr->int->hprop`);
+)]];
+
+[[tc::function(
+thm pool_out_at(const term g, const term c, const term t, const term n) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){t, `t:addr`},
+                                    (term_pair){n, `n:int`}), pool_out_def);
+}
+)]];
+
+[[tc::global(
+thm pool_cur_def = cst_new_fun_definition(
+    "pool_cur",
+    `pool_cur (g:addr) (c:addr) (t:addr) (xs:(int)list) (remaining:num) -|-
+        fill_cursor (pl_done g c)
+                    (\k:num. thread_handle (t + &k * sizeof Tint)
+                                 (plpost g c (t + &k * sizeof Tint)))
+                    0 xs remaining`,
+    `:addr->addr->addr->(int)list->num->hprop`);
+)]];
+
+[[tc::function(
+thm pool_cur_at(const term g, const term c, const term t,
+                      const term xs, const term remaining) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){t, `t:addr`},
+                                    (term_pair){xs, `xs:(int)list`},
+                                    (term_pair){remaining, `remaining:num`}),
+                     pool_cur_def);
+}
+)]];
+
+[[tc::global(
+thm pool_focus_def = cst_new_fun_definition(
+    "pool_focus",
+    `pool_focus (g:addr) (c:addr) (t:addr) (xs:(int)list) (remaining:num) -|-
+        fill_focus (pl_done g c)
+                   (\k:num. thread_handle (t + &k * sizeof Tint)
+                                (plpost g c (t + &k * sizeof Tint)))
+                   0 xs remaining`,
+    `:addr->addr->addr->(int)list->num->hprop`);
+)]];
+
+[[tc::function(
+thm pool_focus_at(const term g, const term c, const term t,
+                        const term xs, const term remaining) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){t, `t:addr`},
+                                    (term_pair){xs, `xs:(int)list`},
+                                    (term_pair){remaining, `remaining:num`}),
+                     pool_focus_def);
+}
+)]];
+
+[[tc::global(
+thm pool_done_def = cst_new_fun_definition(
+    "pool_done",
+    `pool_done (g:addr) (c:addr) (n:int) -|-
+        array_seg (pl_done g c) 0 (REPLICATE (num_of_int n) 0i)`,
+    `:addr->addr->int->hprop`);
+)]];
+
+[[tc::function(
+thm pool_done_at(const term g, const term c, const term n) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){g, `g:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){n, `n:int`}), pool_done_def);
+}
+)]];
+
+[[tc::function(
+static term pool_u(const term g, const term c, const term t) {
+    return `\k:num. thread_handle (${t:addr} + &k * sizeof Tint)
+                        (plpost ${g:addr} ${c:addr} (${t:addr} + &k * sizeof Tint))`;
+}
+)]];
+
+[[tc::function(
+static thm prove_pl_cell_address(void) {
+    term p = `p:int`;
+    term step = `step:int`;
+    term i = `i:int`;
+    term nonnegative = `0i <= i`;
+    thm roundtrip = int_of_num_of_int_rule(i, assume_rule(nonnegative));
+    thm result = beta_rule(ap_term_rule(`\z:int. p + z * step`, roundtrip));
+    result = disch_rule(nonnegative, result);
+    result = gen_rule(i, result);
+    result = gen_rule(step, result);
+    return gen_rule(p, result);
+}
+)]];
+
+[[tc::global(
+static thm PL_CELL_ADDRESS = prove_pl_cell_address();
+)]];
+
+[[tc::function(
+static thm prove_pool_out_zero(void) {
+    term g = `g:addr`;
+    term c = `c:addr`;
+    term t = `t:addr`;
+    thm zero_cast = num_of_int_of_num_rule(`0:num`);
+    thm empty = inst_rule(TERM_PAIR_LIST(
+        (term_pair){pool_u(g, c, t), `U:num->hprop`},
+        (term_pair){`0:num`, `s:num`}),
+        conjunct1_rule(undef_seg_def));
+
+    thm shaped = conv_rule(
+        land_conv(rand_conv(rewr_conv(sym_rule(zero_cast)))), empty);
+    thm result = trans_rule(pool_out_at(g, c, t, `0i`), shaped);
+    result = gen_rule(t, result);
+    result = gen_rule(c, result);
+    return gen_rule(g, result);
+}
+)]];
+
+[[tc::global(
+thm POOL_OUT_ZERO = prove_pool_out_zero();
+)]];
+
+[[tc::function(
+static thm prove_pool_out_extend(void) {
+    term g = `g:addr`;
+    term c = `c:addr`;
+    term t = `t:addr`;
+    term n = `n:int`;
+    term u = pool_u(g, c, t);
+    thm nn = assume_rule(`0i <= n`);
+    thm suc = num_of_int_suc_rule(n, nn);
+
+    thm joined = ispecl_rule(
+        TERM_LIST(u, `num_of_int n`, `0:num`, `1:num`), UNDEF_SEG_JOIN);
+
+    thm one_suc = arith_rule(`1 = SUC 0`);
+    thm tail_one = inst_rule(TERM_PAIR_LIST(
+        (term_pair){u, `U:num->hprop`},
+        (term_pair){`0 + num_of_int n`, `s:num`},
+        (term_pair){`0:num`, `n:num`}),
+        conjunct2_rule(undef_seg_def));
+
+    thm tail_empty = inst_rule(TERM_PAIR_LIST(
+        (term_pair){u, `U:num->hprop`},
+        (term_pair){`SUC (0 + num_of_int n)`, `s:num`}),
+        conjunct1_rule(undef_seg_def));
+    thm tail_shaped = conv_rule(rewrite_conv(THM_LIST(
+        tail_empty, sl_sep_emp_right(), sym_rule(one_suc),
+        get_theorem_by_name("ADD_CLAUSES"))), tail_one);
+
+    thm joined_shaped = conv_rule(rewrite_conv(THM_LIST(
+        get_theorem_by_name("ADD_CLAUSES"))), joined);
+    thm lift_tail = beta_rule(ap_term_rule(
+        `\h:hprop. undef_seg ${u:num->hprop} 0 (num_of_int n) ** h`,
+        tail_shaped));
+    thm grown = trans_rule(sym_rule(lift_tail), joined_shaped);
+
+    thm suc_add = arith_rule(`SUC (num_of_int n) = num_of_int n + 1`);
+    thm count = trans_rule(suc, suc_add);
+
+    thm rhs_fold = trans_rule(
+        pool_out_at(g, c, t, `n + 1i`),
+        beta_rule(ap_term_rule(
+            `\m:num. undef_seg ${u:num->hprop} 0 m`, count)));
+
+    thm lhs_unfold = beta_rule(ap_term_rule(
+        `\h:hprop. h ** ${u:num->hprop} (num_of_int n)`,
+        pool_out_at(g, c, t, n)));
+    thm result = trans_rule(trans_rule(lhs_unfold, grown),
+                            sym_rule(rhs_fold));
+
+    thm addr = ispecl_rule(TERM_LIST(t, `sizeof Tint`, n), PL_CELL_ADDRESS);
+    addr = mp_rule(addr, nn);
+    result = conv_rule(rewrite_conv(THM_LIST(addr)), result);
+    result = disch_rule(`0i <= n`, result);
+    result = gen_rule(n, result);
+    result = gen_rule(t, result);
+    result = gen_rule(c, result);
+    return gen_rule(g, result);
+}
+)]];
+
+[[tc::global(
+thm POOL_OUT_EXTEND = prove_pool_out_extend();
+)]];
+
+[[tc::function(
+static thm prove_pool_begin(void) {
+    term g = `g:addr`;
+    term c = `c:addr`;
+    term t = `t:addr`;
+    thm begin = ispecl_rule(
+        TERM_LIST(`pl_done ${g:addr} ${c:addr}`, pool_u(g, c, t),
+                  `0:num`, `num_of_int 4i`),
+        FILL_BEGIN);
+    thm step = trans_rule(pool_out_at(g, c, t, `4i`), begin);
+    thm result = trans_rule(step,
+        sym_rule(pool_cur_at(g, c, t, `[]:(int)list`, `num_of_int 4i`)));
+    result = gen_rule(t, result);
+    result = gen_rule(c, result);
+    return gen_rule(g, result);
+}
+)]];
+
+[[tc::global(
+thm POOL_BEGIN = prove_pool_begin();
+)]];
+
+[[tc::function(
+static thm prove_pool_open(void) {
+    term g = `g:addr`;
+    term c = `c:addr`;
+    term t = `t:addr`;
+    term xs = `xs:(int)list`;
+    term rem0 = `rem0:num`;
+    thm opened = ispecl_rule(
+        TERM_LIST(`pl_done ${g:addr} ${c:addr}`, pool_u(g, c, t),
+                  `0:num`, xs, rem0),
+        FILL_OPEN);
+    thm step1 = trans_rule(pool_cur_at(g, c, t, xs, `SUC rem0`), opened);
+    thm step2 = conv_rule(rewrite_conv(THM_LIST(
+        get_theorem_by_name("ADD_CLAUSES"))), step1);
+    thm lift = beta_rule(ap_term_rule(
+        `\h:hprop. thread_handle (${t:addr} + &(LENGTH (xs:(int)list)) * sizeof Tint)
+                       (plpost ${g:addr} ${c:addr}
+                            (${t:addr} + &(LENGTH (xs:(int)list)) * sizeof Tint)) ** h`,
+        pool_focus_at(g, c, t, xs, rem0)));
+    thm result = trans_rule(step2, sym_rule(lift));
+    result = gen_rule(rem0, result);
+    result = gen_rule(xs, result);
+    result = gen_rule(t, result);
+    result = gen_rule(c, result);
+    return gen_rule(g, result);
+}
+)]];
+
+[[tc::global(
+thm POOL_OPEN = prove_pool_open();
+)]];
+
+[[tc::function(
+static thm prove_pool_close(void) {
+    term g = `g:addr`;
+    term c = `c:addr`;
+    term t = `t:addr`;
+    term xs = `xs:(int)list`;
+    term rem0 = `rem0:num`;
+    thm lift = beta_rule(ap_term_rule(
+        `\h:hprop. pl_done ${g:addr} ${c:addr} (0 + LENGTH (xs:(int)list)) 0i ** h`,
+        pool_focus_at(g, c, t, xs, rem0)));
+    thm closed = ispecl_rule(
+        TERM_LIST(`pl_done ${g:addr} ${c:addr}`, pool_u(g, c, t),
+                  `0:num`, xs, rem0, `0i:int`),
+        FILL_CLOSE);
+    thm step = trans_rule(lift, closed);
+    thm result = trans_rule(step,
+        sym_rule(pool_cur_at(g, c, t, `APPEND (xs:(int)list) [0i]`, rem0)));
+
+    result = conv_rule(rewrite_conv(THM_LIST(
+        inst_rule(TERM_PAIR_LIST(
+            (term_pair){g, `g:addr`}, (term_pair){c, `c:addr`},
+            (term_pair){`0 + LENGTH (xs:(int)list)`, `k:num`},
+            (term_pair){`0i:int`, `v:int`}), pl_done_def))), result);
+    result = gen_rule(rem0, result);
+    result = gen_rule(xs, result);
+    result = gen_rule(t, result);
+    result = gen_rule(c, result);
+    return gen_rule(g, result);
+}
+)]];
+
+[[tc::global(
+thm POOL_CLOSE = prove_pool_close();
+)]];
+
+[[tc::function(
+static thm prove_pool_finish(void) {
+    term g = `g:addr`;
+    term c = `c:addr`;
+    term t = `t:addr`;
+    thm zero_cast = num_of_int_of_num_rule(`0:num`);
+    thm finish = ispecl_rule(
+        TERM_LIST(`pl_done ${g:addr} ${c:addr}`, pool_u(g, c, t), `0:num`,
+                  `REPLICATE (num_of_int 4i) (0i:int)`),
+        FILL_FINISH);
+    finish = conv_rule(
+        land_conv(rand_conv(rewr_conv(sym_rule(zero_cast)))), finish);
+    thm step = trans_rule(
+        pool_cur_at(g, c, t, `REPLICATE (num_of_int 4i) (0i:int)`,
+                    `num_of_int 0i`),
+        finish);
+    thm result = trans_rule(step, sym_rule(pool_done_at(g, c, `4i`)));
+    result = gen_rule(t, result);
+    result = gen_rule(c, result);
+    return gen_rule(g, result);
+}
+)]];
+
+[[tc::global(
+thm POOL_FINISH = prove_pool_finish();
+)]];
+
+_Unsafe int pl_fun(int *x)
+    [[tc::requires(`plpre gMutex__addr gTotal__addr x`)]]
+    [[tc::ensures(`plpost gMutex__addr gTotal__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(plfam_at(plpre_def, `gMutex__addr:addr`,
+                                       `gTotal__addr:addr`, `x__pre:addr`)));
+    )]];
+    spinlock_lock(&_Mut gMutex);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(pl_inv_at(`gTotal__addr:addr`)));
+    )]];
+    int v = gTotal;
+    if (v < 4) {
+        gTotal = v + 1;
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= n ==> 0i <= n + 1i`));
+            add_fact_st(int_arith_rule(`n < 4i ==> n + 1i <= 4i`));
+            apply_hconv_st(pl_inv_fold_at(`gTotal__addr:addr`, `n + 1i`));
+        )]];
+    } else {
+        [[tc::proof(
+            apply_hconv_st(pl_inv_fold_at(`gTotal__addr:addr`, `n:int`));
+        )]];
+    }
+    [[tc::where(`RI:hprop`, `pl_inv gTotal__addr`)]]
+    spinlock_unlock(&_Mut gMutex);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gMutex__addr:addr`, `pl_inv gTotal__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(plfam_at(plpost_def, `gMutex__addr:addr`,
+                                                `gTotal__addr:addr`, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int pool_main(int *t)
+    [[tc::requires(`data_at gTotal__addr Tint 0i`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock gMutex__addr (pl_inv gTotal__addr)`,
+           `pool_done gMutex__addr gTotal__addr 4i`,
+           `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        add_fact_st(int_arith_rule(`0i <= 4i`));
+        apply_hconv_st(pl_inv_fold_at(`gTotal__addr:addr`, `0i`));
+    )]];
+    [[tc::where(`RI:hprop`, `pl_inv gTotal__addr`)]]
+    spinlock_create(&_Mut gMutex);
+
+    int i = 0;
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`, `gTotal__addr:addr`, `t__pre:addr`),
+            POOL_OUT_ZERO))));
+    )]];
+
+    while (i < 4)
+        [[tc::invariant(`exists iv.
+            pool_out gMutex__addr gTotal__addr t__pre iv **
+            is_lock gMutex__addr (pl_inv gTotal__addr) **
+            data_at t__addr Tptr t__pre **
+            data_at i__addr Tint iv **
+            fact(0i <= iv) ** fact(iv <= 4i)`)]]
+    {
+        [[tc::proof(
+            apply_hconv_st(ispecl_rule(
+                TERM_LIST(`gMutex__addr:addr`, `pl_inv gTotal__addr`),
+                is_lock_dup));
+            apply_hconv_st(eq2ent(sym_rule(plfam_at(plpre_def,
+                `gMutex__addr:addr`, `gTotal__addr:addr`,
+                `t__pre + iv * sizeof Tint`))));
+        )]];
+        [[tc::where(`P:addr->hprop`, `plpre gMutex__addr gTotal__addr`)]]
+        [[tc::where(`Q:addr->hprop`, `plpost gMutex__addr gTotal__addr`)]]
+        int r = thread_create(&t[i], pl_fun, &t[i]);
+
+        [[tc::proof(
+            apply_hconv_st(eq2ent(is_lock_frozen_at(
+                `gMutex__addr:addr`, `pl_inv gTotal__addr`)));
+            thm ext = ispecl_rule(
+                TERM_LIST(`gMutex__addr:addr`, `gTotal__addr:addr`,
+                          `t__pre:addr`, `iv:int`),
+                POOL_OUT_EXTEND);
+            ext = mp_rule(ext, assume_rule(`0i <= iv`));
+            apply_hconv_st(eq2ent(ext));
+            add_fact_st(int_arith_rule(`
+                0i <= iv ==> iv <= 4i ==> iv < 4i ==>
+                0i <= iv + 1i && iv + 1i <= 4i`));
+        )]];
+
+        i++;
+    }
+
+    [[tc::proof(
+        substitute_st(int_arith_rule(`iv >= 4i ==> iv <= 4i ==> iv = 4i`));
+        apply_hconv_st(eq2ent(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`, `gTotal__addr:addr`, `t__pre:addr`),
+            POOL_BEGIN)));
+        thm zero_replicate = apply_conversion(
+            rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"),
+                                  get_theorem_by_name("REPLICATE"))),
+            `REPLICATE (num_of_int 0i) (0i:int)`);
+        thm lift1 = beta_rule(ap_term_rule(
+            `\xs:(int)list. pool_cur gMutex__addr gTotal__addr t__pre xs
+                                (num_of_int (4i - 0i))`,
+            zero_replicate));
+        thm lift2 = beta_rule(ap_term_rule(
+            `\rv:int. pool_cur gMutex__addr gTotal__addr t__pre ([]:(int)list)
+                          (num_of_int rv)`,
+            int_arith_rule(`4i - 0i = 4i`)));
+        apply_hconv_st(eq2ent(sym_rule(trans_rule(lift1, lift2))));
+    )]];
+
+    int j = 0;
+
+    while (j < 4)
+        [[tc::invariant(`exists jv iv.
+            pool_cur gMutex__addr gTotal__addr t__pre
+                (REPLICATE (num_of_int jv) 0i) (num_of_int (4i - jv)) **
+            is_lock gMutex__addr (pl_inv gTotal__addr) **
+            data_at t__addr Tptr t__pre **
+            data_at i__addr Tint 4i **
+            data_at j__addr Tint jv **
+            fact(iv >= 4i) ** fact(iv <= 4i) **
+            fact(0i <= jv) ** fact(jv <= 4i)`)]]
+    {
+        [[tc::proof(
+            thm remaining_suc = int_arith_rule(`
+                jv < 4i ==> 4i - jv = (4i - (jv + 1i)) + 1i`);
+            substitute_st(mp_rule(remaining_suc, assume_rule(`jv < 4i`)));
+            thm suc_bridge = num_of_int_suc_rule(
+                `4i - (jv + 1i):int`,
+                mp_rule(int_arith_rule(`jv < 4i ==> 0i <= 4i - (jv + 1i)`),
+                        assume_rule(`jv < 4i`)));
+            substitute_st(suc_bridge);
+            thm opened = ispecl_rule(
+                TERM_LIST(`gMutex__addr:addr`, `gTotal__addr:addr`,
+                          `t__pre:addr`,
+                          `REPLICATE (num_of_int jv) (0i:int)`,
+                          `num_of_int (4i - (jv + 1i))`),
+                POOL_OPEN);
+            apply_hconv_st(eq2ent(opened));
+            substitute_st(ispecl_rule(
+                TERM_LIST(`num_of_int jv:num`, `0i:int`),
+                get_theorem_by_name("LENGTH_REPLICATE")));
+            thm haddr = ispecl_rule(
+                TERM_LIST(`t__pre:addr`, `sizeof Tint`, `jv:int`),
+                PL_CELL_ADDRESS);
+            haddr = mp_rule(haddr, assume_rule(`0i <= jv`));
+            substitute_st(haddr);
+        )]];
+
+        thread_join(&t[j]);
+
+        [[tc::proof(
+            apply_hconv_st(eq2ent(plfam_at(plpost_def, `gMutex__addr:addr`,
+                `gTotal__addr:addr`, `t__pre + jv * sizeof Tint`)));
+            thm closed = ispecl_rule(
+                TERM_LIST(`gMutex__addr:addr`, `gTotal__addr:addr`,
+                          `t__pre:addr`,
+                          `REPLICATE (num_of_int jv) (0i:int)`,
+                          `num_of_int (4i - (jv + 1i))`),
+                POOL_CLOSE);
+            apply_hconv_st(eq2ent(closed));
+            thm jv_suc = num_of_int_suc_rule(
+                `jv:int`, assume_rule(`0i <= jv`));
+            thm suc_add = arith_rule(
+                `SUC (num_of_int jv) = num_of_int jv + 1`);
+            thm jv_add = trans_rule(jv_suc, suc_add);
+            thm rep_add = ispecl_rule(
+                TERM_LIST(`num_of_int jv:num`, `1:num`, `0i:int`),
+                REPLICATE_ADD);
+            thm rep1 = apply_conversion(
+                rewrite_conv(THM_LIST(arith_rule(`1 = SUC 0`),
+                                      get_theorem_by_name("REPLICATE"))),
+                `REPLICATE 1 (0i:int)`);
+            thm lift_count = beta_rule(ap_term_rule(
+                `\k:num. REPLICATE k (0i:int)`, jv_add));
+            thm lift_tail = beta_rule(ap_term_rule(
+                `\l:(int)list. REPLICATE (num_of_int jv) (0i:int) ++ l`, rep1));
+            thm merge = trans_rule(trans_rule(lift_count, rep_add), lift_tail);
+            substitute_st(sym_rule(merge));
+            add_fact_st(int_arith_rule(`
+                0i <= jv ==> jv <= 4i ==> jv < 4i ==>
+                0i <= jv + 1i && jv + 1i <= 4i`));
+        )]];
+
+        j++;
+    }
+
+    [[tc::proof(
+        substitute_st(int_arith_rule(`jv >= 4i ==> jv <= 4i ==> 4i - jv = 0i`));
+        substitute_st(int_arith_rule(`jv >= 4i ==> jv <= 4i ==> jv = 4i`));
+        apply_hconv_st(eq2ent(ispecl_rule(
+            TERM_LIST(`gMutex__addr:addr`, `gTotal__addr:addr`, `t__pre:addr`),
+            POOL_FINISH)));
+    )]];
+
+    return 0;
+}

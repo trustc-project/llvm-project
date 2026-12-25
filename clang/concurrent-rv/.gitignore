@@ -1,0 +1,101 @@
+# concurrent-rv 仓库级忽略规则
+# 目标：源码与手写配置入库；一切编译/分析/插桩/覆盖率中间产物不入库。
+# 注意：.gitignore 只拦截"未跟踪"文件——已被 git add 的产物需
+#   git ls-files -i -c --exclude-standard | xargs git rm -r --cached
+# 撤出暂存区（见 README/scripts 说明）。
+
+# ===== 通用编译产物 =====
+*.o
+*.lo
+*.la
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.lib
+*.obj
+*.exe
+*.bin
+*.lst
+*.d
+*.deps
+*.libs
+*.gcda
+*.gcno
+*.gcov
+*.profraw
+*.profdata
+*.log
+__pycache__/
+*.pyc
+*.class
+
+# ===== -frv 工具链生成的中间文件 =====
+# crv-make / 项目模式的 aspect 工作目录（监控源码、libaspect.a、ikos 结果、
+# 生成的 bound.rvm / *MonitorAspect.ah / __RVC_*_Monitor.* 全在里面）
+crv-aspect/
+boundaspect/
+# driver 单文件模式的临时工作目录（<输出名>.crv/）
+*.crv/
+# -frv-print 导出的插桩后源码
+*_instrumentation.i
+st_without_ikos.i
+st_with_ikos.i
+# IKOS 分析产物（入口点 ast-dump / 安全行报告 / 分析数据库）
+ikos_ast_*.json
+ikos_result_*.json
+ikos_db_*.db
+output.db
+output.db-journal
+
+# ===== lit 测试输出 =====
+test/**/Output/
+
+# ===== autotools 项目的 configure 生成物（tarball 解压类真实项目）=====
+config.h
+config.status
+config.log
+config.cache
+stamp-h1
+autom4te.cache/
+.deps/
+.libs/
+.dirstamp
+libtool
+
+# ===== test/IKOStest 真实项目编译出的可执行文件（无扩展名）=====
+# （pigz/redis/awk/chibicc/dash/tinycc 等以 gitlink 形式入库，内部产物本就不外泄）
+test/IKOStest/main
+test/IKOStest/NewPro/byacc-20240109/yacc
+test/IKOStest/NewPro/tree-2.1.3/tree
+test/IKOStest/NewPro/nasm-2.16.03/nasm
+test/IKOStest/NewPro/nasm-2.16.03/ndisasm
+test/IKOStest/NewPro/nasm-2.16.03/rdoff/*.bin
+test/IKOStest/NewPro/jq-1.7.1/jq
+test/IKOStest/NewPro/grep-3.11/grep
+test/IKOStest/NewPro/grep-3.11/egrep
+test/IKOStest/NewPro/grep-3.11/fgrep
+test/IKOStest/NewPro/gawk-5.3.0/gawk
+test/IKOStest/NewPro/awk/a.out
+test/IKOStest/NewPro/awk/maketab
+test/IKOStest/NewPro/**/proctab.c
+
+# 覆盖率测量用的项目副本（整目录，含 gcda）
+test/IKOStest/NewPro/*.cov/
+
+# autotools 项目 configure 生成的 Makefile（手写 makefile/makefile 小写者不受影响）
+test/IKOStest/NewPro/jq-1.7.1/Makefile
+test/IKOStest/NewPro/grep-3.11/Makefile
+test/IKOStest/NewPro/gawk-5.3.0/Makefile
+test/IKOStest/NewPro/nasm-2.16.03/Makefile
+test/IKOStest/NewPro/nasm-2.16.03/Makefile.in.bak
+
+# 崩溃复现残留（clang 自动落盘）
+repro/
+*.sh.orig
+
+# ===== 豁免（必须放在最后：gitignore 后匹配的规则优先）=====
+# 历史入库的测试产物与发行包自带的源文件，勿被上面的 *.a / config.h 误伤
+!test/Assign/ASaspect/libaspect.a
+!test/IKOStest/NewPro/byacc-20240109/config.h

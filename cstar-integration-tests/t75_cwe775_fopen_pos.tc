@@ -1,0 +1,18 @@
+// verify_all: expect-vcs=0
+#include "temporal/evtrace.th"
+
+_Safe void cwe775_fopen_good(void)
+  [[tc::params(`tr:(tp_event)list`)]]
+  [[tc::requires(`tp_trace tr`)]]
+  [[tc::ensures(`tp_trace ((tr ++ [TpOpen]) ++ [TpClose])`)]]
+{
+  int data = tp_fopen();
+
+  if (data != 0)
+  {
+    tp_fclose(data);
+  }
+  else
+  {
+  }
+}

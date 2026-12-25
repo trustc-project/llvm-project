@@ -1,0 +1,44 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "sync/mutex.th"
+#include "thread.th"
+#include "trustc_safety.th"
+#include <assert.h>
+#include <stdio.h>
+
+#define LOOP 100000
+
+Mutex GLOBAL_MUTEX;
+int GLOBAL_COUNTER GUARDED_BY(GLOBAL_MUTEX);
+
+_Safe int global_mutex_inc(int unused)
+    EXCLUDES(GLOBAL_MUTEX) {
+    (void)unused;
+    for (int i = 0; i < LOOP; i = i + 1) {
+        GLOBAL_MUTEX.lock();
+        GLOBAL_COUNTER = GLOBAL_COUNTER + 1;
+        GLOBAL_MUTEX.unlock();
+    }
+    return 0;
+}
+
+_Safe int main(void) EXCLUDES(GLOBAL_MUTEX) {
+    Thread<int, int> t1 = result_unwrap(
+        Thread<int, int>::new(global_mutex_inc, 0));
+    Thread<int, int> t2 = result_unwrap(
+        Thread<int, int>::new(global_mutex_inc, 0));
+
+    result_unwrap(t1.join());
+    result_unwrap(t2.join());
+
+    GLOBAL_MUTEX.lock();
+    int value = GLOBAL_COUNTER;
+    GLOBAL_MUTEX.unlock();
+
+    _Unsafe {
+        printf("global mutex result=%d expected=%d\n", value, LOOP * 2);
+        assert(value == LOOP * 2);
+    }
+    return 0;
+}

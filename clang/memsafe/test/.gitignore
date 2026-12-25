@@ -1,0 +1,3 @@
+# memsafe 插件每次 -fmemsafe 编译会在源码旁导出插桩后源码 *_instrumentation.i，
+# 属生成物，勿提交。
+*_instrumentation.i

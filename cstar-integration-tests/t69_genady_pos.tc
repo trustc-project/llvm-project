@@ -1,0 +1,32 @@
+// verify_all: expect-vcs=0
+#include "temporal/tick.th"
+
+_Safe int genady(void)
+  [[tc::requires(`tk_fuel 5000i`)]]
+  [[tc::ensures(ExHconj(TERM_LIST(`m:int`),
+    TERM_LIST(`tk_fuel m`,
+    `fact(0i <= m)`,
+    `fact(__return == 0i)`)))]]
+{
+  int j = 1;
+  int i = 10000;
+
+  while (i - j >= 1)
+      [[tc::invariant(`exists k i_v j_v.
+        tk_fuel k **
+        data_at i__addr Tint i_v **
+        data_at j__addr Tint j_v **
+        fact(i_v - j_v + 1i <= 2i * k) **
+        fact(0i <= k) **
+        fact(0i <= i_v) **
+        fact(i_v <= 10000i) **
+        fact(1i <= j_v) **
+        fact(j_v <= 10000i)`)]]
+  {
+    tk_tick();
+    j = j + 1;
+    i = i - 1;
+  }
+
+  return 0;
+}

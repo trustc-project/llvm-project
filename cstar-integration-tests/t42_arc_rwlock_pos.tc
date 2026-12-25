@@ -1,0 +1,244 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/frac.th"
+#include "concur/rwlock.th"
+#include "concur/arc.th"
+#include "concur/thread.th"
+
+int arw_rw;
+
+int arw_cfg;
+
+int arw_p;
+int arw_h1;
+int arw_h2;
+
+[[tc::global(
+thm arw_inv_def = cst_new_fun_definition(
+    "arw_inv",
+    `arw_inv (a:addr) (p:real) -|-
+        exists (v:int). data_at_frac_int a v p ** fact(1i <= v && v <= 65535i)`,
+    `:addr->real->hprop`);
+)]];
+
+[[tc::function(
+thm arw_inv_at(const term a, const term p) {
+    return inst_rule(
+        TERM_PAIR_LIST((term_pair){a, `a:addr`}, (term_pair){p, `p:real`}),
+        arw_inv_def);
+}
+)]];
+
+[[tc::function(
+thm mk_arw_inv_fold(void) {
+    term body =
+        `data_at_frac_int (a:addr) (v:int) (p:real) ** fact(1i <= v && v <= 65535i)`;
+    thm range_th = conj_rule(assume_rule(`1i <= (v:int)`),
+                             assume_rule(`(v:int) <= 65535i`));
+    thm ent = intro_fact_slrule(
+        range_th, refl_slrule(`data_at_frac_int (a:addr) (v:int) (p:real)`));
+    ent = rehcon_slrule(ent, body);
+    ent = trans_slrule(
+        ent,
+        exists_slrule(
+            `exists (v:int).
+                 data_at_frac_int (a:addr) v (p:real) ** fact(1i <= v && v <= 65535i)`,
+            `v:int`, refl_slrule(body)));
+    return trans_slrule(ent, eq2ent(sym_rule(arw_inv_def)));
+}
+)]];
+
+[[tc::global(
+thm arw_inv_fold = mk_arw_inv_fold();
+)]];
+
+[[tc::function(
+thm arw_inv_fold_at(const term a, const term v, const term p) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`},
+                                    (term_pair){v, `v:int`},
+                                    (term_pair){p, `p:real`}),
+                     arw_inv_fold);
+}
+)]];
+
+_Unsafe int arw_read_cfg(int *l)
+    [[tc::requires(`is_rw_lock l (arw_inv arw_cfg__addr)`)]]
+    [[tc::ensures(`is_rw_lock l (arw_inv arw_cfg__addr) **
+            fact(1i <= __return && __return <= 65535i)`)]]
+{
+    [[tc::where(`RI:real->hprop`, `arw_inv arw_cfg__addr`)]]
+    rwlock_read_lock((int *_Borrow)l);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(arw_inv_at(`arw_cfg__addr:addr`, `p:real`)));
+    )]];
+
+    int r = frac_load_int(&_Mut arw_cfg);
+
+    [[tc::proof(
+        apply_hconv_st(arw_inv_fold_at(`arw_cfg__addr:addr`, `v:int`, `p:real`));
+    )]];
+
+    [[tc::where(`RI:real->hprop`, `arw_inv arw_cfg__addr`)]]
+    rwlock_read_unlock((int *_Borrow)l);
+    return r;
+}
+
+[[tc::global(
+thm arwrpre_def = cst_new_fun_definition(
+    "arwrpre",
+    `arwrpre (m:addr) (c:addr) (y:addr) -|-
+         arc_own y (SOME m) ** is_rw_lock m (arw_inv c)`,
+    `:addr->addr->addr->hprop`);
+
+thm arwrpost_def = cst_new_fun_definition(
+    "arwrpost",
+    `arwrpost (m:addr) (c:addr) (y:addr) -|-
+         undef_data_at y Tint ** is_rw_lock_frozen m (arw_inv c)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm arwrpre_at(const term m, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){m, `m:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}),
+                     arwrpre_def);
+}
+)]];
+
+[[tc::function(
+thm arwrpost_at(const term m, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){m, `m:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}),
+                     arwrpost_def);
+}
+)]];
+
+_Unsafe int arc_rwlock_reader(int *x)
+    [[tc::requires(`arwrpre arw_rw__addr arw_cfg__addr x`)]]
+    [[tc::ensures(`arwrpost arw_rw__addr arw_cfg__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(arwrpre_at(`arw_rw__addr:addr`,
+                                         `arw_cfg__addr:addr`,
+                                         `x__pre:addr`)));
+    )]];
+
+    int *lk;
+    arc_deref(&lk, x);
+
+    int r = arw_read_cfg(lk);
+
+    arc_drop(x);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_rw_lock_frozen_at(
+            `arw_rw__addr:addr`, `arw_inv arw_cfg__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(arwrpost_at(`arw_rw__addr:addr`,
+                                                   `arw_cfg__addr:addr`,
+                                                   `x__pre:addr`))));
+    )]];
+
+    return 0;
+}
+
+_Unsafe int arc_rwlock_client(int *t1, int *t2)
+    [[tc::requires(`data_at arw_rw__addr Tint 0i **
+             data_at arw_cfg__addr Tint 1i **
+             undef_data_at arw_p__addr Tint **
+             undef_data_at arw_h1__addr Tint **
+             undef_data_at arw_h2__addr Tint`)]]
+    [[tc::ensures(`is_rw_lock arw_rw__addr (arw_inv arw_cfg__addr) **
+            arwrpost arw_rw__addr arw_cfg__addr arw_h1__addr **
+            arwrpost arw_rw__addr arw_cfg__addr arw_h2__addr **
+            undef_data_at arw_p__addr Tint **
+            fact(1i <= __return && __return <= 65535i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(ispecl_rule(
+            TERM_LIST(`arw_cfg__addr:addr`, `1i`), frac_full))));
+        thm fold = arw_inv_fold_at(`arw_cfg__addr:addr`, `1i`, `frac_one`);
+        fold = prove_hyp_rule(int_arith_rule(`1i <= 1i`), fold);
+        fold = prove_hyp_rule(int_arith_rule(`1i <= 65535i`), fold);
+        apply_hconv_st(fold);
+    )]];
+
+    [[tc::where(`RI:real->hprop`, `arw_inv arw_cfg__addr`)]]
+    rwlock_create(&_Mut arw_rw);
+
+    arc_new(&arw_p, &arw_rw);
+
+    arc_clone(&arw_h1, &arw_p);
+    arc_clone(&arw_h2, &arw_p);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`arw_rw__addr:addr`, `arw_inv arw_cfg__addr`),
+            is_rw_lock_dup));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`arw_rw__addr:addr`, `arw_inv arw_cfg__addr`),
+            is_rw_lock_dup));
+
+        apply_hconv_st(eq2ent(sym_rule(arwrpre_at(`arw_rw__addr:addr`,
+                                                  `arw_cfg__addr:addr`,
+                                                  `arw_h1__addr:addr`))));
+    )]];
+
+    [[tc::where(`P:addr->hprop`, `arwrpre arw_rw__addr arw_cfg__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `arwrpost arw_rw__addr arw_cfg__addr`)]]
+    int c1 = thread_create(t1, arc_rwlock_reader, &arw_h1);
+
+    [[tc::proof(
+        apply_hconv_st(two_frozen_thaw_at(`arw_rw__addr:addr`,
+                                          `arw_inv arw_cfg__addr`));
+        apply_hconv_st(eq2ent(sym_rule(arwrpre_at(`arw_rw__addr:addr`,
+                                                  `arw_cfg__addr:addr`,
+                                                  `arw_h2__addr:addr`))));
+    )]];
+
+    [[tc::where(`P:addr->hprop`, `arwrpre arw_rw__addr arw_cfg__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `arwrpost arw_rw__addr arw_cfg__addr`)]]
+    int c2 = thread_create(t2, arc_rwlock_reader, &arw_h2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_rw_lock_frozen_at(`arw_rw__addr:addr`,
+                                                   `arw_inv arw_cfg__addr`)));
+    )]];
+
+    int *q;
+    arc_deref(&q, &arw_p);
+
+    [[tc::where(`RI:real->hprop`, `arw_inv arw_cfg__addr`)]]
+    rwlock_write_lock((int *_Borrow)q);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(arw_inv_at(`arw_cfg__addr:addr`, `frac_one`)));
+        apply_hconv_st(eq2ent(ispecl_rule(
+            TERM_LIST(`arw_cfg__addr:addr`, `v:int`), frac_full)));
+    )]];
+
+    arw_cfg = 4096;
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(ispecl_rule(
+            TERM_LIST(`arw_cfg__addr:addr`, `4096i`), frac_full))));
+        thm fold = arw_inv_fold_at(`arw_cfg__addr:addr`, `4096i`, `frac_one`);
+        fold = prove_hyp_rule(int_arith_rule(`1i <= 4096i`), fold);
+        fold = prove_hyp_rule(int_arith_rule(`4096i <= 65535i`), fold);
+        apply_hconv_st(fold);
+    )]];
+
+    [[tc::where(`RI:real->hprop`, `arw_inv arw_cfg__addr`)]]
+    rwlock_write_unlock((int *_Borrow)q);
+
+    int back = arw_read_cfg(q);
+
+    thread_join(t1);
+    thread_join(t2);
+
+    arc_drop(&arw_p);
+    return back;
+}

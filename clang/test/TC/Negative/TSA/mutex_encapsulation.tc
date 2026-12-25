@@ -1,0 +1,19 @@
+// RUN: %clang -fsyntax-only -Xclang -verify -Xclang -verify-ignore-unexpected=note \
+// RUN:   -I %S/../../../../../libtc/src \
+// RUN:   -I %S/../../../../../libtc/src/trustc_safety %s
+
+#include "sync/mutex.th"
+#include "sync/spinlock.th"
+#include "sync/rwlock.th"
+
+Mutex GLOBAL_MUTEX;
+SysMutex GLOBAL_SYS_MUTEX;
+SpinLock GLOBAL_SPINLOCK;
+RWLOCK_STATIC_INIT(GLOBAL_RWLOCK);
+
+_Safe void cannot_corrupt_lock_protocol(void) {
+    (void)GLOBAL_MUTEX.sys; // expected-error {{'sys' is a private member of 'struct Mutex'}}
+    (void)GLOBAL_SYS_MUTEX.state; // expected-error {{'state' is a private member of 'struct SysMutex'}}
+    (void)GLOBAL_SPINLOCK.state; // expected-error {{'state' is a private member of 'struct SpinLock'}}
+    (void)GLOBAL_RWLOCK.raw; // expected-error {{'raw' is a private member of 'struct RwLock'}}
+}

@@ -1,0 +1,37 @@
+// verify_all: expect-error=Requested terms are not an alpha-equivalent sub-multiset of the source terms
+//
+// Negative control for t09_clear_pos.tc: in clear, `*p = 0;` is mutated to
+// `*p = 1;`, so writes 1 instead of 0 into the last cell, so the `zeroed` entailment step is rejected.
+#include "userlib_v1/common.th"
+#include "userlib_v1/char_array.th"
+
+_Unsafe void clear(char *arr, int n)
+    [[tc::requires(`fact(0i <= n) ** undef_char_array arr n`)]]
+    [[tc::ensures(`zeroed arr n`)]]
+{
+  if (n == 0) {
+    [[tc::proof(
+      thm base = spec_rule(`n__pre:int`, spec_rule(`arr__pre:addr`, char_array_zero_base));
+      apply_entailment_st(base);
+    )]];
+    return;
+  };
+  [[tc::proof(
+    add_data_at_range_st(`n__addr:int`, `Tint`, `n__pre:int`);
+    thm h_ne = assume_rule(`~(n__pre == 0i)`);
+    thm h_ge0 = assume_rule(`0i <= n__pre`);
+    thm both = int_arith_rule(
+      `~(n__pre == 0i) ==> 0i <= n__pre ==>
+       (n__pre >= 1i && 0i <= n__pre - 1i)`);
+    add_fact_st(mp_rule(mp_rule(both, h_ne), h_ge0));
+    thm split = spec_rule(`n__pre:int`, spec_rule(`arr__pre:addr`, char_array_split_last));
+    apply_entailment_st(split);
+  )]];
+  clear(arr, n - 1);
+  char *p = arr + (n - 1);
+  *p = 1;
+  [[tc::proof(
+    thm merge = spec_rule(`n__pre:int`, spec_rule(`arr__pre:addr`, char_array_merge_last));
+    apply_entailment_st(merge);
+  )]];
+}

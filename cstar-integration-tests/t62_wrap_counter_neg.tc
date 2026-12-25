@@ -1,0 +1,186 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t62_wrap_counter_pos.tc: in wc_drive, `*c = *c + 1;` is mutated to
+// `*c = *c + 2;`, so bumps the counter by 2, escaping the `cv <= 3i` safety bound.
+#include "temporal/tla.th"
+
+[[tc::global(
+thm tl_step_def = new_fun_definition(
+    `tl_step (R:num->num->bool) (tr:num->num) : bool =
+       (forall k:num. R (tr k) (tr (SUC k)))`);
+)]];
+
+[[tc::function(
+static thm prove_tl_always_induct(void) {
+  term hpres = `forall s:num. forall t:num.
+                  (P:num->bool) s /\ (R:num->num->bool) s t ==> P t`;
+  term hstep = `tl_step (R:num->num->bool) (tr:num->num)`;
+  term hzero = `(P:num->bool) ((tr:num->num) 0)`;
+  term at_k = `(P:num->bool) ((tr:num->num) k)`;
+
+  gnode root = gnode_new_with_ccl(`
+    forall P:num->bool. forall R:num->num->bool. forall tr:num->num.
+      P (tr 0) /\
+      (forall s:num. forall t:num. P s /\ R s t ==> P t) /\
+      tl_step R tr
+      ==> tl_always (tl_lift_state P) tr
+  `);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(
+      tl_always_def, tl_lift_state_def, tl_suffix_def,
+      get_theorem_by_name("ADD_CLAUSES"))));
+  g = GEN_TAC(g, "P");
+  g = GEN_TAC(g, "R");
+  g = GEN_TAC(g, "tr");
+  g = DISCH_TAC(g, "H");
+  g = ASMP_CONJ_TAC(g, "H", "H0", "H1");
+  g = ASMP_CONJ_TAC(g, "H1", "HP", "HS");
+
+  gnode_list cases = INDUCT_TAC(g, `i:num`);
+
+  ACCEPT_TAC(cases[0], assume_rule(hzero));
+
+  thm unfolded = conv_rule(rewrite_conv(THM_LIST(tl_step_def)),
+                           assume_rule(hstep));
+  thm chain = gen_rule(`k:num`, disch_rule(at_k,
+      match_mp_rule(assume_rule(hpres),
+                    conj_rule(assume_rule(at_k),
+                              spec_rule(`k:num`, unfolded)))));
+  thm ih = assume_rule(
+      gnode_get_asmps(cases[1], CONST_STRING_LIST("H"))[0]);
+  ACCEPT_TAC(cases[1], match_mp_rule(chain, ih));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm TL_ALWAYS_INDUCT = prove_tl_always_induct();
+
+thm wc_next_def = new_fun_definition(
+    `wc_next (s:num) : num = (if s < 3 then SUC s else 0)`);
+
+thm wc_stepr_def = new_fun_definition(
+    `wc_stepr (s:num) (t:num) : bool = (t = wc_next s)`);
+
+thm wc_ctr_def = new_rec_definition(
+    get_theorem_by_name("num_RECURSION"),
+    `(wc_ctr 0 = 0) /\ (wc_ctr (SUC i) = wc_next (wc_ctr i))`);
+)]];
+
+[[tc::function(
+static thm prove_wc_ctr_start(void) {
+  gnode root = gnode_new_with_ccl(`wc_ctr 0 <= 3`);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(wc_ctr_def)));
+  RULE_TAC(g, arith_rule);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm WC_CTR_START = prove_wc_ctr_start();
+)]];
+
+[[tc::function(
+static thm prove_wc_preserve(void) {
+  term lhs = `(s:num) < 3`;
+  thm em = taut_rule(`(p ==> q) ==> (~p ==> q) ==> q`);
+
+  thm unfolded = conv_rule(
+      rewrite_conv(THM_LIST(wc_stepr_def, wc_next_def)),
+      assume_rule(`wc_stepr (s:num) (t:num)`));
+
+  thm pos_cond = eqt_intro_rule(assume_rule(lhs));
+  thm pos_eq = conv_rule(rewrite_conv(THM_LIST(pos_cond)), unfolded);
+  thm pos = disch_rule(lhs, eq_mp_rule(
+      beta_rule(sym_rule(ap_term_rule(`\x:num. x <= 3`, pos_eq))),
+      mp_rule(arith_rule(`(s:num) < 3 ==> SUC s <= 3`),
+              assume_rule(lhs))));
+
+  thm neg_cond = eqf_intro_rule(assume_rule(`~((s:num) < 3)`));
+  thm neg_eq = conv_rule(rewrite_conv(THM_LIST(neg_cond)), unfolded);
+  thm neg = disch_rule(`~((s:num) < 3)`, eq_mp_rule(
+      beta_rule(sym_rule(ap_term_rule(`\x:num. x <= 3`, neg_eq))),
+      arith_rule(`0 <= 3`)));
+
+  thm both = mp_rule(mp_rule(
+      inst_rule(TERM_PAIR_LIST((term_pair){lhs, `p:bool`},
+                               (term_pair){`(t:num) <= 3`, `q:bool`}), em),
+      pos), neg);
+  return gen_rule(`s:num`, gen_rule(`t:num`,
+      disch_rule(`(s:num) <= 3 /\ wc_stepr s t`,
+                 prove_hyp_rule(
+                     conjunct2_rule(assume_rule(`(s:num) <= 3 /\
+                                                 wc_stepr s t`)),
+                     both))));
+}
+)]];
+
+[[tc::global(
+thm WC_PRESERVE = prove_wc_preserve();
+)]];
+
+[[tc::function(
+static thm prove_wc_ctr_step(void) {
+  gnode root = gnode_new_with_ccl(`tl_step wc_stepr wc_ctr`);
+  gnode g = CONV_TAC(root, rewrite_conv(THM_LIST(tl_step_def, wc_stepr_def)));
+  ACCEPT_TAC(g, gen_rule(`i:num`, conjunct2_rule(wc_ctr_def)));
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm WC_CTR_STEP = prove_wc_ctr_step();
+
+thm WC_SAFE = mp_rule(
+    beta_rule(specl_rule(TERM_LIST(`\s:num. s <= 3`, `wc_stepr`, `wc_ctr`),
+                         TL_ALWAYS_INDUCT)),
+    conj_rule(WC_CTR_START, conj_rule(WC_PRESERVE, WC_CTR_STEP)));
+
+thm wc_safe_int_def = cst_new_fun_definition(
+    "wc_safe_int",
+    `wc_safe_int (m:int) =
+       tl_always (tl_lift_state (\s:num. s <= num_of_int m)) wc_ctr`,
+    `:int->bool`);
+
+thm WC_SAFE3 = eq_mp_rule(
+    sym_rule(conv_rule(
+        rewrite_conv(THM_LIST(get_theorem_by_name("NUM_OF_INT_OF_NUM"))),
+        inst_rule(TERM_PAIR_LIST((term_pair){`3i`, `m:int`}),
+                  wc_safe_int_def))),
+    WC_SAFE);
+)]];
+
+_Safe void wc_drive(int *_Borrow c, int n)
+  [[tc::requires(Hconj(TERM_LIST(`data_at c Tint 0i`,
+          `fact(0i <= n)`,
+          `fact(n <= 1000i)`)))]]
+  [[tc::ensures(bool_calls_for_qcp(ExHconj(TERM_LIST(`v:int`),
+            TERM_LIST(`data_at c__pre Tint v`,
+            `fact(0i <= v)`,
+            `fact(v <= 3i)`,
+            `fact(wc_safe_int 3i)`))))]]
+{
+  int i = 0;
+
+  while (i < n)
+      [[tc::invariant(`exists cv iv.
+        data_at c__addr Tptr c__pre **
+        data_at c__pre Tint cv **
+        data_at i__addr Tint iv **
+        data_at n__addr Tint n__pre **
+        fact(0i <= cv) **
+        fact(cv <= 3i) **
+        fact(0i <= iv) **
+        fact(iv <= n__pre) **
+        fact(n__pre <= 1000i)`)]]
+  {
+    if (*c < 3) {
+      *c = *c + 2;
+    } else {
+      *c = 0;
+    }
+
+    i = i + 1;
+  }
+
+  [[tc::proof(add_fact_st(WC_SAFE3);)]];
+}

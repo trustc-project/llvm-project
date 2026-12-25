@@ -1,0 +1,19 @@
+/*
+ * Run:    clang -fverify=interval test-01-assert.tc -o /dev/null
+ * Expect:
+ *   test-01-assert.tc:15: warning: assertion could not be proven
+ *   test-01-assert.tc:16: safe: assertion holds
+ *   test-01-assert.tc:17: error: assertion never holds
+ *   test-01-assert.tc:18:3: unreachable: code is dead
+ */
+#include <stdlib.h>
+#include <time.h>
+
+int main(void) {
+  srand((unsigned)time(NULL)); 
+  int x = rand();
+  /*@ assert x >= 7;*/  
+  /*@ assert x >= 5;*/  
+  /*@ assert x <  7;*/  
+  return 0;           
+}

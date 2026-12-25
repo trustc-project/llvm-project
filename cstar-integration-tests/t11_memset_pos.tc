@@ -1,0 +1,69 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+#include "userlib_v1/pure_lists.th"
+#include "userlib_v1/array.th"
+#include "userlib_v1/char_array.th"
+#include "userlib_v1/char_array_vals.th"
+
+[[tc::global(
+int _ireplicate_export = cst_add_const_to_header(`ireplicate:int->int->(int)list`);
+)]];
+
+_Unsafe void Memset(void *a, char b, unsigned int n)
+    [[tc::requires(`fact(0i <= n && n <= 4294967295i) ** undef_char_array a n`)]]
+    [[tc::ensures(`char_array_vals a n (ireplicate n (b:int))`)]]
+{
+  unsigned int i = 0;
+
+  [[tc::proof(
+    thm bf = spec_rule(`n__pre:int`, spec_rule(`Tchar`, spec_rule(`a__pre:addr`, begin_fill)));
+    thm ir0 = sym_rule(spec_rule(`(b__pre:int)`, ireplicate_zero));
+    thm bf2 = rewrite_rule(THM_LIST(sym_rule(undef_char_array_def),
+                                     sym_rule(char_array_vals_def), ir0), bf);
+    apply_entailment_st(bf2);
+  )]];
+
+  while (i < n)
+      [[tc::invariant(`exists iv.
+          data_at i__addr Tuint iv **
+          data_at n__addr Tuint n__pre **
+          data_at a__addr Tptr a__pre **
+          data_at b__addr Tchar (b__pre:int) **
+          char_array_vals a__pre iv (ireplicate iv (b__pre:int)) **
+          undef_char_array (a__pre + iv * sizeof Tchar) (n__pre - iv) **
+          fact(0i <= n__pre) ** fact(n__pre <= 4294967295i) **
+          fact(0i <= iv) ** fact(iv <= n__pre)`)]]
+  {
+    [[tc::proof(
+      thm of = spec_rule(`iv:int`, spec_rule(`n__pre:int`,
+                 spec_rule(`Tchar`, spec_rule(`a__pre:addr`, open_fill_cell))));
+      thm of2 = rewrite_rule(THM_LIST(sym_rule(undef_char_array_def)), of);
+      apply_entailment_st(of2);
+    )]];
+    *((char *)a + i) = b;
+    [[tc::proof(
+      thm cf = spec_rule(`(b__pre:int)`, spec_rule(`ireplicate (iv:int) (b__pre:int)`,
+                 spec_rule(`iv:int`, spec_rule(`Tchar`, spec_rule(`a__pre:addr`, close_fill_cell)))));
+      thm snoc = sym_rule(spec_rule(`(b__pre:int)`, spec_rule(`iv:int`, ireplicate_snoc)));
+      thm cf2 = rewrite_rule(THM_LIST(sym_rule(char_array_vals_def), snoc), cf);
+      apply_entailment_st(cf2);
+    )]];
+    i = i + 1;
+  }
+
+  [[tc::proof(
+    thm ff = spec_rule(`ireplicate (iv:int) (b__pre:int)`, spec_rule(`iv:int`,
+               spec_rule(`n__pre:int`, spec_rule(`Tchar`, spec_rule(`a__pre:addr`, finish_fill)))));
+    thm ff2 = rewrite_rule(THM_LIST(sym_rule(char_array_vals_def),
+                                     sym_rule(undef_char_array_def)), ff);
+    apply_entailment_st(ff2);
+
+    thm h1 = assume_rule(`(iv:int) <= (n__pre:int)`);
+    thm h2 = assume_rule(`(iv:int) >= (n__pre:int)`);
+    thm iv_eq_n = mp_rule(mp_rule(int_arith_rule(
+        `(iv:int) <= n__pre ==> iv >= n__pre ==> iv == n__pre`), h1), h2);
+    thm content_eq = apply_conversion(rewrite_conv(THM_LIST(iv_eq_n)),
+        `char_array_vals a__pre n__pre (ireplicate (iv:int) (b__pre:int))`);
+    apply_entailment_st(eq2ent(content_eq));
+  )]];
+}

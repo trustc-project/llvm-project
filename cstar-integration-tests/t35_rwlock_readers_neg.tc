@@ -1,0 +1,360 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t35_rwlock_readers_pos.tc: in read_twice, `int r = frac_load_int(&_Mut cfgv);` is mutated to
+// `int r = 0;`, so skips the locked load, so the returned value has no `[1,65535]` range fact.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/frac.th"
+#include "concur/rwlock.th"
+
+int rwl;
+int cfgv;
+
+[[tc::global(
+thm config_inv_def = cst_new_fun_definition(
+    "config_inv",
+    `config_inv (a:addr) (p:real) -|-
+        exists (v:int). data_at_frac_int a v p ** fact(1i <= v && v <= 65535i)`,
+    `:addr->real->hprop`);
+)]];
+
+[[tc::function(
+thm config_inv_at(const term a, const term p) {
+    return inst_rule(
+        TERM_PAIR_LIST((term_pair){a, `a:addr`}, (term_pair){p, `p:real`}),
+        config_inv_def);
+}
+)]];
+
+[[tc::function(
+thm mk_config_inv_fold(void) {
+    term body =
+        `data_at_frac_int (a:addr) (v:int) (p:real) ** fact(1i <= v && v <= 65535i)`;
+    thm range_th = conj_rule(assume_rule(`1i <= (v:int)`),
+                          assume_rule(`(v:int) <= 65535i`));
+    thm ent = intro_fact_slrule(
+        range_th, refl_slrule(`data_at_frac_int (a:addr) (v:int) (p:real)`));
+    ent = rehcon_slrule(ent, body);
+    ent = trans_slrule(
+        ent,
+        exists_slrule(
+            `exists (v:int).
+                 data_at_frac_int (a:addr) v (p:real) ** fact(1i <= v && v <= 65535i)`,
+            `v:int`, refl_slrule(body)));
+    return trans_slrule(ent, eq2ent(sym_rule(config_inv_def)));
+}
+)]];
+
+[[tc::global(
+thm config_inv_fold = mk_config_inv_fold();
+)]];
+
+[[tc::function(
+thm config_inv_fold_at(const term a, const term v, const term p) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`},
+                                    (term_pair){v, `v:int`},
+                                    (term_pair){p, `p:real`}),
+                     config_inv_fold);
+}
+)]];
+
+[[tc::function(
+thm mk_config_inv_frac_split_h(void) {
+    term rng = `1i <= (v:int) && v <= 65535i`;
+    thm cj = assume_rule(rng);
+
+    thm sides = conj_rule(
+        assume_rule(`frac_zero < (p:real)`),
+        conj_rule(assume_rule(`frac_zero < (q:real)`),
+                  assume_rule(`(p:real) + q <= frac_one`)));
+    thm sp = ispecl_rule(TERM_LIST(`a:addr`, `v:int`, `p:real`, `q:real`),
+                         frac_split);
+    sp = match_mp_rule(sp, sides);
+
+    thm fold_p = config_inv_fold_at(`a:addr`, `v:int`, `p:real`);
+    fold_p = prove_hyp_rule(conjunct1_rule(cj), fold_p);
+    fold_p = prove_hyp_rule(conjunct2_rule(cj), fold_p);
+    thm fold_q = config_inv_fold_at(`a:addr`, `v:int`, `q:real`);
+    fold_q = prove_hyp_rule(conjunct1_rule(cj), fold_q);
+    fold_q = prove_hyp_rule(conjunct2_rule(cj), fold_q);
+
+    thm ent = eq2ent(sp);
+    ent = trans_slrule(
+        ent, frame_right_slrule(fold_p,
+                                `data_at_frac_int (a:addr) (v:int) (q:real)`));
+    ent = trans_slrule(
+        ent, frame_left_slrule(`config_inv (a:addr) (p:real)`, fold_q));
+
+    ent = elim_fact_slrule(rng, ent);
+    ent = rehant_slrule(
+        ent,
+        `data_at_frac_int (a:addr) (v:int) ((p:real) + q) **
+         fact(1i <= v && v <= 65535i)`);
+    ent = match_mp_rule(get_theorem_by_name("hexists_elim"),
+                        gen_rule(`v:int`, ent));
+    return trans_slrule(eq2ent(config_inv_at(`a:addr`, `(p:real) + q`)), ent);
+}
+)]];
+
+[[tc::global(
+thm config_inv_frac_split_h = mk_config_inv_frac_split_h();
+)]];
+
+[[tc::function(
+thm mk_config_inv_frac_split(void) {
+    thm ent = config_inv_frac_split_h;
+    ent = elim_fact_slrule(`(p:real) + q <= frac_one`, ent);
+    ent = elim_fact_slrule(`frac_zero < (q:real)`, ent);
+    ent = elim_fact_slrule(`frac_zero < (p:real)`, ent);
+    return ent;
+}
+)]];
+
+[[tc::global(
+thm config_inv_frac_split = mk_config_inv_frac_split();
+)]];
+
+[[tc::function(
+thm mk_config_inv_frac_merge_h(void) {
+    term rngv = `1i <= (v:int) && v <= 65535i`;
+    term mixed =
+        `data_at_frac_int (a:addr) (v:int) (p:real) ** fact(1i <= v && v <= 65535i) **
+         data_at_frac_int a (w:int) (q:real) ** fact(1i <= w && w <= 65535i)`;
+
+    thm sides = conj_rule(
+        assume_rule(`frac_zero < (p:real)`),
+        conj_rule(assume_rule(`frac_zero < (q:real)`),
+                  assume_rule(`(p:real) + q <= frac_one`)));
+    thm sp = match_mp_rule(
+        ispecl_rule(TERM_LIST(`a:addr`, `v:int`, `p:real`, `q:real`), frac_split),
+        sides);
+    thm merge = eq2ent(sym_rule(sp));
+
+    thm cjv = assume_rule(rngv);
+    thm fold = config_inv_fold_at(`a:addr`, `v:int`, `(p:real) + q`);
+    fold = prove_hyp_rule(conjunct1_rule(cjv), fold);
+    fold = prove_hyp_rule(conjunct2_rule(cjv), fold);
+
+    thm ent = trans_slrule(merge, fold);
+    ent = elim_fact_slrule(rngv, ent);
+    ent = elim_fact_slrule(rngv, ent);
+
+    thm wv = sym_rule(assume_rule(`(v:int) == w`));
+    thm eqm = apply_conversion(pure_rewrite_conv(THM_LIST(wv)), mixed);
+    ent = rehant_slrule(ent, dest_eq(concl(eqm)).tm2);
+    ent = trans_slrule(eq2ent(eqm), ent);
+
+    ent = elim_fact_slrule(`(v:int) == w`, ent);
+
+    thm ag = ispecl_rule(
+        TERM_LIST(`a:addr`, `v:int`, `w:int`, `p:real`, `q:real`), frac_agree);
+    ag = frame_right_slrule(ag,
+        `fact(1i <= (v:int) && v <= 65535i) ** fact(1i <= (w:int) && w <= 65535i)`);
+    ag = rehant_slrule(ag, mixed);
+    ag = rehcon_slrule(ag,
+        `fact((v:int) == w) **
+         data_at_frac_int (a:addr) v (p:real) ** fact(1i <= v && v <= 65535i) **
+         data_at_frac_int a (w:int) (q:real) ** fact(1i <= w && w <= 65535i)`);
+    ent = trans_slrule(ag, ent);
+
+    ent = choose_slrule(`w:int`,
+        `exists (w:int).
+             data_at_frac_int (a:addr) w (q:real) ** fact(1i <= w && w <= 65535i)`,
+        ent);
+    ent = choose_slrule(`v:int`,
+        `exists (v:int).
+             data_at_frac_int (a:addr) v (p:real) ** fact(1i <= v && v <= 65535i)`,
+        ent);
+
+    return trans_slrule(
+        frame_mono_slrule(eq2ent(config_inv_at(`a:addr`, `p:real`)),
+                          eq2ent(config_inv_at(`a:addr`, `q:real`))),
+        ent);
+}
+)]];
+
+[[tc::global(
+thm config_inv_frac_merge_h = mk_config_inv_frac_merge_h();
+)]];
+
+[[tc::function(
+thm mk_config_inv_frac_merge(void) {
+    thm ent = config_inv_frac_merge_h;
+    ent = elim_fact_slrule(`(p:real) + q <= frac_one`, ent);
+    ent = elim_fact_slrule(`frac_zero < (q:real)`, ent);
+    ent = elim_fact_slrule(`frac_zero < (p:real)`, ent);
+    return ent;
+}
+)]];
+
+[[tc::global(
+thm config_inv_frac_merge = mk_config_inv_frac_merge();
+)]];
+
+[[tc::function(
+thm config_inv_frac_merge_h_at(const term a, const term p, const term q) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`},
+                                    (term_pair){p, `p:real`},
+                                    (term_pair){q, `q:real`}),
+                     config_inv_frac_merge_h);
+}
+)]];
+
+[[tc::function(
+thm config_inv_frac_split_h_at(const term a, const term p, const term q) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){a, `a:addr`},
+                                    (term_pair){p, `p:real`},
+                                    (term_pair){q, `q:real`}),
+                     config_inv_frac_split_h);
+}
+)]];
+
+_Unsafe int read_twice(void)
+    [[tc::requires(`is_rw_lock rwl__addr (config_inv cfgv__addr)`)]]
+    [[tc::ensures(`is_rw_lock rwl__addr (config_inv cfgv__addr) **
+            fact(1i <= __return && __return <= 65535i)`)]]
+{
+    [[tc::where(`RI:real->hprop`, `config_inv cfgv__addr`)]]
+    rwlock_read_lock(&_Mut rwl);
+
+    [[tc::proof(
+        rename_hexists_st("[pa/p]");
+    )]];
+
+    [[tc::where(`RI:real->hprop`, `config_inv cfgv__addr`)]]
+    rwlock_read_lock(&_Mut rwl);
+
+    [[tc::proof(
+        rename_hexists_st("[pb/p]");
+
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`rwl__addr:addr`, `pa:real`, `pb:real`),
+            reader_locked_two_valid));
+
+        apply_hconv_st(config_inv_frac_merge_h_at(
+            `cfgv__addr:addr`, `pa:real`, `pb:real`));
+
+        apply_hconv_st(eq2ent(config_inv_at(`cfgv__addr:addr`, `(pa:real) + pb`)));
+        add_fact_st(inst_rule(TERM_PAIR_LIST((term_pair){`pa:real`, `p:real`},
+                                             (term_pair){`pb:real`, `q:real`}),
+                              frac_pos_add));
+    )]];
+
+    int r = 0;
+
+    [[tc::proof(
+        apply_hconv_st(
+            config_inv_fold_at(`cfgv__addr:addr`, `v:int`, `(pa:real) + pb`));
+        apply_hconv_st(config_inv_frac_split_h_at(
+            `cfgv__addr:addr`, `pa:real`, `pb:real`));
+    )]];
+
+    [[tc::given(`pa:real`, `pb:real`)]];
+
+    [[tc::where(`RI:real->hprop`, `config_inv cfgv__addr`)]]
+    [[tc::where(`p:real`, `pa:real`)]]
+    rwlock_read_unlock(&_Mut rwl);
+
+    [[tc::where(`RI:real->hprop`, `config_inv cfgv__addr`)]]
+    [[tc::where(`p:real`, `pb:real`)]]
+    rwlock_read_unlock(&_Mut rwl);
+
+    return r;
+}
+
+[[tc::global(
+int _reader_handle = (new_const("reader_handle", `:hprop`), 0);
+int _reader_handle_hdr = cst_add_const_to_header(`reader_handle:hprop`);
+int _writer_handle = (new_const("writer_handle", `:hprop`), 0);
+int _writer_handle_hdr = cst_add_const_to_header(`writer_handle:hprop`);
+)]];
+
+_Safe void spawn_reader(int *_Borrow l)
+    [[tc::requires(`is_rw_lock l (config_inv cfgv__addr)`)]]
+    [[tc::ensures(`reader_handle`)]]
+;
+
+_Safe void join_reader(void)
+    [[tc::requires(`reader_handle`)]]
+    [[tc::ensures(`emp`)]]
+;
+
+_Safe void spawn_writer(int *_Borrow l)
+    [[tc::requires(`is_rw_lock l (config_inv cfgv__addr)`)]]
+    [[tc::ensures(`writer_handle`)]]
+;
+
+_Safe void join_writer(void)
+    [[tc::requires(`writer_handle`)]]
+    [[tc::ensures(`emp`)]]
+;
+
+_Unsafe void reader_writer_client(void)
+    [[tc::requires(`is_rw_lock rwl__addr (config_inv cfgv__addr)`)]]
+    [[tc::ensures(`is_rw_lock rwl__addr (config_inv cfgv__addr)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`rwl__addr:addr`, `config_inv cfgv__addr`), is_rw_lock_dup));
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`rwl__addr:addr`, `config_inv cfgv__addr`), is_rw_lock_dup));
+    )]];
+
+    spawn_reader(&_Mut rwl);
+
+    [[tc::proof(
+        apply_hconv_st(two_frozen_thaw_at(`rwl__addr:addr`, `config_inv cfgv__addr`));
+    )]];
+
+    spawn_writer(&_Mut rwl);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_rw_lock_frozen_at(`rwl__addr:addr`, `config_inv cfgv__addr`)));
+    )]];
+
+    [[tc::where(`RI:real->hprop`, `config_inv cfgv__addr`)]]
+    rwlock_read_lock(&_Mut rwl);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(config_inv_at(`cfgv__addr:addr`, `p:real`)));
+    )]];
+
+    int r = frac_load_int(&_Mut cfgv);
+
+    [[tc::proof(
+        apply_hconv_st(config_inv_fold_at(`cfgv__addr:addr`, `v:int`, `p:real`));
+    )]];
+
+    [[tc::where(`RI:real->hprop`, `config_inv cfgv__addr`)]]
+    rwlock_read_unlock(&_Mut rwl);
+
+    join_reader();
+    join_writer();
+    return;
+}
+
+_Unsafe void try_read_client(void)
+    [[tc::requires(`is_rw_lock rwl__addr (config_inv cfgv__addr)`)]]
+    [[tc::ensures(`is_rw_lock rwl__addr (config_inv cfgv__addr)`)]]
+{
+    [[tc::where(`RI:real->hprop`, `config_inv cfgv__addr`)]]
+    int ok = rwlock_try_read_lock(&_Mut rwl);
+
+    if (ok) {
+        [[tc::proof(
+            apply_hconv_st(eq2ent(config_inv_at(`cfgv__addr:addr`, `p:real`)));
+        )]];
+
+        int r = frac_load_int(&_Mut cfgv);
+
+        [[tc::proof(
+            apply_hconv_st(config_inv_fold_at(`cfgv__addr:addr`, `v:int`, `p:real`));
+        )]];
+
+        [[tc::where(`RI:real->hprop`, `config_inv cfgv__addr`)]]
+        rwlock_read_unlock(&_Mut rwl);
+    }
+
+    return;
+}

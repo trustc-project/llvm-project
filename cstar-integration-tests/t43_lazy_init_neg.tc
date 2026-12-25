@@ -1,0 +1,125 @@
+// verify_all: expect-error=Requested terms are not an alpha-equivalent sub-multiset of the source terms
+//
+// Negative control for t43_lazy_init_pos.tc: in li_get, `li_p->v = 7;` is mutated to
+// `li_p->v = 6;`, so initializes the cell to 6, violating `__return == 7i`.
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "alloc.th"
+
+struct ms_int_box *li_p;
+int liM;
+
+[[tc::global(
+thm li_inv_def = cst_new_fun_definition(
+    "li_inv",
+    `li_inv (c:addr) -|-
+        exists (pv:addr).
+            data_at c Tptr pv **
+            (fact(pv == 0i) ||
+             (fact(~(pv == 0i)) ** ms_int_token pv **
+              data_at (field_addr pv Tms_int_box Fv) Tint 7i))`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm li_inv_at(void) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){`li_p__addr:addr`, `c:addr`}),
+                     li_inv_def);
+}
+)]];
+
+[[tc::function(
+thm li_inv_fold_null(void) {
+    term big = `fact(~((0i:int) == 0i)) ** ms_int_token (0i:addr) **
+                data_at (field_addr (0i:addr) Tms_int_box Fv) Tint 7i`;
+    thm ent = intro_fact_slrule(int_arith_rule(`(0i:int) == 0i`),
+                                refl_slrule(`emp`));
+    ent = rehcon_slrule(ent, `fact((0i:int) == 0i)`);
+    ent = disj1_slrule(ent, big);
+    ent = frame_left_slrule(`data_at li_p__addr Tptr (0i:addr)`, ent);
+    ent = rehant_slrule(ent, `data_at li_p__addr Tptr (0i:addr)`);
+    ent = exists_slrule(
+        `exists (pv:addr).
+             data_at li_p__addr Tptr pv **
+             (fact(pv == 0i) ||
+              (fact(~(pv == 0i)) ** ms_int_token pv **
+               data_at (field_addr pv Tms_int_box Fv) Tint 7i))`,
+        `0i:addr`, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(li_inv_at())));
+}
+)]];
+
+[[tc::function(
+thm li_inv_fold_at(const term w) {
+    thm ent = refl_slrule(
+        `fact(~(${w:addr} == 0i)) ** ms_int_token ${w:addr} **
+         data_at (field_addr ${w:addr} Tms_int_box Fv) Tint 7i`);
+    ent = disj2_slrule(`fact(${w:addr} == 0i)`, ent);
+    ent = frame_left_slrule(`data_at li_p__addr Tptr ${w:addr}`, ent);
+    ent = exists_slrule(
+        `exists (pv:addr).
+             data_at li_p__addr Tptr pv **
+             (fact(pv == 0i) ||
+              (fact(~(pv == 0i)) ** ms_int_token pv **
+               data_at (field_addr pv Tms_int_box Fv) Tint 7i))`,
+        w, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(li_inv_at())));
+}
+)]];
+
+_Unsafe void li_setup(void)
+    [[tc::requires(`data_at li_p__addr Tptr (0i:addr)`)]]
+    [[tc::ensures(`is_lock liM__addr (li_inv li_p__addr)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(li_inv_fold_null());
+    )]];
+
+    [[tc::where(`RI:hprop`, `li_inv li_p__addr`)]]
+    spinlock_create(&_Mut liM);
+    return;
+}
+
+_Unsafe int li_get(void)
+    [[tc::requires(`is_lock liM__addr (li_inv li_p__addr)`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock liM__addr (li_inv li_p__addr)`, `fact(__return == 7i)`)))]]
+{
+    int r;
+
+    [[tc::where(`RI:hprop`, `li_inv li_p__addr`)]]
+    spinlock_lock(&_Mut liM);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(li_inv_at()));
+    )]];
+
+    if (li_p == 0) {
+        li_p = __move_to_raw(ms_malloc_int());
+        li_p->v = 6;
+        r = li_p->v;
+        [[tc::proof(
+            apply_hconv_st(li_inv_fold_at(`retval:addr`));
+        )]];
+    } else {
+        r = li_p->v;
+        [[tc::proof(
+            apply_hconv_st(li_inv_fold_at(`pv:addr`));
+        )]];
+    }
+
+    [[tc::where(`RI:hprop`, `li_inv li_p__addr`)]]
+    spinlock_unlock(&_Mut liM);
+
+    return r;
+}
+
+_Unsafe int li_demo(void)
+    [[tc::requires(`data_at li_p__addr Tptr (0i:addr)`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock liM__addr (li_inv li_p__addr)`, `fact(__return == 14i)`)))]]
+{
+    li_setup();
+    int a = li_get();
+    int b = li_get();
+    return a + b;
+}

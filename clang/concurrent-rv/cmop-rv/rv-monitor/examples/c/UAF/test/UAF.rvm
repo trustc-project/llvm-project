@@ -1,0 +1,13 @@
+#include <stdio.h>
+UAFp(void* key) {
+	event malloc(void* key){}
+	event free(void* key){}
+	event deref(void* key){}
+	ere:  malloc deref* free (malloc deref* free )* deref
+
+	@match
+	{
+		printf("use after free at address %p!\n",key);
+	}
+
+}

@@ -1,0 +1,16 @@
+// trustc_safety.th 的 safe_malloc/safe_free 全生命周期：
+// 分配 -> 读写 -> 释放，全程不应有任何误报（uninit/invalid-free/leak）。
+#include "trustc_safety.th"
+
+_Safe int main(void) {
+    int *_Owned value = safe_malloc(7);
+    *value = 42;
+    int v = *value;
+    (void)v;
+    safe_free((void *_Owned)value);
+
+    double *_Owned d = safe_malloc(1.5);
+    *d = 3.14;
+    safe_free((void *_Owned)d);
+    return 0;
+}

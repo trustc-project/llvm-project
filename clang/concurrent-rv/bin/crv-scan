@@ -1,0 +1,342 @@
+#!/bin/bash
+# crv-scan: project-level entry point for concurrent-rv, modelled on ikos-scan.
+#
+# Usage:
+#   crv-scan [options] <command> [args...]
+#
+#   crv-scan ./configure        bootstrap with the plain clang toolchain
+#   crv-scan make               instrumented build (project CFLAGS untouched)
+#   crv-scan --ikos make        analysis build -> ikos -> pruned build
+#
+# Unlike the old crv-make, this never replaces CFLAGS/LDFLAGS.  It only sets
+# CC/CXX (and optionally LD) to the transparent crv-cc/crv-c++ wrappers, which
+# append instrumentation at compile time and the runtime archives at link time.
+#
+# Options (the corresponding RV_* environment variables are still honoured):
+#   --mop=<file>      property .mop                         (RV_MOP)
+#   --concurrent      -frv-concurrent                       (RV_CONCURRENT=1)
+#   --deadlock        -frv-deadlock                         (RV_DEADLOCK=1)
+#   --datarace        -frv-datarace                         (RV_DATARACE=1)
+#   --ikos            whole-program ikos analysis, then prune safe checks
+#   --print           keep instrumented sources             (RV_PRINT=1)
+#   --gc              link-time dead-code elimination       (RV_GC=1)
+#   --no-instrument   run the command without instrumentation
+#   --no-count        do not count instrumentation sites    (RV_COUNT=0)
+#   --debug           print every compiler command line     (CRV_DEBUG=1)
+#   --dry-run         print command lines, do not build     (CRV_DRY_RUN=1)
+#
+# Environment:
+#   CLANG, CLANG_CXX     compiler drivers (default: clang / clang++)
+#   CLANG_RV_IKOS        ikos tool install prefix or binary (else PATH)
+#   CRV_IKOS_WORKDIR     ikos scratch dir (default: $PWD/crv-ikos)
+#   RV_IKOS_SCAN_JOBS    jobs for pass A (default: nproc)
+#   RV_IKOS_SCAN_TIMEOUT per-executable ikos timeout, seconds (default: 1800)
+#
+# EXTRA_CFLAGS is deliberately rejected: project flags are preserved verbatim,
+# so there is nothing to add back.
+set -uo pipefail
+
+prog=${0##*/}
+err() { printf '%s: %s\n' "$prog" "$*" >&2; }
+die() { err "$*"; exit 1; }
+
+# Wall-clock phases, printed for experiment runners (same shape as the old
+# crv-build so existing parsers keep working): "[time] <phase>: <seconds>s".
+now() { date +%s.%N; }
+secs_since() { awk -v a="$1" -v b="$(now)" 'BEGIN{printf "%.2f", b-a}'; }
+phase_time() { printf '%s: [time] %s: %ss\n' "$prog" "$1" "$(secs_since "$2")" >&2; }
+
+usage() {
+  sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+if [ -n "${EXTRA_CFLAGS:-}" ]; then
+  err "EXTRA_CFLAGS is no longer supported."
+  err "crv no longer replaces the project's CFLAGS; put the needed flags in the"
+  err "project's own Makefile/configure instead. Remove EXTRA_CFLAGS from the"
+  err "environment (and delete any crv.env that only sets it)."
+  exit 2
+fi
+
+# --- options ------------------------------------------------------------------
+IKOS_MODE=0
+NO_INSTRUMENT=0
+RV_COUNT=${RV_COUNT:-1}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --mop=*)        RV_MOP=${1#*=}; shift ;;
+    --mop)          [ $# -ge 2 ] || die "--mop needs a value"; RV_MOP=$2; shift 2 ;;
+    --concurrent)   RV_CONCURRENT=1; shift ;;
+    --deadlock)     RV_DEADLOCK=1; shift ;;
+    --datarace)     RV_DATARACE=1; shift ;;
+    --ikos)         IKOS_MODE=1; shift ;;
+    --print)        RV_PRINT=1; shift ;;
+    --gc)           RV_GC=1; shift ;;
+    --no-instrument) NO_INSTRUMENT=1; shift ;;
+    --no-count)     RV_COUNT=0; shift ;;
+    --debug)        CRV_DEBUG=1; shift ;;
+    --dry-run)      CRV_DRY_RUN=1; shift ;;
+    --help|-h)      usage; exit 0 ;;
+    --)             shift; break ;;
+    -*)             die "unknown option: $1 (try --help)" ;;
+    *)              break ;;
+  esac
+done
+
+[ $# -gt 0 ] || { usage; exit 2; }
+
+cmd=("$@")
+base=${cmd[0]##*/}
+
+# Historical environment variables remain accepted.
+RV_CONCURRENT=${RV_CONCURRENT:-0}
+RV_DEADLOCK=${RV_DEADLOCK:-0}
+RV_DATARACE=${RV_DATARACE:-0}
+RV_PRINT=${RV_PRINT:-0}
+RV_GC=${RV_GC:-0}
+
+# --- tool locations -----------------------------------------------------------
+self=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
+HERE=$(cd "$(dirname -- "$self")" && pwd)
+
+CLANG=${CLANG:-clang}
+RESOURCE=${CRV_RESOURCE_DIR:-$("$CLANG" --print-resource-dir 2>/dev/null)}
+[ -n "$RESOURCE" ] || die "cannot determine the clang resource directory"
+
+pick() {  # $1 = script name; prefer the dir next to us, then resource dir/bin
+  if [ -x "$HERE/$1" ]; then printf '%s\n' "$HERE/$1"
+  elif [ -x "$RESOURCE/bin/$1" ]; then printf '%s\n' "$RESOURCE/bin/$1"
+  fi
+}
+CRVCC=$(pick crv-cc);     [ -n "$CRVCC" ]  || die "crv-cc not found (looked in $HERE and $RESOURCE/bin)"
+CRVCXX=$(pick crv-c++);   [ -n "$CRVCXX" ] || die "crv-c++ not found"
+MERGE=$(pick crv-ikos-merge.py); [ -f "$MERGE" ] || MERGE="$RESOURCE/bin/crv-ikos-merge.py"
+
+CLANG_ABS=$(command -v -- "$CLANG" 2>/dev/null || printf '%s' "$CLANG")
+derive_cxx() {
+  local c=$1 dir b
+  dir=$(dirname -- "$c"); b=$(basename -- "$c")
+  case "$b" in
+    clang)        printf '%s\n' "$dir/clang++" ;;
+    clang-[0-9]*) printf '%s\n' "$dir/${b/clang/clang++}" ;;
+    gcc)          printf '%s\n' "$dir/g++" ;;
+    gcc-[0-9]*)   printf '%s\n' "$dir/${b/gcc/g++}" ;;
+    cc)           printf '%s\n' c++ ;;
+    *)            printf '%s\n' clang++ ;;
+  esac
+}
+CLANGXX_ABS=${CLANG_CXX:-$(derive_cxx "$CLANG_ABS")}
+
+# --- project mode -------------------------------------------------------------
+is_make=0
+case "$base" in make|gmake) is_make=1 ;; esac
+
+is_bootstrap=0
+case "$base" in
+  configure|config.*|autogen.sh|bootstrap|bootstrap.sh|autoreconf|aclocal|libtoolize)
+    is_bootstrap=1 ;;
+esac
+
+# MOP is only needed when we actually instrument.
+if [ -z "${RV_MOP:-}" ] && { [ "$RV_DEADLOCK" = 1 ] || [ "$RV_DATARACE" = 1 ]; }; then
+  RV_MOP="$RESOURCE/concurrent-rv/mop/crv_default.mop"
+fi
+if [ -n "${RV_MOP:-}" ]; then
+  RV_MOP=$(readlink -f -- "$RV_MOP" 2>/dev/null || printf '%s' "$RV_MOP")
+fi
+
+# Shared aspect dir, always absolute so sub-directory recipes agree.
+RV_ASPECT_DIR=${RV_ASPECT_DIR:-$PWD/crv-aspect}
+mkdir -p "$RV_ASPECT_DIR" || die "cannot create aspect dir: $RV_ASPECT_DIR"
+RV_ASPECT_DIR=$(cd "$RV_ASPECT_DIR" && pwd)
+
+export CLANG CLANG_CXX="$CLANGXX_ABS" CRV_RESOURCE_DIR="$RESOURCE"
+export RV_ASPECT_DIR
+export RV_CONCURRENT RV_DEADLOCK RV_DATARACE RV_PRINT RV_GC
+[ -n "${RV_MOP:-}" ] && export RV_MOP
+[ -n "${RV_IKOS:-}" ] && export RV_IKOS
+[ -n "${RV_IKOS_REPORT:-}" ] && export RV_IKOS_REPORT
+[ -n "${RV_WERROR_STRICT:-}" ] && export RV_WERROR_STRICT
+[ -n "${CRV_DEBUG:-}" ] && export CRV_DEBUG
+[ -n "${CRV_DRY_RUN:-}" ] && export CRV_DRY_RUN
+[ -n "${RV_ASPECT_LOCK_TIMEOUT:-}" ] && export RV_ASPECT_LOCK_TIMEOUT
+
+# Some Makefiles link with $(LD) rather than $(CC)` (figlet does).  Off by
+# default: a project may use $(LD) as a raw linker ("ld -m elf_x86_64"), which
+# the compiler driver would reject.  Set RV_WRAP_LD=1 to route $(LD) through
+# crv-cc as well.
+if [ "${RV_WRAP_LD:-0}" = 1 ]; then
+  WRAP_LD=$CRVCC
+else
+  WRAP_LD=-
+fi
+
+# Run the user's command with the given compilers.  For make, CC/CXX are also
+# passed as command-line variables (highest precedence); for other commands the
+# environment is enough.
+run_command() {  # $1=cc $2=cxx $3=ld ("-" for none); rest = command
+  local cc=$1 cxx=$2 ld=$3; shift 3
+  local -a envs=(CC="$cc" CXX="$cxx")
+  [ "$ld" != - ] && envs+=(LD="$ld")
+  if [ "$is_make" = 1 ]; then
+    local -a vars=(CC="$cc" CXX="$cxx")
+    [ "$ld" != - ] && vars+=(LD="$ld")
+    env "${envs[@]}" "${cmd[@]}" "${vars[@]}"
+  else
+    env "${envs[@]}" "${cmd[@]}"
+  fi
+}
+
+# Build the `make clean` invocation: keep only make's own options (and their
+# values), drop the user's targets so `make all clean` cannot build first.
+if [ "$is_make" = 1 ]; then
+  MAKE_CLEAN=("${cmd[0]}")
+  j=1
+  while [ "$j" -lt "${#cmd[@]}" ]; do
+    case "${cmd[j]}" in
+      -C|-f|-I|-o|-W|--directory|--file|--include-dir|--old-file|--what-if)
+        MAKE_CLEAN+=("${cmd[j]}" "${cmd[j + 1]:-}")
+        j=$((j + 2)) ;;
+      --directory=*|--file=*|--include-dir=*|--old-file=*|--what-if=*)
+        MAKE_CLEAN+=("${cmd[j]}")
+        j=$((j + 1)) ;;
+    esac
+    j=$((j + 1))
+  done
+  MAKE_CLEAN+=(clean)
+fi
+
+clean_tree() {
+  if [ "$is_make" = 1 ]; then
+    env CC="$CLANG_ABS" CXX="$CLANGXX_ABS" "${MAKE_CLEAN[@]}" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$RV_ASPECT_DIR" "$PWD"/crv-print-* 2>/dev/null || true
+}
+
+# --- instrumentation-site accounting -----------------------------------------
+list_executables() {
+  local f magic
+  while IFS= read -r f; do
+    magic=$(head -c 4 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    [ "$magic" = "7f454c46" ] && printf '%s\n' "$f"
+  done < <(find . -type f -perm -u+x \
+                ! -name '*.o' ! -name '*.a' ! -name '*.so' ! -name '*.lo' \
+                ! -name '*.bc' ! -name '*.db' ! -name '*.i' \
+                ! -path './crv-aspect/*' ! -path './crv-ikos/*' 2>/dev/null)
+}
+
+count_sites() {
+  local f n total=0
+  while IFS= read -r f; do
+    n=$(objdump -d "$f" 2>/dev/null | grep 'call' \
+          | grep -oE '__RVC_Array_[A-Za-z_]+' | grep -cx '__RVC_Array_array' || true)
+    printf '%s:   %-40s %s site(s)\n' "$prog" "$f" "$n" >&2
+    total=$((total + n))
+  done < <(list_executables)
+  printf '%s\n' "$total"
+}
+
+report_sites() {
+  [ "$RV_COUNT" = 0 ] && return 0
+  printf '%s: instrumentation sites: %s\n' "$prog" "$(count_sites)"
+}
+
+# --- bootstrap / no-instrument ------------------------------------------------
+if [ "$is_bootstrap" = 1 ] || [ "$NO_INSTRUMENT" = 1 ]; then
+  # Configure probes must run with the same underlying toolchain that crv-cc
+  # will drive, but without instrumentation.  This keeps configure's feature
+  # detection consistent with the subsequent instrumented build.
+  run_command "$CLANG_ABS" "$CLANGXX_ABS" -
+  exit $?
+fi
+
+[ -n "${RV_MOP:-}" ] || die "RV_MOP is required for an instrumented build (or use --deadlock/--datarace)"
+
+# --- whole-program ikos mode --------------------------------------------------
+run_ikos() {
+  [ -n "${RV_MOP:-}" ] || die "--ikos requires RV_MOP (or --deadlock/--datarace)"
+  [ -f "$MERGE" ] || die "crv-ikos-merge.py not found (looked in $HERE and $RESOURCE/bin)"
+
+  local IKOS_BIN=""
+  if [ -n "${CLANG_RV_IKOS:-}" ]; then
+    if [ -d "$CLANG_RV_IKOS" ]; then IKOS_BIN="$CLANG_RV_IKOS/bin"
+    else IKOS_BIN=$(dirname -- "$CLANG_RV_IKOS"); fi
+  fi
+  find_tool() {
+    if [ -n "$IKOS_BIN" ] && [ -x "$IKOS_BIN/$1" ]; then printf '%s\n' "$IKOS_BIN/$1"
+    else command -v "$1" 2>/dev/null || true; fi
+  }
+  local IKOS SCAN_CC SCAN_CXX
+  IKOS=$(find_tool ikos)
+  SCAN_CC=$(find_tool ikos-scan-cc)
+  SCAN_CXX=$(find_tool ikos-scan-c++)
+  [ -n "$IKOS" ] && [ -n "$SCAN_CC" ] || die "ikos / ikos-scan-cc not found; set CLANG_RV_IKOS or PATH"
+
+  local WORKDIR=${CRV_IKOS_WORKDIR:-$PWD/crv-ikos}
+  rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"
+  find . -name '*.ikosbin' -delete 2>/dev/null || true
+
+  local JOBS=${RV_IKOS_SCAN_JOBS:-$(nproc 2>/dev/null || echo 1)}
+  local TIMEOUT=${RV_IKOS_SCAN_TIMEOUT:-1800}
+  local t_total t0
+  t_total=$(now)
+
+  printf '%s: pass A - analysis build via ikos-scan (jobs=%s)\n' "$prog" "$JOBS" >&2
+  clean_tree
+  t0=$(now)
+  # pass A keeps the project's own flags; ikos-scan-cc forwards them verbatim
+  # and additionally emits the linked whole-program bitcode.
+  IKOS_SCAN_NOTIFIER_FILES=1 run_command "$SCAN_CC" "$SCAN_CXX" "$SCAN_CC" \
+    || die "pass A build failed"
+  phase_time "pass A build" "$t0"
+
+  printf '%s: ikos analysis\n' "$prog" >&2
+  t0=$(now)
+  local -a REPORT_FILES=()
+  local found=0 indicator exe bc name report
+  while IFS= read -r indicator; do
+    found=1
+    read -r exe bc < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["exe"], d["bc"])' "$indicator")
+    name="${exe#./}"; name="${name//\//_}"
+    report="$WORKDIR/$name.ikos.json"
+    printf '%s:   analyzing %s  (%s)\n' "$prog" "$exe" "$(basename -- "$bc")" >&2
+    if timeout "$TIMEOUT" "$IKOS" -q -a=boa --format=json \
+         --status-filter=safe,error,warning --rm-db \
+         -o "$WORKDIR/$name.db" --report-file "$report" "$bc"; then
+      REPORT_FILES+=("$report")
+    else
+      err "ikos failed on $exe; keeping full instrumentation for it"
+      rm -f "$report"
+    fi
+  done < <(find . -name '*.ikosbin' -not -path "./$(basename -- "$WORKDIR")/*" -print)
+  phase_time "ikos analysis" "$t0"
+
+  [ "$found" = 1 ] || err "no bitcode produced (no executable linked?) - nothing to prune"
+
+  local PROJECT_REPORT="$WORKDIR/ikos_project.json"
+  if [ "${#REPORT_FILES[@]}" -gt 0 ]; then
+    python3 "$MERGE" "${REPORT_FILES[@]}" -o "$PROJECT_REPORT" || die "report merge failed"
+  else
+    python3 "$MERGE" /dev/null -o "$PROJECT_REPORT" || die "report merge failed"
+  fi
+
+  printf '%s: pass B - instrumented build via crv-cc\n' "$prog" >&2
+  clean_tree
+  t0=$(now)
+  RV_IKOS_REPORT="$PROJECT_REPORT" run_command "$CRVCC" "$CRVCXX" "$WRAP_LD" \
+    || die "pass B build failed"
+  phase_time "pass B build" "$t0"
+  printf '%s: safe-line report: %s\n' "$prog" "$PROJECT_REPORT" >&2
+  phase_time "ikos total" "$t_total"
+}
+
+if [ "$IKOS_MODE" = 1 ]; then
+  run_ikos
+else
+  t0=$(now)
+  run_command "$CRVCC" "$CRVCXX" "$WRAP_LD" || die "build failed"
+  phase_time "rv build" "$t0"
+fi
+
+report_sites

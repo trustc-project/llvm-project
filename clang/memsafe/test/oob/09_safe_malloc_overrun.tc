@@ -1,0 +1,13 @@
+// safe_malloc 分配 sizeof(T) 字节；经 __move_to_raw 转普通指针后越界写下标
+// -> 应检出 out-of-bounds（_Owned 指针本身禁下标/算术，须在 _Unsafe 转普通指针）。
+#include "trustc_safety.th"
+
+int main(void) {
+    int *_Owned p = safe_malloc(1);   /* 块大小 = sizeof(int) = 4 字节 */
+    _Unsafe {
+        int *raw = __move_to_raw(p);
+        raw[1] = 1;                   /* 偏移 4..8 越界 */
+        free(raw);
+    }
+    return 0;
+}

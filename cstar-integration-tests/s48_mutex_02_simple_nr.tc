@@ -1,0 +1,140 @@
+// verify_all: expect-vcs=0
+// Source: SVCOMP goblint-regression/04-mutex_02-simple_nr (NoDataRace-Main: no-data-race, expected verdict TRUE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int myglobal;
+int gMutex1;
+int gMutex2;
+
+[[tc::global(
+thm nr_inv_def = cst_new_fun_definition(
+    "nr_inv",
+    `nr_inv (c:addr) -|-
+        exists (n:int). data_at c Tint n ** fact(0i <= n) ** fact(n <= 100i)`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm nr_inv_at(const term c) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`}), nr_inv_def);
+}
+)]];
+
+[[tc::function(
+thm nr_inv_fold_at(const term c, const term w) {
+    thm fold = exists_slrule(
+        `exists (n:int). data_at ${c:addr} Tint n ** fact(0i <= n) ** fact(n <= 100i)`,
+        w,
+        refl_slrule(`data_at ${c:addr} Tint ${w:int} **
+                     fact(0i <= ${w:int}) ** fact(${w:int} <= 100i)`));
+    return trans_slrule(fold, eq2ent(sym_rule(nr_inv_at(c))));
+}
+)]];
+
+[[tc::global(
+thm nrpre_def = cst_new_fun_definition(
+    "nrpre", `nrpre (l:addr) (c:addr) (y:addr) -|- is_lock l (nr_inv c)`,
+    `:addr->addr->addr->hprop`);
+thm nrpost_def = cst_new_fun_definition(
+    "nrpost", `nrpost (l:addr) (c:addr) (y:addr) -|- is_lock_frozen l (nr_inv c)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm nrpre_at(const term l, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), nrpre_def);
+}
+)]];
+[[tc::function(
+thm nrpost_at(const term l, const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){l, `l:addr`},
+                                    (term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), nrpost_def);
+}
+)]];
+
+_Unsafe int t_fun(int *x)
+  [[tc::requires(`nrpre gMutex1__addr myglobal__addr x`)]]
+  [[tc::ensures(`nrpost gMutex1__addr myglobal__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            nrpre_at(`gMutex1__addr:addr`, `myglobal__addr:addr`, `x__pre:addr`)));
+    )]];
+    spinlock_lock(&_Mut gMutex1);
+    [[tc::proof(apply_hconv_st(eq2ent(nr_inv_at(`myglobal__addr:addr`)));)]];
+    int v = myglobal;
+    if (v < 100) {
+        myglobal = v + 1;
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= n ==> 0i <= n + 1i`));
+            add_fact_st(int_arith_rule(`n < 100i ==> n + 1i <= 100i`));
+            apply_hconv_st(nr_inv_fold_at(`myglobal__addr:addr`, `n + 1i`));
+        )]];
+    } else {
+        [[tc::proof(apply_hconv_st(nr_inv_fold_at(`myglobal__addr:addr`, `n:int`));)]];
+    }
+    [[tc::where(`RI:hprop`, `nr_inv myglobal__addr`)]]
+    spinlock_unlock(&_Mut gMutex1);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            is_lock_frozen_at(`gMutex1__addr:addr`, `nr_inv myglobal__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(
+            nrpost_at(`gMutex1__addr:addr`, `myglobal__addr:addr`, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int nr_main(int *t)
+  [[tc::requires(`data_at myglobal__addr Tint 0i`)]]
+  [[tc::ensures(Hconj(TERM_LIST(`is_lock gMutex1__addr (nr_inv myglobal__addr)`,
+         `nrpost gMutex1__addr myglobal__addr t`,
+         `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`0i <= 0i`));
+        add_fact_st(int_arith_rule(`0i <= 100i`));
+        apply_hconv_st(nr_inv_fold_at(`myglobal__addr:addr`, `0i`));
+    )]];
+    [[tc::where(`RI:hprop`, `nr_inv myglobal__addr`)]]
+    spinlock_create(&_Mut gMutex1);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`gMutex1__addr:addr`, `nr_inv myglobal__addr`), is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(
+            nrpre_at(`gMutex1__addr:addr`, `myglobal__addr:addr`, `t__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `nrpre gMutex1__addr myglobal__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `nrpost gMutex1__addr myglobal__addr`)]]
+    int r = thread_create(t, t_fun, t);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(
+            is_lock_frozen_at(`gMutex1__addr:addr`, `nr_inv myglobal__addr`)));
+    )]];
+
+    spinlock_lock(&_Mut gMutex1);
+    [[tc::proof(apply_hconv_st(eq2ent(nr_inv_at(`myglobal__addr:addr`)));)]];
+    int v = myglobal;
+    if (v < 100) {
+        myglobal = v + 1;
+        [[tc::proof(
+            add_fact_st(int_arith_rule(`0i <= n ==> 0i <= n + 1i`));
+            add_fact_st(int_arith_rule(`n < 100i ==> n + 1i <= 100i`));
+            apply_hconv_st(nr_inv_fold_at(`myglobal__addr:addr`, `n + 1i`));
+        )]];
+    } else {
+        [[tc::proof(apply_hconv_st(nr_inv_fold_at(`myglobal__addr:addr`, `n:int`));)]];
+    }
+    [[tc::where(`RI:hprop`, `nr_inv myglobal__addr`)]]
+    spinlock_unlock(&_Mut gMutex1);
+
+    thread_join(t);
+    return 0;
+}

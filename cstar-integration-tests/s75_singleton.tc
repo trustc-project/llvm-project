@@ -1,0 +1,411 @@
+// verify_all: expect-error=Cannot derive the precondition of function __VERIFIER_assert
+// Source: SVCOMP pthread/singleton (unreach-call: FALSE).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int *gv;
+int gMutexA;
+int gt2; int gt3; int gt4; int gt5;
+
+_Safe void __VERIFIER_assert(int cond)
+  [[tc::requires(`fact(~(cond == 0i))`)]]
+  [[tc::ensures(`emp`)]]
+;
+
+_Unsafe int *malloc_int_nn(void)
+  [[tc::requires(`emp`)]]
+  [[tc::ensures(`fact(~(__return == 0i)) ** undef_data_at __return Tint`)]]
+;
+
+[[tc::global(
+thm sg_inv_def = cst_new_fun_definition(
+    "sg_inv",
+    `sg_inv (vp:addr) -|-
+        exists (p:addr) (c:int).
+            data_at vp Tptr p ** fact(~(p == 0i)) ** data_at p Tint c`,
+    `:addr->hprop`);
+)]];
+
+[[tc::function(
+thm sg_inv_at(void) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){`gv__addr:addr`, `vp:addr`}),
+                     sg_inv_def);
+}
+)]];
+
+[[tc::function(
+thm sg_inv_fold(const term wp, const term wc) {
+    term body = `data_at gv__addr Tptr ${wp:addr} **
+                 fact(~(${wp:addr} == 0i)) ** data_at ${wp:addr} Tint ${wc:int}`;
+    thm ent = refl_slrule(body);
+    ent = exists_slrule(
+        `exists (c:int).
+            data_at gv__addr Tptr ${wp:addr} **
+            fact(~(${wp:addr} == 0i)) ** data_at ${wp:addr} Tint c`,
+        wc, ent);
+    ent = exists_slrule(
+        `exists (p:addr) (c:int).
+            data_at gv__addr Tptr p ** fact(~(p == 0i)) ** data_at p Tint c`,
+        wp, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(sg_inv_at())));
+}
+)]];
+
+[[tc::global(
+thm s1pre_def = cst_new_fun_definition(
+    "s1pre", `s1pre (vp:addr) (y:addr) -|- exists (q:addr). data_at vp Tptr q`,
+    `:addr->addr->hprop`);
+
+thm s1post_def = cst_new_fun_definition(
+    "s1post",
+    `s1post (vp:addr) (y:addr) -|-
+        exists (p:addr). data_at vp Tptr p ** fact(~(p == 0i)) ** data_at p Tint 0i`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm s1fam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){`gv__addr:addr`, `vp:addr`},
+                                    (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int thread1(int *x)
+  [[tc::requires(`s1pre gv__addr x`)]]
+  [[tc::ensures(`s1post gv__addr x ** fact(__return == 0i)`)]]
+{
+  [[tc::proof(apply_hconv_st(eq2ent(s1fam_at(s1pre_def, `x__pre:addr`))); )]];
+
+  int *p = malloc_int_nn();
+  gv = p;
+  *p = 0;
+
+  [[tc::proof(
+      thm body = refl_slrule(
+          `data_at gv__addr Tptr retval ** fact(~(retval == 0i)) **
+           data_at retval Tint 0i`);
+      thm ent = exists_slrule(
+          `exists (p:addr).
+              data_at gv__addr Tptr p ** fact(~(p == 0i)) ** data_at p Tint 0i`,
+          `retval:addr`, body);
+      apply_hconv_st(trans_slrule(ent, eq2ent(sym_rule(
+          s1fam_at(s1post_def, `x__pre:addr`)))));
+  )]];
+  return 0;
+}
+
+[[tc::global(
+thm wxpre_def = cst_new_fun_definition(
+    "wxpre", `wxpre (l:addr) (vp:addr) (y:addr) -|- is_lock l (sg_inv vp)`,
+    `:addr->addr->addr->hprop`);
+
+thm wxpost_def = cst_new_fun_definition(
+    "wxpost", `wxpost (l:addr) (vp:addr) (y:addr) -|- is_lock_frozen l (sg_inv vp)`,
+    `:addr->addr->addr->hprop`);
+
+thm wypre_def = cst_new_fun_definition(
+    "wypre", `wypre (l:addr) (vp:addr) (y:addr) -|- is_lock l (sg_inv vp)`,
+    `:addr->addr->addr->hprop`);
+
+thm wypost_def = cst_new_fun_definition(
+    "wypost", `wypost (l:addr) (vp:addr) (y:addr) -|- is_lock_frozen l (sg_inv vp)`,
+    `:addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm wfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`gMutexA__addr:addr`, `l:addr`},
+        (term_pair){`gv__addr:addr`, `vp:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int writer_x(int *x)
+  [[tc::requires(`wxpre gMutexA__addr gv__addr x`)]]
+  [[tc::ensures(`wxpost gMutexA__addr gv__addr x ** fact(__return == 0i)`)]]
+{
+  [[tc::proof(apply_hconv_st(eq2ent(wfam_at(wxpre_def, `x__pre:addr`))); )]];
+  spinlock_lock(&_Mut gMutexA);
+  [[tc::proof(apply_hconv_st(eq2ent(sg_inv_at())); )]];
+  int *q = gv;
+  *q = 88;
+  [[tc::proof(apply_hconv_st(sg_inv_fold(`p:addr`, `88i`)); )]];
+  [[tc::where(`RI:hprop`, `sg_inv gv__addr`)]]
+  spinlock_unlock(&_Mut gMutexA);
+  [[tc::proof(
+      apply_hconv_st(eq2ent(sym_rule(
+          is_lock_frozen_at(`gMutexA__addr:addr`, `sg_inv gv__addr`))));
+      apply_hconv_st(eq2ent(sym_rule(wfam_at(wxpost_def, `x__pre:addr`))));
+  )]];
+  return 0;
+}
+
+_Unsafe int writer_y(int *x)
+  [[tc::requires(`wypre gMutexA__addr gv__addr x`)]]
+  [[tc::ensures(`wypost gMutexA__addr gv__addr x ** fact(__return == 0i)`)]]
+{
+  [[tc::proof(apply_hconv_st(eq2ent(wfam_at(wypre_def, `x__pre:addr`))); )]];
+  spinlock_lock(&_Mut gMutexA);
+  [[tc::proof(apply_hconv_st(eq2ent(sg_inv_at())); )]];
+  int *q = gv;
+  *q = 89;
+  [[tc::proof(apply_hconv_st(sg_inv_fold(`p:addr`, `89i`)); )]];
+  [[tc::where(`RI:hprop`, `sg_inv gv__addr`)]]
+  spinlock_unlock(&_Mut gMutexA);
+  [[tc::proof(
+      apply_hconv_st(eq2ent(sym_rule(
+          is_lock_frozen_at(`gMutexA__addr:addr`, `sg_inv gv__addr`))));
+      apply_hconv_st(eq2ent(sym_rule(wfam_at(wypost_def, `x__pre:addr`))));
+  )]];
+  return 0;
+}
+
+[[tc::global(
+thm th0pre_def = cst_new_fun_definition(
+    "th0pre",
+    `th0pre (l:addr) (vp:addr) (a2:addr) (a3:addr) (a4:addr) (a5:addr) (y:addr) -|-
+        exists (q:addr) (s2:int) (s3:int) (s4:int) (s5:int).
+            data_at vp Tptr q **
+            data_at a2 Tint s2 ** data_at a3 Tint s3 **
+            data_at a4 Tint s4 ** data_at a5 Tint s5`,
+    `:addr->addr->addr->addr->addr->addr->addr->hprop`);
+
+thm th0post_def = cst_new_fun_definition(
+    "th0post",
+    `th0post (l:addr) (vp:addr) (a2:addr) (a3:addr) (a4:addr) (a5:addr) (y:addr) -|-
+        exists (s2:int) (s3:int) (s4:int) (s5:int).
+            is_lock l (sg_inv vp) **
+            wxpost l vp a2 ** wxpost l vp a3 ** wxpost l vp a4 **
+            wypost l vp a5 **
+            data_at a2 Tint s2 ** data_at a3 Tint s3 **
+            data_at a4 Tint s4 ** data_at a5 Tint s5`,
+    `:addr->addr->addr->addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm th0fam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`gMutexA__addr:addr`, `l:addr`},
+        (term_pair){`gv__addr:addr`, `vp:addr`},
+        (term_pair){`gt2__addr:addr`, `a2:addr`},
+        (term_pair){`gt3__addr:addr`, `a3:addr`},
+        (term_pair){`gt4__addr:addr`, `a4:addr`},
+        (term_pair){`gt5__addr:addr`, `a5:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+[[tc::function(
+thm th0post_fold(const term w2, const term w3, const term w4,
+                       const term w5, const term y) {
+    term body = `is_lock gMutexA__addr (sg_inv gv__addr) **
+                 wxpost gMutexA__addr gv__addr gt2__addr **
+                 wxpost gMutexA__addr gv__addr gt3__addr **
+                 wxpost gMutexA__addr gv__addr gt4__addr **
+                 wypost gMutexA__addr gv__addr gt5__addr **
+                 data_at gt2__addr Tint ${w2:int} ** data_at gt3__addr Tint ${w3:int} **
+                 data_at gt4__addr Tint ${w4:int} ** data_at gt5__addr Tint ${w5:int}`;
+    thm ent = refl_slrule(body);
+    ent = exists_slrule(
+        `exists (s5:int).
+            is_lock gMutexA__addr (sg_inv gv__addr) **
+            wxpost gMutexA__addr gv__addr gt2__addr **
+            wxpost gMutexA__addr gv__addr gt3__addr **
+            wxpost gMutexA__addr gv__addr gt4__addr **
+            wypost gMutexA__addr gv__addr gt5__addr **
+            data_at gt2__addr Tint ${w2:int} ** data_at gt3__addr Tint ${w3:int} **
+            data_at gt4__addr Tint ${w4:int} ** data_at gt5__addr Tint s5`,
+        w5, ent);
+    ent = exists_slrule(
+        `exists (s4:int) (s5:int).
+            is_lock gMutexA__addr (sg_inv gv__addr) **
+            wxpost gMutexA__addr gv__addr gt2__addr **
+            wxpost gMutexA__addr gv__addr gt3__addr **
+            wxpost gMutexA__addr gv__addr gt4__addr **
+            wypost gMutexA__addr gv__addr gt5__addr **
+            data_at gt2__addr Tint ${w2:int} ** data_at gt3__addr Tint ${w3:int} **
+            data_at gt4__addr Tint s4 ** data_at gt5__addr Tint s5`,
+        w4, ent);
+    ent = exists_slrule(
+        `exists (s3:int) (s4:int) (s5:int).
+            is_lock gMutexA__addr (sg_inv gv__addr) **
+            wxpost gMutexA__addr gv__addr gt2__addr **
+            wxpost gMutexA__addr gv__addr gt3__addr **
+            wxpost gMutexA__addr gv__addr gt4__addr **
+            wypost gMutexA__addr gv__addr gt5__addr **
+            data_at gt2__addr Tint ${w2:int} ** data_at gt3__addr Tint s3 **
+            data_at gt4__addr Tint s4 ** data_at gt5__addr Tint s5`,
+        w3, ent);
+    ent = exists_slrule(
+        `exists (s2:int) (s3:int) (s4:int) (s5:int).
+            is_lock gMutexA__addr (sg_inv gv__addr) **
+            wxpost gMutexA__addr gv__addr gt2__addr **
+            wxpost gMutexA__addr gv__addr gt3__addr **
+            wxpost gMutexA__addr gv__addr gt4__addr **
+            wypost gMutexA__addr gv__addr gt5__addr **
+            data_at gt2__addr Tint s2 ** data_at gt3__addr Tint s3 **
+            data_at gt4__addr Tint s4 ** data_at gt5__addr Tint s5`,
+        w2, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(th0fam_at(th0post_def, y))));
+}
+)]];
+
+_Unsafe int thread0(int *x)
+  [[tc::requires(`th0pre gMutexA__addr gv__addr gt2__addr gt3__addr gt4__addr gt5__addr x`)]]
+  [[tc::ensures(`th0post gMutexA__addr gv__addr gt2__addr gt3__addr gt4__addr gt5__addr x ** fact(__return == 0i)`)]]
+{
+  [[tc::proof(apply_hconv_st(eq2ent(th0fam_at(th0pre_def, `x__pre:addr`))); )]];
+
+  int t1s;
+
+  [[tc::proof(
+      thm ent = exists_slrule(
+          `exists (q2:addr). data_at gv__addr Tptr q2`, `q:addr`,
+          refl_slrule(`data_at gv__addr Tptr q`));
+      apply_hconv_st(trans_slrule(ent, eq2ent(sym_rule(
+          s1fam_at(s1pre_def, `t1s__addr:addr`)))));
+  )]];
+
+  [[tc::where(`P:addr->hprop`, `s1pre gv__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `s1post gv__addr`)]]
+  int c1 = thread_create(&t1s, thread1, &t1s);
+
+  thread_join(&t1s);
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(s1fam_at(s1post_def, `t1s__addr:addr`)));
+      apply_hconv_st(sg_inv_fold(`p:addr`, `0i`));
+  )]];
+  [[tc::where(`RI:hprop`, `sg_inv gv__addr`)]]
+  spinlock_create(&_Mut gMutexA);
+
+  [[tc::proof(
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`gMutexA__addr:addr`, `sg_inv gv__addr`), is_lock_dup));
+      apply_hconv_st(eq2ent(sym_rule(wfam_at(wxpre_def, `gt2__addr:addr`))));
+  )]];
+  [[tc::where(`P:addr->hprop`, `wxpre gMutexA__addr gv__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `wxpost gMutexA__addr gv__addr`)]]
+  int c2 = thread_create(&gt2, writer_x, &gt2);
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(is_lock_frozen_at(
+          `gMutexA__addr:addr`, `sg_inv gv__addr`)));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`gMutexA__addr:addr`, `sg_inv gv__addr`), is_lock_dup));
+      apply_hconv_st(eq2ent(sym_rule(wfam_at(wxpre_def, `gt3__addr:addr`))));
+  )]];
+  [[tc::where(`P:addr->hprop`, `wxpre gMutexA__addr gv__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `wxpost gMutexA__addr gv__addr`)]]
+  int c3 = thread_create(&gt3, writer_x, &gt3);
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(is_lock_frozen_at(
+          `gMutexA__addr:addr`, `sg_inv gv__addr`)));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`gMutexA__addr:addr`, `sg_inv gv__addr`), is_lock_dup));
+      apply_hconv_st(eq2ent(sym_rule(wfam_at(wxpre_def, `gt4__addr:addr`))));
+  )]];
+  [[tc::where(`P:addr->hprop`, `wxpre gMutexA__addr gv__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `wxpost gMutexA__addr gv__addr`)]]
+  int c4 = thread_create(&gt4, writer_x, &gt4);
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(is_lock_frozen_at(
+          `gMutexA__addr:addr`, `sg_inv gv__addr`)));
+      apply_hconv_st(ispecl_rule(
+          TERM_LIST(`gMutexA__addr:addr`, `sg_inv gv__addr`), is_lock_dup));
+      apply_hconv_st(eq2ent(sym_rule(wfam_at(wypre_def, `gt5__addr:addr`))));
+  )]];
+  [[tc::where(`P:addr->hprop`, `wypre gMutexA__addr gv__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `wypost gMutexA__addr gv__addr`)]]
+  int c5 = thread_create(&gt5, writer_y, &gt5);
+
+  [[tc::proof(
+      apply_hconv_st(eq2ent(is_lock_frozen_at(
+          `gMutexA__addr:addr`, `sg_inv gv__addr`)));
+  )]];
+
+  thread_join(&gt2);
+  thread_join(&gt3);
+  thread_join(&gt4);
+  thread_join(&gt5);
+
+  [[tc::proof(
+      apply_hconv_st(th0post_fold(`s2:int`, `s3:int`, `s4:int`, `s5:int`,
+                                  `x__pre:addr`));
+  )]];
+  return 0;
+}
+
+_Unsafe int sg_main(int *t)
+  [[tc::params(`q0:addr`)]]
+  [[tc::requires(Hconj(TERM_LIST(`data_at gv__addr Tptr q0`,
+          `data_at gt2__addr Tint 0i`, `data_at gt3__addr Tint 0i`,
+          `data_at gt4__addr Tint 0i`, `data_at gt5__addr Tint 0i`)))]]
+  [[tc::ensures(`fact(__return == 0i)`)]]
+{
+  [[tc::proof(
+      thm body = refl_slrule(
+          `data_at gv__addr Tptr q0 **
+           data_at gt2__addr Tint 0i ** data_at gt3__addr Tint 0i **
+           data_at gt4__addr Tint 0i ** data_at gt5__addr Tint 0i`);
+      thm ent = exists_slrule(
+          `exists (s5:int).
+              data_at gv__addr Tptr q0 **
+              data_at gt2__addr Tint 0i ** data_at gt3__addr Tint 0i **
+              data_at gt4__addr Tint 0i ** data_at gt5__addr Tint s5`,
+          `0i`, body);
+      ent = exists_slrule(
+          `exists (s4:int) (s5:int).
+              data_at gv__addr Tptr q0 **
+              data_at gt2__addr Tint 0i ** data_at gt3__addr Tint 0i **
+              data_at gt4__addr Tint s4 ** data_at gt5__addr Tint s5`,
+          `0i`, ent);
+      ent = exists_slrule(
+          `exists (s3:int) (s4:int) (s5:int).
+              data_at gv__addr Tptr q0 **
+              data_at gt2__addr Tint 0i ** data_at gt3__addr Tint s3 **
+              data_at gt4__addr Tint s4 ** data_at gt5__addr Tint s5`,
+          `0i`, ent);
+      ent = exists_slrule(
+          `exists (s2:int) (s3:int) (s4:int) (s5:int).
+              data_at gv__addr Tptr q0 **
+              data_at gt2__addr Tint s2 ** data_at gt3__addr Tint s3 **
+              data_at gt4__addr Tint s4 ** data_at gt5__addr Tint s5`,
+          `0i`, ent);
+      ent = exists_slrule(
+          `exists (q:addr) (s2:int) (s3:int) (s4:int) (s5:int).
+              data_at gv__addr Tptr q **
+              data_at gt2__addr Tint s2 ** data_at gt3__addr Tint s3 **
+              data_at gt4__addr Tint s4 ** data_at gt5__addr Tint s5`,
+          `q0:addr`, ent);
+      apply_hconv_st(trans_slrule(ent, eq2ent(sym_rule(
+          th0fam_at(th0pre_def, `t__pre:addr`)))));
+  )]];
+
+  [[tc::where(`P:addr->hprop`, `th0pre gMutexA__addr gv__addr gt2__addr gt3__addr gt4__addr gt5__addr`)]]
+  [[tc::where(`Q:addr->hprop`, `th0post gMutexA__addr gv__addr gt2__addr gt3__addr gt4__addr gt5__addr`)]]
+  int c0 = thread_create(t, thread0, t);
+
+  thread_join(t);
+
+  [[tc::proof(apply_hconv_st(eq2ent(th0fam_at(th0post_def, `t__pre:addr`))); )]];
+
+  spinlock_lock(&_Mut gMutexA);
+  [[tc::proof(apply_hconv_st(eq2ent(sg_inv_at())); )]];
+
+  int *w = gv;
+  int val = *w;
+
+  __VERIFIER_assert(val == 88);
+
+  [[tc::proof(apply_hconv_st(sg_inv_fold(`p:addr`, `c:int`)); )]];
+  [[tc::where(`RI:hprop`, `sg_inv gv__addr`)]]
+  spinlock_unlock(&_Mut gMutexA);
+
+  return 0;
+}

@@ -1,0 +1,157 @@
+// verify_all: expect-vcs=1
+//
+// Negative control for t12_memcpy_pos.tc: in Memcpy, `i = i + 1;` is mutated to
+// `i = i + 2;`, so skips every other byte, breaking the `sublist` copy invariant.
+#include "userlib_v1/common.th"
+#include "userlib_v1/pure_lists.th"
+#include "userlib_v1/array.th"
+#include "userlib_v1/char_array.th"
+#include "userlib_v1/char_array_vals.th"
+
+[[tc::global(
+int _sublist_export = cst_add_const_to_header(`sublist:int->int->(int)list->(int)list`);
+int _ilength_export = cst_add_const_to_header(`ilength:(int)list->int`);
+)]];
+
+[[tc::function(
+thm mk_open_read_cell(void) {
+  thm h_i0 = assume_rule(`0i <= (i:int)`);
+  thm h_in = assume_rule(`(i:int) < (n:int)`);
+  thm h_len = assume_rule(`ilength (vs:(int)list) == (n:int)`);
+  thm scf = spec_rule(`vs:(int)list`, spec_rule(`n:int`, spec_rule(`i:int`, sublist_cons_first)));
+  thm scf2 = mp_rule(mp_rule(mp_rule(scf, h_len), h_in), h_i0);
+  thm eq_piece = apply_conversion(rewrite_conv(THM_LIST(scf2)),
+                   `array_at ((p:addr) + (i:int)*sizeof Tchar) Tchar
+                      ((n:int) - i) (sublist i n (vs:(int)list))`);
+  thm ent_piece1 = eq2ent(eq_piece);
+  thm h_ge1 = mp_rule(int_arith_rule(`(i:int) < (n:int) ==> (n-i) >= 1i`), h_in);
+  thm split_inst = spec_rule(`sublist ((i:int)+1i) (n:int) (vs:(int)list)`,
+                      spec_rule(`inth (i:int) (vs:(int)list)`,
+                        spec_rule(`(n:int) - i`, spec_rule(`Tchar`,
+                          spec_rule(`(p:addr) + (i:int)*sizeof Tchar`,
+                            get_theorem_by_name("array_at_split_first"))))));
+  thm split_inst2 = mp_rule(split_inst, h_ge1);
+  thm ent_piece2 = trans_slrule(ent_piece1, split_inst2);
+  thm addr_eq = int_arith_rule(
+      `((p:addr) + (i:int)*sizeof Tchar) + sizeof Tchar == p + (i+1i)*sizeof Tchar`);
+  thm cnt_eq = int_arith_rule(`((n:int) - (i:int)) - 1i == n - (i+1i)`);
+  thm ent_piece3 = rewrite_rule(THM_LIST(addr_eq, cnt_eq), ent_piece2);
+  thm ent_wrapped = rewrite_rule(THM_LIST(sym_rule(char_array_vals_def)), ent_piece3);
+  thm closed = disch_rule(`(i:int) < (n:int)`,
+                 disch_rule(`0i <= (i:int)`,
+                   disch_rule(`ilength (vs:(int)list) == (n:int)`, ent_wrapped)));
+  return gen_rule(`p:addr`, gen_rule(`n:int`, gen_rule(`vs:(int)list`, gen_rule(`i:int`, closed))));
+}
+)]];
+
+[[tc::global(
+thm open_read_cell = mk_open_read_cell();
+)]];
+
+_Unsafe void Memcpy(void *dst, void *src, unsigned int n)
+    [[tc::params(`vs:(int)list`)]]
+    [[tc::requires(`fact(0i <= n && n <= 4294967295i && ilength vs == n) **
+                    char_array_vals src n vs ** undef_char_array dst n`)]]
+    [[tc::ensures(`char_array_vals dst n vs ** char_array_vals src n vs`)]]
+{
+  unsigned int i = 0;
+
+  [[tc::proof(
+    thm bf = spec_rule(`n__pre:int`, spec_rule(`Tchar`, spec_rule(`dst__pre:addr`, begin_fill)));
+    thm sz0 = sym_rule(spec_rule(`vs:(int)list`, sublist_prefix_zero));
+    thm bf2 = rewrite_rule(THM_LIST(sym_rule(undef_char_array_def),
+                                     sym_rule(char_array_vals_def), sz0), bf);
+    apply_entailment_st(bf2);
+
+    thm h_00 = int_arith_rule(`0i <= (0i:int)`);
+    thm h_0n = assume_rule(`0i <= (n__pre:int)`);
+    thm h_ilen = assume_rule(`ilength (vs:(int)list) == (n__pre:int)`);
+    thm div0 = spec_rule(`0i:int`, spec_rule(`vs:(int)list`, spec_rule(`n__pre:int`,
+                 spec_rule(`Tchar`, spec_rule(`src__pre:addr`, get_theorem_by_name("array_at_divide"))))));
+    thm div0_2 = mp_rule(mp_rule(mp_rule(div0, h_00), h_0n), h_ilen);
+    thm div0_3 = rewrite_rule(THM_LIST(sym_rule(char_array_vals_def)), div0_2);
+    apply_entailment_st(eq2ent(div0_3));
+  )]];
+
+  while (i < n)
+      [[tc::invariant(`exists iv.
+          data_at i__addr Tuint iv **
+          data_at n__addr Tuint n__pre **
+          data_at dst__addr Tptr dst__pre **
+          data_at src__addr Tptr src__pre **
+          char_array_vals dst__pre iv (sublist 0i iv vs) **
+          undef_char_array (dst__pre + iv * sizeof Tchar) (n__pre - iv) **
+          char_array_vals src__pre iv (sublist 0i iv vs) **
+          char_array_vals (src__pre + iv * sizeof Tchar) (n__pre - iv) (sublist iv n__pre vs) **
+          fact(0i <= n__pre) ** fact(n__pre <= 4294967295i) ** fact(ilength vs == n__pre) **
+          fact(0i <= iv) ** fact(iv <= n__pre)`)]]
+  {
+    [[tc::proof(
+      thm orc = spec_rule(`iv:int`, spec_rule(`vs:(int)list`,
+                  spec_rule(`n__pre:int`, spec_rule(`src__pre:addr`, open_read_cell))));
+      apply_entailment_st(orc);
+
+      thm of = spec_rule(`iv:int`, spec_rule(`n__pre:int`,
+                 spec_rule(`Tchar`, spec_rule(`dst__pre:addr`, open_fill_cell))));
+      thm of2 = rewrite_rule(THM_LIST(sym_rule(undef_char_array_def)), of);
+      apply_entailment_st(of2);
+    )]];
+    char v = *((char *)src + i);
+    *((char *)dst + i) = v;
+    [[tc::proof(
+      thm h_iv_lt_n = assume_rule(`(iv:int) < (n__pre:int)`);
+      thm h_ilen_eq = assume_rule(`ilength (vs:(int)list) == (n__pre:int)`);
+      thm h_iv_lt_ilen = mp_rule(mp_rule(int_arith_rule(
+          `(iv:int) < (n__pre:int) ==> ilength (vs:(int)list) == n__pre ==> iv < ilength vs`),
+          h_iv_lt_n), h_ilen_eq);
+
+      thm cfd = spec_rule(`inth (iv:int) (vs:(int)list)`, spec_rule(`sublist 0i (iv:int) (vs:(int)list)`,
+                  spec_rule(`iv:int`, spec_rule(`Tchar`, spec_rule(`dst__pre:addr`, close_fill_cell)))));
+      thm cfd2 = rewrite_rule(THM_LIST(sym_rule(char_array_vals_def)), cfd);
+      thm snoc_d = sym_rule(mp_rule(mp_rule(spec_rule(`vs:(int)list`, spec_rule(`iv:int`, sublist_prefix_snoc)),
+                     h_iv_lt_ilen), assume_rule(`0i <= (iv:int)`)));
+      thm cfd3 = rewrite_rule(THM_LIST(snoc_d), cfd2);
+      apply_entailment_st(cfd3);
+
+      thm cfs = spec_rule(`inth (iv:int) (vs:(int)list)`, spec_rule(`sublist 0i (iv:int) (vs:(int)list)`,
+                  spec_rule(`iv:int`, spec_rule(`Tchar`, spec_rule(`src__pre:addr`, close_fill_cell)))));
+      thm cfs2 = rewrite_rule(THM_LIST(sym_rule(char_array_vals_def)), cfs);
+      thm snoc_s = sym_rule(mp_rule(mp_rule(spec_rule(`vs:(int)list`, spec_rule(`iv:int`, sublist_prefix_snoc)),
+                     h_iv_lt_ilen), assume_rule(`0i <= (iv:int)`)));
+      thm cfs3 = rewrite_rule(THM_LIST(snoc_s), cfs2);
+      apply_entailment_st(cfs3);
+    )]];
+    i = i + 2;
+  }
+
+  [[tc::proof(
+    thm h1 = assume_rule(`(iv:int) <= (n__pre:int)`);
+    thm h2 = assume_rule(`(iv:int) >= (n__pre:int)`);
+    thm iv_eq_n = mp_rule(mp_rule(int_arith_rule(
+        `(iv:int) <= n__pre ==> iv >= n__pre ==> iv == n__pre`), h1), h2);
+
+    thm ff = spec_rule(`sublist 0i (iv:int) (vs:(int)list)`, spec_rule(`iv:int`,
+               spec_rule(`n__pre:int`, spec_rule(`Tchar`, spec_rule(`dst__pre:addr`, finish_fill)))));
+    thm ff2 = rewrite_rule(THM_LIST(sym_rule(char_array_vals_def), sym_rule(undef_char_array_def)), ff);
+    apply_entailment_st(ff2);
+
+    thm dst_content_eq = apply_conversion(rewrite_conv(THM_LIST(iv_eq_n)),
+        `char_array_vals dst__pre n__pre (sublist 0i (iv:int) (vs:(int)list))`);
+    apply_entailment_st(eq2ent(dst_content_eq));
+
+    thm h_full = assume_rule(`ilength (vs:(int)list) == (n__pre:int)`);
+    thm sublist_full_dst = mp_rule(spec_rule(`n__pre:int`, spec_rule(`vs:(int)list`, sublist_prefix_full)), h_full);
+    thm dst_final_eq = apply_conversion(rewrite_conv(THM_LIST(sublist_full_dst)),
+        `char_array_vals dst__pre n__pre (sublist 0i n__pre (vs:(int)list))`);
+    apply_entailment_st(eq2ent(dst_final_eq));
+
+    thm h_i0 = assume_rule(`0i <= (iv:int)`);
+    thm h_in = assume_rule(`(iv:int) <= (n__pre:int)`);
+    thm h_ilen2 = assume_rule(`ilength (vs:(int)list) == (n__pre:int)`);
+    thm divs = spec_rule(`iv:int`, spec_rule(`vs:(int)list`, spec_rule(`n__pre:int`,
+                 spec_rule(`Tchar`, spec_rule(`src__pre:addr`, get_theorem_by_name("array_at_divide"))))));
+    thm divs2 = mp_rule(mp_rule(mp_rule(divs, h_i0), h_in), h_ilen2);
+    thm divs3 = rewrite_rule(THM_LIST(sym_rule(char_array_vals_def)), divs2);
+    apply_entailment_st(eq2ent(sym_rule(divs3)));
+  )]];
+}

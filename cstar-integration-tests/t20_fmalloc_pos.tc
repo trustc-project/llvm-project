@@ -1,0 +1,849 @@
+// verify_all: expect-vcs=0
+#include "userlib_v1/common.th"
+#include "operational/proof_patterns.th"
+
+[[tc::global(
+int _e_ilength = cst_add_const_to_header(`ilength:(A)list->int`);
+)]];
+
+struct fblock {
+  struct fblock *next;
+  int payload;
+};
+
+[[tc::global(
+static int _Tfblock = (new_const("Tfblock", get_struct_name_type()), 0);
+static int _Fnext = (new_const("Fnext", get_field_type()), 0);
+static int _Fpayload = (new_const("Fpayload", get_field_type()), 0);
+
+thm alen_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(alen ([]:(addr)list) = 0i) &&
+     (alen (CONS (a_:addr) (rest_:(addr)list)) = 1i + alen rest_)`);
+int _e_alen = cst_add_const_to_header(`alen`);
+)]];
+
+[[tc::function(
+thm mk_alen_nonneg(void) {
+  gnode root = gnode_new_with_ccl(`!l. 0i <= alen (l:(addr)list)`);
+  gnode_list cs = INDUCT_TAC(root, `l:(addr)list`);
+  thm base_eq = conjunct1_rule(alen_def);
+  ACCEPT_TAC(cs[0], mp_rule(int_arith_rule(`alen([]:(addr)list)==0i ==> 0i<=alen []`), base_eq));
+  thm hstep = assume_rule(`0i<=alen (a1:(addr)list)`);
+  thm step_eq = apply_conversion(rewrite_conv(THM_LIST(conjunct2_rule(alen_def))),
+      `alen ((a0:addr)::(a1:(addr)list))`);
+  thm step_final = rewrite_rule(THM_LIST(sym_rule(step_eq)),
+      mp_rule(int_arith_rule(`0i<=(alen (a1:(addr)list)) ==> 0i<=1i+alen a1`), hstep));
+  ACCEPT_TAC(cs[1], step_final);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm alen_nonneg_rule = mk_alen_nonneg();
+
+thm free_list_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(free_list (p_:addr) ([]:(addr)list) = fact(p_ == 0i)) &&
+     (free_list (p_:addr) (CONS (a_:addr) (rest_:(addr)list)) =
+        exists q_. fact(p_==a_) ** fact(~(p_ == 0i)) **
+                  data_at (field_addr p_ Tfblock Fnext) Tptr q_ **
+                  undef_data_at (field_addr p_ Tfblock Fpayload) Tint **
+                  free_list q_ rest_)`);
+int _e_free_list = cst_add_const_to_header(`free_list`);
+)]];
+
+[[tc::function(
+thm mk_free_list_unfold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ toks_. ~(p_==0i) ==>
+         (free_list p_ toks_ |--
+            exists a_ rest_ q_.
+              fact(toks_ == a_::rest_) ** fact(p_==a_) **
+              data_at (field_addr p_ Tfblock Fnext) Tptr q_ **
+              undef_data_at (field_addr p_ Tfblock Fpayload) Tint **
+              free_list q_ rest_)`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "toks_");
+  gnode g2 = DISCH_TAC(g1, "Hne");
+  gnode sl = SL_MODE(g2, "H")[0];
+  gnode_list cs = CASES_TAC(sl, `toks_:(addr)list`, "Hl");
+  gnode nilb = CONV_WITH_ASMP_SLTAC(cs[0], rewrite_conv, THM_LIST(free_list_def));
+  gnode consb = CONV_WITH_ASMP_SLTAC(cs[1], rewrite_conv, THM_LIST(free_list_def));
+  CONTR_SLTAC(nilb, "H");
+  gnode consb2 = HANT_EXISTS_SLTAC(consb, "H", "qw_");
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(consb2);
+  gnode wit = LIST_EXISTS_SLTAC(dd[0], TERM_LIST(`a0:addr`, `a1:(addr)list`, `qw_:addr`));
+  gnode wit2 = HCON_CONV_SLTAC(wit, rewrite_conv(THM_LIST()));
+  AUTO_FRAME_SLTAC(wit2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm free_list_unfold_rule = mk_free_list_unfold();
+)]];
+
+[[tc::function(
+thm mk_free_list_fold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ a_ rest_ q_. p_==a_ ==> ~(p_==0i) ==>
+         (data_at (field_addr p_ Tfblock Fnext) Tptr q_ **
+          undef_data_at (field_addr p_ Tfblock Fpayload) Tint **
+          free_list q_ rest_
+          |-- free_list p_ (a_::rest_))`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "a_");
+  gnode g2 = GEN_TAC(g1, "rest_");
+  gnode g3 = GEN_TAC(g2, "q_");
+  gnode g4 = DISCH_TAC(g3, "Heq");
+  gnode g5 = DISCH_TAC(g4, "Hne");
+  gnode_list sl = SL_MODE(g5, "Hn * Hp * Hs");
+  gnode consq = HCON_CONV_SLTAC(sl[0], rewrite_conv(THM_LIST(free_list_def)));
+  gnode consq2 = EXISTS_SLTAC(consq, `q_:addr`);
+  gnode_list pp = PURE_SLTAC(consq2);
+  ACCEPT_TAC(pp[0], assume_rule(`(p_:addr) == a_`));
+  ACCEPT_TAC(pp[1], assume_rule(`~((p_:addr) == 0i)`));
+  AUTO_FRAME_SLTAC(pp[2]);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm free_list_fold_rule = mk_free_list_fold();
+)]];
+
+[[tc::function(
+thm mk_free_list_null(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ toks_. p_==0i ==> (free_list p_ toks_ |-- free_list p_ toks_ ** fact(toks_==([]:(addr)list)))`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "toks_");
+  gnode g2 = DISCH_TAC(g1, "Hp0");
+  gnode sl = SL_MODE(g2, "H")[0];
+  gnode_list cs = CASES_TAC(sl, `toks_:(addr)list`, "Hl");
+  gnode nilb = CONV_WITH_ASMP_SLTAC(cs[0], rewrite_conv, THM_LIST(free_list_def));
+  gnode consb = CONV_WITH_ASMP_SLTAC(cs[1], rewrite_conv, THM_LIST(free_list_def));
+  AUTO_FRAME_SLTAC(nilb);
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(consb);
+  CONTR_SLTAC(dd[0], "H_0");
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm free_list_null_rule = mk_free_list_null();
+)]];
+
+[[tc::function(
+thm mk_free_list_nil_intro(void) {
+  gnode root = gnode_new_with_ccl(`emp |-- free_list 0i ([]:(addr)list)`);
+  gnode g = SL_MODE(root, "H")[0];
+  gnode g2 = CONV_WITH_ASMP_SLTAC(g, rewrite_conv, THM_LIST(free_list_def, sl_fact_true_emp()));
+  EMP_SLTAC(g2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm free_list_nil_intro_rule = mk_free_list_nil_intro();
+
+thm pending_def = new_rec_definition(get_theorem_by_name("list_RECURSION"),
+    `(pending (p_:addr) ([]:(int)list) = (emp:hprop)) &&
+     (pending (p_:addr) (CONS (h_:int) (t_:(int)list)) =
+        exists u_:int.
+        undef_data_at (field_addr p_ Tfblock Fnext) Tptr **
+        undef_data_at (field_addr p_ Tfblock Fpayload) Tint **
+        pending (p_ + 16i * sizeof Tchar) t_)`);
+int _e_pending = cst_add_const_to_header(`pending`);
+)]];
+
+[[tc::function(
+thm mk_pending_unfold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!p_ ph_. ~(ph_==([]:(int)list)) ==>
+         (pending p_ ph_ |--
+            exists h_ t_. fact(ph_==h_::t_) **
+              undef_data_at (field_addr p_ Tfblock Fnext) Tptr **
+              undef_data_at (field_addr p_ Tfblock Fpayload) Tint **
+              pending (p_+16i*sizeof Tchar) t_)`);
+  gnode g0 = GEN_TAC(root, "p_");
+  gnode g1 = GEN_TAC(g0, "ph_");
+  gnode g2 = DISCH_TAC(g1, "Hne");
+  gnode sl = SL_MODE(g2, "H")[0];
+  thm hne_thm = assume_rule(`~((ph_:(int)list)==([]:(int)list))`);
+  thm heq = mp_rule(ispec_rule(`ph_:(int)list`, get_theorem_by_name("CONS_HD_TL")), hne_thm);
+  gnode sl2 = CONV_WITH_ASMP_SLTAC(sl, once_rewrite_conv, THM_LIST(heq));
+  gnode consb = CONV_WITH_ASMP_SLTAC(sl2, rewrite_conv, THM_LIST(pending_def));
+  gnode consb2 = HANT_EXISTS_SLTAC(consb, "H", "uw_");
+  gnode_list dd = AUTO_HANT_DESTRUCT_SLTAC(consb2);
+  gnode wit = LIST_EXISTS_SLTAC(dd[0],
+      TERM_LIST(`HD (ph_:(int)list)`, `TL (ph_:(int)list)`));
+  gnode wit2 = HCON_CONV_SLTAC(wit, rewrite_conv(THM_LIST()));
+  AUTO_FRAME_SLTAC(wit2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm pending_unfold_rule = mk_pending_unfold();
+
+thm fmalloc_token_def = new_fun_definition(
+    `fmalloc_token (base_:addr) (total_:int) (p_:addr) : bool =
+       (exists i_. 0i<=i_ /\ i_<total_ /\ p_==base_+(i_*16i)*sizeof Tchar)`);
+int _e_fmalloc_token = cst_add_const_to_header(`fmalloc_token`);
+)]];
+
+struct fmalloc_state {
+  struct fblock *head;
+};
+
+[[tc::global(
+static int _Tfmalloc_state = (new_const("Tfmalloc_state", get_struct_name_type()), 0);
+static int _Fhead = (new_const("Fhead", get_field_type()), 0);
+
+int _e_MEM = cst_add_const_to_header(`MEM:addr->(addr)list->bool`);
+thm fmalloc_st_def = new_fun_definition(
+    `fmalloc_st (st_:addr) (base_:addr) (total_:int) (n_:int) : hprop =
+       exists h_ toks_.
+         data_at (field_addr st_ Tfmalloc_state Fhead) Tptr h_ **
+         free_list h_ toks_ **
+         fact(n_==alen toks_) ** fact(0i<=n_) ** fact(base_>0i) **
+         fact(!a_. (MEM a_ toks_ <=> true) ==> (fmalloc_token base_ total_ a_ <=> true))`);
+int _e_fmalloc_st = cst_add_const_to_header(`fmalloc_st`);
+)]];
+
+[[tc::function(
+thm mk_fmalloc_st_unfold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!st_ base_ total_ n_.
+         fmalloc_st st_ base_ total_ n_ |--
+         exists h_ toks_.
+           data_at (field_addr st_ Tfmalloc_state Fhead) Tptr h_ **
+           free_list h_ toks_ **
+           fact(n_==alen toks_) ** fact(0i<=n_) ** fact(base_>0i) **
+           fact(!a_. (MEM a_ toks_ <=> true) ==> (fmalloc_token base_ total_ a_ <=> true))`);
+  gnode g0 = GEN_TAC(root, "st_");
+  gnode g1 = GEN_TAC(g0, "base_");
+  gnode g2 = GEN_TAC(g1, "total_");
+  gnode g3 = GEN_TAC(g2, "n_");
+  gnode g4 = SL_MODE(g3, "H")[0];
+  gnode g5 = CONV_SLTAC(g4, pure_rewrite_conv(THM_LIST(fmalloc_st_def)));
+  AUTO_FRAME_SLTAC(g5);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fmalloc_st_unfold_rule = mk_fmalloc_st_unfold();
+)]];
+
+[[tc::function(
+thm mk_fmalloc_st_fold(void) {
+  gnode root = gnode_new_with_ccl(
+      `!st_ base_ total_ n_ h_ toks_.
+         (data_at (field_addr st_ Tfmalloc_state Fhead) Tptr h_ **
+          free_list h_ toks_ **
+          fact(n_==alen toks_) ** fact(0i<=n_) ** fact(base_>0i) **
+          fact(!a_. (MEM a_ toks_ <=> true) ==> (fmalloc_token base_ total_ a_ <=> true)))
+         |-- fmalloc_st st_ base_ total_ n_`);
+  gnode f0 = GEN_TAC(root, "st_");
+  gnode f1 = GEN_TAC(f0, "base_");
+  gnode f2 = GEN_TAC(f1, "total_");
+  gnode f3 = GEN_TAC(f2, "n_");
+  gnode f4 = GEN_TAC(f3, "h_");
+  gnode f5 = GEN_TAC(f4, "toks_");
+  gnode f6 = SL_MODE(f5, "H")[0];
+  gnode f7 = CONV_SLTAC(f6, pure_rewrite_conv(THM_LIST(fmalloc_st_def)));
+  gnode f8 = LIST_EXISTS_SLTAC(f7, TERM_LIST(`h_:addr`, `toks_:(addr)list`));
+  AUTO_FRAME_SLTAC(f8);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm fmalloc_st_fold_rule = mk_fmalloc_st_fold();
+
+thm fblock_raw_def = new_fun_definition(
+    `fblock_raw (p_:addr) : hprop =
+       (undef_data_at (field_addr p_ Tfblock Fnext) Tptr **
+        undef_data_at (field_addr p_ Tfblock Fpayload) Tint)`);
+int _e_fblock_raw = cst_add_const_to_header(`fblock_raw`);
+)]];
+
+[[tc::function(
+thm mk_block_step_eq(const term base, const term idx) {
+  return int_arith_rule(
+      `(${base:int} + (${idx:int} * 16i) * sizeof Tchar) + 16i * sizeof Tchar ==
+       ${base:int} + ((${idx:int} + 1i) * 16i) * sizeof Tchar`);
+}
+)]];
+
+[[tc::function(
+thm mk_ilength_zero_nil(void) {
+  thm case_ph = ispecl_rule(TERM_LIST(`ph_:(int)list`), get_theorem_by_name("list_CASES"));
+  gnode root = gnode_new_with_ccl(
+      `ilength (ph_:(int)list)==0i ==> ph_==([]:(int)list)`);
+  gnode g0 = DISCH_TAC(root, "Hilen");
+  gnode_list branches = DISJ_CASES_TAC(g0, case_ph, "Hcase");
+  ACCEPT_TAC(branches[0], assume_rule(`(ph_:(int)list)==([]:(int)list)`));
+  gnode rg1 = ASMP_EXISTS_TAC(branches[1], "Hcase", "h_w");
+  gnode rg2 = ASMP_EXISTS_TAC(rg1, "Hcase", "t_w");
+  thm hilen = assume_rule(`ilength (ph_:(int)list)==0i`);
+  thm hcons = assume_rule(`(ph_:(int)list)==(h_w:int)::(t_w:(int)list)`);
+  thm hilen2 = rewrite_rule(THM_LIST(hcons), hilen);
+  thm ilencons = conjunct2_rule(get_theorem_by_name("ILENGTH_DEF"));
+  thm hilen3 = apply_conversion(rewrite_conv(THM_LIST(ilencons)), `ilength ((h_w:int)::(t_w:(int)list))`);
+  thm hilen4 = rewrite_rule(THM_LIST(hilen3), hilen2);
+  thm nonneg = ispecl_rule(TERM_LIST(`t_w:(int)list`), get_theorem_by_name("ILENGTH_NONNEG"));
+  thm hfalse = mp_rule(int_arith_rule(
+      `1i + ilength (t_w:(int)list) == 0i ==> 0i <= ilength t_w ==> false`), hilen4);
+  thm hfalse2 = mp_rule(hfalse, nonneg);
+  CONTR_TAC(rg2, hfalse2);
+  return gnode_prove(root);
+}
+)]];
+
+[[tc::global(
+thm ilength_zero_nil_rule = mk_ilength_zero_nil();
+
+int _sentinel_predicates_ok = 0;
+)]];
+
+_Unsafe void fmalloc_init(struct fmalloc_state *st, char *mem, int n_blocks)
+    [[tc::requires(
+        `undef_data_at (field_addr st Tfmalloc_state Fhead) Tptr **
+         (exists ph_. pending mem ph_ ** fact(ilength ph_==n_blocks)) **
+         fact(mem > 0i) ** fact(0i <= n_blocks) ** fact(n_blocks*16i<=2147483647i)`)]]
+    [[tc::ensures(`fmalloc_st st mem n_blocks n_blocks`)]]
+{
+  struct fblock *head = 0;
+  int i = 0;
+  [[tc::proof(
+    apply_hconv_st(free_list_nil_intro_rule);
+    thm alen0 = conjunct1_rule(alen_def);
+    add_fact_st(alen0);
+    gnode vacroot = gnode_new_with_ccl(
+        `!a_. (MEM a_ ([]:(addr)list) <=> true) ==>
+              (fmalloc_token (mem__pre:addr) (n_blocks__pre:int) a_ <=> true)`);
+    gnode vg1 = GEN_TAC(vacroot, "a_");
+    gnode vg2 = DISCH_TAC(vg1, "Hmem");
+    thm hmem = assume_rule(`MEM (a_:addr) ([]:(addr)list) <=> true`);
+    thm mem_t = eqt_elim_rule(hmem);
+    thm mem_eq = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("MEM"))),
+        `MEM (a_:addr) ([]:(addr)list)`);
+    thm hfalse = eq_mp_rule(mem_eq, mem_t);
+    CONTR_TAC(vg2, hfalse);
+    add_fact_st(gnode_prove(vacroot));
+
+    thm est_addreq = int_arith_rule(`mem__pre + (0i*16i)*sizeof Tchar == (mem__pre:addr)`);
+    gnode est_r1 = gnode_new_with_ccl(
+        `pending (mem__pre:addr) (ph_:(int)list) |-- pending (mem__pre + (0i*16i)*sizeof Tchar) ph_`);
+    gnode est_h1 = SL_MODE(est_r1, "H")[0];
+    gnode est_g1 = HCON_CONV_SLTAC(est_h1, rewrite_conv(THM_LIST(est_addreq)));
+    AUTO_FRAME_SLTAC(est_g1);
+    thm est_pending = gnode_prove(est_r1);
+    apply_hconv_st(est_pending);
+
+    thm est_subeq = int_arith_rule(`(n_blocks__pre:int) - 0i == n_blocks__pre`);
+    gnode est_r2 = gnode_new_with_ccl(
+        `fact(ilength (ph_:(int)list)==n_blocks__pre) |-- fact(ilength ph_==n_blocks__pre-0i)`);
+    gnode est_h2 = SL_MODE(est_r2, "H")[0];
+    gnode est_g2 = HCON_CONV_SLTAC(est_h2, rewrite_conv(THM_LIST(est_subeq)));
+    AUTO_FRAME_SLTAC(est_g2);
+    thm est_ilen = gnode_prove(est_r2);
+    apply_hconv_st(est_ilen);
+  )]];
+  while (i < n_blocks)
+      [[tc::invariant(`exists iv headv toks_ ph_.
+          data_at i__addr Tint iv ** data_at head__addr Tptr headv **
+          data_at st__addr Tptr st__pre ** data_at mem__addr Tptr mem__pre **
+          data_at n_blocks__addr Tint n_blocks__pre **
+          undef_data_at (field_addr st__pre Tfmalloc_state Fhead) Tptr **
+          free_list headv toks_ ** fact(alen toks_==iv) **
+          fact(!a_. (MEM a_ toks_ <=> true) ==> (fmalloc_token mem__pre n_blocks__pre a_ <=> true)) **
+          pending (mem__pre + (iv*16i)*sizeof Tchar) ph_ **
+          fact(ilength ph_==n_blocks__pre-iv) **
+          fact(0i<=iv) ** fact(iv<=n_blocks__pre) **
+          fact(mem__pre>0i) ** fact(0i<=n_blocks__pre) ** fact(n_blocks__pre*16i<=2147483647i)`)]]
+  {
+    struct fblock *blk = (struct fblock *)((char *)mem + i * 16);
+    [[tc::proof(
+      thm hiv = assume_rule(`(iv:int) < n_blocks__pre`);
+      thm hlen = assume_rule(`ilength (ph_:(int)list) == n_blocks__pre - iv`);
+      thm hpos = int_arith_rule(
+          `(iv:int) < n_blocks__pre ==> ilength (ph_:(int)list) == n_blocks__pre - iv ==>
+           ilength (ph_:(int)list) > 0i`);
+      thm hpos2 = mp_rule(mp_rule(hpos, hiv), hlen);
+      thm heqnil = assume_rule(`(ph_:(int)list) == ([]:(int)list)`);
+      thm hpos3 = rewrite_rule(THM_LIST(heqnil), hpos2);
+      gnode ilen0root = gnode_new_with_ccl(`ilength ([]:(int)list) == 0i`);
+      gnode ilen0g = CONV_TAC(ilen0root, rewrite_conv(THM_LIST(get_theorem_by_name("ILENGTH_DEF"))));
+      thm ilen0 = gnode_prove(ilen0root);
+      thm hpos4 = rewrite_rule(THM_LIST(ilen0), hpos3);
+      thm hfalse = mp_rule(int_arith_rule(`(0i:int) > 0i ==> false`), hpos4);
+      thm hne_raw = disch_rule(`(ph_:(int)list) == ([]:(int)list)`, hfalse);
+      thm not_eq = apply_conversion(once_rewrite_conv(THM_LIST(get_theorem_by_name("NOT_DEF"))),
+          `~((ph_:(int)list)==([]:(int)list))`);
+      thm not_eq2 = beta_rule(not_eq);
+      thm hne = eq_mp_rule(sym_rule(not_eq2), hne_raw);
+      term cur_addr = `mem__pre + (iv*16i)*sizeof Tchar`;
+      thm unf = ispecl_rule(TERM_LIST(cur_addr, `ph_:(int)list`), pending_unfold_rule);
+      thm unf2 = mp_rule(unf, hne);
+      apply_hconv_st(unf2);
+    )]];
+    blk->next = head;
+    head = blk;
+    i = i + 1;
+    [[tc::proof(
+      term cur_addr2 = `mem__pre + (iv*16i)*sizeof Tchar`;
+      thm hmem0 = assume_rule(`mem__pre>0i`);
+      thm hivpos = assume_rule(`0i<=iv`);
+      thm sztchar1 = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("sizeof_def"))), `sizeof Tchar`);
+      thm hblknz_folded = int_arith_rule(
+          `mem__pre>0i ==> 0i<=iv ==> ~((mem__pre+(iv*16i)*1i)==0i)`);
+      thm hblknz_folded2 = mp_rule(mp_rule(hblknz_folded, hmem0), hivpos);
+      thm hblknz = rewrite_rule(THM_LIST(sym_rule(sztchar1)), hblknz_folded2);
+      thm foldrule = ispecl_rule(
+          TERM_LIST(cur_addr2, cur_addr2, `toks_:(addr)list`, `headv:addr`),
+          free_list_fold_rule);
+      thm fold2 = mp_rule(mp_rule(foldrule, refl_rule(cur_addr2)), hblknz);
+      apply_hconv_st(fold2);
+
+      thm halen = assume_rule(`alen (toks_:(addr)list) == iv`);
+      thm alen_cons = apply_conversion(rewrite_conv(THM_LIST(conjunct2_rule(alen_def))),
+          `alen (${cur_addr2:addr} :: (toks_:(addr)list))`);
+      thm alen_cons2 = rewrite_rule(THM_LIST(halen), alen_cons);
+      thm alen_final = int_arith_rule(`alen (${cur_addr2:addr}::(toks_:(addr)list)) == 1i+iv ==>
+                                       alen (${cur_addr2:addr}::(toks_:(addr)list)) == iv+1i`);
+      thm alen_new = mp_rule(alen_final, alen_cons2);
+      add_fact_st(alen_new);
+
+      thm hivrange1 = assume_rule(`0i<=iv`);
+      thm hivrange2 = assume_rule(`(iv:int) < n_blocks__pre`);
+      thm hold_tok = assume_rule(
+          `!a_. (MEM a_ (toks_:(addr)list) <=> true) ==> (fmalloc_token mem__pre n_blocks__pre a_ <=> true)`);
+      gnode mroot = gnode_new_with_ccl(
+          `0i<=iv ==> iv<n_blocks__pre ==>
+           (!a_. (MEM a_ (toks_:(addr)list) <=> true) ==> (fmalloc_token mem__pre n_blocks__pre a_ <=> true)) ==>
+           !a_. (MEM a_ (${cur_addr2:addr}::(toks_:(addr)list)) <=> true) ==>
+                (fmalloc_token mem__pre n_blocks__pre a_ <=> true)`);
+      gnode mA = DISCH_TAC(mroot, "H0");
+      gnode mB = DISCH_TAC(mA, "H1");
+      gnode mC = DISCH_TAC(mB, "Hold");
+      gnode m1 = GEN_TAC(mC, "a_");
+      gnode m2 = DISCH_TAC(m1, "Hm");
+      thm hm_eq = assume_rule(`MEM (a_:addr) (${cur_addr2:addr}::(toks_:(addr)list)) <=> true`);
+      thm hm_t = eqt_elim_rule(hm_eq);
+      thm mem_cons_eq = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("MEM"))),
+          `MEM (a_:addr) (${cur_addr2:addr}::(toks_:(addr)list))`);
+      thm hor = eq_mp_rule(mem_cons_eq, hm_t);
+      gnode_list mcs = DISJ_CASES_TAC(m2, hor, "Hcase");
+      thm hcase0 = assume_rule(`(a_:addr) == ${cur_addr2:addr}`);
+      thm h0match = assume_rule(`0i<=iv`);
+      thm h1match = assume_rule(`(iv:int)<n_blocks__pre`);
+      gnode ftokroot = gnode_new_with_ccl(
+          `0i<=iv ==> iv<n_blocks__pre ==>
+           fmalloc_token (mem__pre:addr) (n_blocks__pre:int) ${cur_addr2:addr}`);
+      gnode ftok0a = DISCH_TAC(ftokroot, "H0");
+      gnode ftok0b = DISCH_TAC(ftok0a, "H1");
+      gnode ftok1 = CONV_TAC(ftok0b, rewrite_conv(THM_LIST(fmalloc_token_def)));
+      gnode ftok2 = EXISTS_TAC(ftok1, `iv:int`);
+      thm conj_body = int_arith_rule(`0i<=iv ==> iv<n_blocks__pre ==>
+          0i<=iv /\ iv<n_blocks__pre /\ ${cur_addr2:addr}==${cur_addr2:addr}`);
+      thm conj_h0 = assume_rule(`0i<=iv`);
+      thm conj_h1 = assume_rule(`(iv:int)<n_blocks__pre`);
+      thm conj_body2 = mp_rule(mp_rule(conj_body, conj_h0), conj_h1);
+      ACCEPT_TAC(ftok2, conj_body2);
+      thm ftok_proof_impl = gnode_prove(ftokroot);
+      thm ftok_proof = mp_rule(mp_rule(ftok_proof_impl, h0match), h1match);
+      thm ftok_proof2 = rewrite_rule(THM_LIST(sym_rule(hcase0)), ftok_proof);
+      thm ftok_true0 = eqt_intro_rule(ftok_proof2);
+      ACCEPT_TAC(mcs[0], ftok_true0);
+      thm hold_match = assume_rule(
+          `!a_. (MEM a_ (toks_:(addr)list) <=> true) ==> (fmalloc_token mem__pre n_blocks__pre a_ <=> true)`);
+      thm hcase1 = assume_rule(`MEM (a_:addr) (toks_:(addr)list)`);
+      thm hcase1t = eqt_intro_rule(hcase1);
+      ACCEPT_TAC(mcs[1], mp_rule(ispec_rule(`a_:addr`, hold_match), hcase1t));
+      thm mem_tok_new_impl = gnode_prove(mroot);
+      thm mem_tok_new = mp_rule(mp_rule(mp_rule(mem_tok_new_impl, hivrange1), hivrange2), hold_tok);
+      add_fact_st(mem_tok_new);
+
+      thm hphdef = assume_rule(`(ph_:(int)list) == (h_:int)::(t_:(int)list)`);
+      thm hilenph = assume_rule(`ilength (ph_:(int)list) == n_blocks__pre - iv`);
+      thm ilen_cons = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("ILENGTH_DEF"))),
+          `ilength ((h_:int)::(t_:(int)list))`);
+      thm ilen_ph2 = rewrite_rule(THM_LIST(sym_rule(hphdef)), ilen_cons);
+      thm ilen_t_rule = int_arith_rule(
+          `ilength (ph_:(int)list) == 1i+ilength (t_:(int)list) ==>
+           ilength (ph_:(int)list) == n_blocks__pre-iv ==>
+           ilength (t_:(int)list) == n_blocks__pre-(iv+1i)`);
+      thm ilen_t_final = mp_rule(mp_rule(ilen_t_rule, ilen_ph2), hilenph);
+      add_fact_st(ilen_t_final);
+
+      thm stepeq = mk_block_step_eq(`mem__pre:addr`, `iv:int`);
+      rewrite_st(THM_LIST(stepeq));
+
+      thm hivpos3 = assume_rule(`0i<=iv`);
+      thm hivlt3 = assume_rule(`(iv:int)<n_blocks__pre`);
+      thm range_rule = int_arith_rule(
+          `0i<=iv ==> iv<n_blocks__pre ==> 0i<=iv+1i /\ iv+1i<=n_blocks__pre`);
+      thm range_new = mp_rule(mp_rule(range_rule, hivpos3), hivlt3);
+      add_conjuncts_st(range_new);
+    )]];
+  }
+  st->head = head;
+  [[tc::proof(
+    thm fin_hivge = assume_rule(`(iv:int)>=n_blocks__pre`);
+    thm fin_hivle = assume_rule(`(iv:int)<=n_blocks__pre`);
+    thm fin_hiveq_rule = int_arith_rule(`(iv:int)>=n_blocks__pre ==> iv<=n_blocks__pre ==> iv==n_blocks__pre`);
+    thm fin_hiveq = mp_rule(mp_rule(fin_hiveq_rule, fin_hivge), fin_hivle);
+    thm fin_halen2 = assume_rule(`alen (toks_:(addr)list) == iv`);
+    thm fin_halen_final = rewrite_rule(THM_LIST(fin_hiveq), fin_halen2);
+    add_fact_st(sym_rule(fin_halen_final));
+
+    gnode fin_root = gnode_new_with_ccl(
+        `data_at (field_addr st__pre Tfmalloc_state Fhead) Tptr headv **
+         free_list headv (toks_:(addr)list) **
+         fact(n_blocks__pre==alen toks_) ** fact(0i<=n_blocks__pre) ** fact(mem__pre>0i) **
+         fact(!a_. (MEM a_ toks_<=>true) ==> (fmalloc_token mem__pre n_blocks__pre a_<=>true))
+         |-- fmalloc_st st__pre mem__pre n_blocks__pre n_blocks__pre`);
+    gnode fin_g0 = SL_MODE(fin_root, "H")[0];
+    gnode fin_g1 = HCON_CONV_SLTAC(fin_g0, pure_rewrite_conv(THM_LIST(fmalloc_st_def)));
+    gnode fin_g2 = LIST_EXISTS_SLTAC(fin_g1, TERM_LIST(`headv:addr`, `toks_:(addr)list`));
+    AUTO_FRAME_SLTAC(fin_g2);
+    thm fin_lemma = gnode_prove(fin_root);
+    apply_hconv_st(fin_lemma);
+
+    thm fin_hilenph = assume_rule(`ilength (ph_:(int)list)==n_blocks__pre-iv`);
+    thm fin_hilenph2 = rewrite_rule(THM_LIST(fin_hiveq), fin_hilenph);
+    thm fin_subeq2 = int_arith_rule(`(n_blocks__pre:int)-n_blocks__pre==0i`);
+    thm fin_hilen0 = rewrite_rule(THM_LIST(fin_subeq2), fin_hilenph2);
+    thm fin_phnil = mp_rule(ilength_zero_nil_rule, fin_hilen0);
+
+    gnode fin_r2 = gnode_new_with_ccl(
+        `(ph_:(int)list)==[] ==>
+         (pending (mem__pre+(iv*16i)*sizeof Tchar) (ph_:(int)list) |-- emp)`);
+    gnode fin_d2 = DISCH_TAC(fin_r2, "Hnil");
+    gnode fin_h3 = SL_MODE(fin_d2, "H")[0];
+    thm hnil_asm = assume_rule(`(ph_:(int)list)==[]`);
+    gnode fin_g3 = CONV_SLTAC(fin_h3, rewrite_conv(THM_LIST(hnil_asm, conjunct1_rule(pending_def))));
+    AUTO_FRAME_SLTAC(fin_g3);
+    thm fin_pending_impl = gnode_prove(fin_r2);
+    thm fin_pending_emp = mp_rule(fin_pending_impl, fin_phnil);
+    apply_hconv_st(fin_pending_emp);
+  )]];
+}
+
+_Unsafe int fmalloc_has_space(struct fmalloc_state *st)
+    [[tc::params(`base:addr`, `total:int`, `n:int`)]]
+    [[tc::requires(`fmalloc_st st base total n`)]]
+    [[tc::ensures(
+        `(fact(__return==1i) ** fact(n>0i) ** fmalloc_st st base total n) ||
+         (fact(__return==0i) ** fact(n==0i) ** fmalloc_st st base total n)`)]]
+{
+  [[tc::proof(
+    thm unf = ispecl_rule(TERM_LIST(`st__pre:addr`, `base:addr`, `total:int`, `n:int`),
+        fmalloc_st_unfold_rule);
+    apply_hconv_st(unf);
+  )]];
+  struct fblock *head = st->head;
+  if (head == 0) {
+    [[tc::proof(
+      thm hz = assume_rule(`(h_:addr)==0i`);
+      thm nullrule = ispecl_rule(TERM_LIST(`h_:addr`, `toks_:(addr)list`), free_list_null_rule);
+      thm nullfact_ent = mp_rule(nullrule, hz);
+      apply_hconv_st(nullfact_ent);
+      thm htoksnil = assume_rule(`(toks_:(addr)list)==([]:(addr)list)`);
+      thm halenn = assume_rule(`(n:int)==alen (toks_:(addr)list)`);
+      thm halenn2 = rewrite_rule(THM_LIST(htoksnil), halenn);
+      thm halenn3 = rewrite_rule(THM_LIST(conjunct1_rule(alen_def)), halenn2);
+      add_fact_st(halenn3);
+
+      thm foldr = ispecl_rule(
+          TERM_LIST(`st__pre:addr`, `base:addr`, `total:int`, `n:int`, `h_:addr`, `toks_:(addr)list`),
+          fmalloc_st_fold_rule);
+      apply_hconv_st(foldr);
+    )]];
+    return 0;
+  } else {
+    [[tc::proof(
+      thm hnz = assume_rule(`~((h_:addr)==0i)`);
+      thm unfoldr = ispecl_rule(TERM_LIST(`h_:addr`, `toks_:(addr)list`), free_list_unfold_rule);
+      thm unfoldr2 = mp_rule(unfoldr, hnz);
+      apply_hconv_st(unfoldr2);
+
+      thm htoksc = assume_rule(`(toks_:(addr)list)==(a_:addr)::(rest_:(addr)list)`);
+      thm halenn = assume_rule(`(n:int)==alen (toks_:(addr)list)`);
+      thm halenn2 = rewrite_rule(THM_LIST(htoksc), halenn);
+      thm alencons = apply_conversion(rewrite_conv(THM_LIST(conjunct2_rule(alen_def))),
+          `alen ((a_:addr)::(rest_:(addr)list))`);
+      thm halenn3 = rewrite_rule(THM_LIST(alencons), halenn2);
+      thm nonneg = ispecl_rule(TERM_LIST(`rest_:(addr)list`), alen_nonneg_rule);
+      thm npos = mp_rule(int_arith_rule(
+          `(n:int)==1i+alen(rest_:(addr)list) ==> 0i<=alen rest_ ==> n>0i`), halenn3);
+      thm npos2 = mp_rule(npos, nonneg);
+      add_fact_st(npos2);
+
+      thm hpeq = assume_rule(`(h_:addr)==(a_:addr)`);
+      thm foldlist = ispecl_rule(
+          TERM_LIST(`h_:addr`, `a_:addr`, `rest_:(addr)list`, `q_:addr`), free_list_fold_rule);
+      thm foldlist2 = mp_rule(mp_rule(foldlist, hpeq), hnz);
+      apply_hconv_st(foldlist2);
+      rewrite_st(THM_LIST(sym_rule(htoksc)));
+
+      thm foldr2 = ispecl_rule(
+          TERM_LIST(`st__pre:addr`, `base:addr`, `total:int`, `n:int`, `h_:addr`, `toks_:(addr)list`),
+          fmalloc_st_fold_rule);
+      apply_hconv_st(foldr2);
+    )]];
+    return 1;
+  }
+}
+
+_Unsafe struct fblock *fmalloc(struct fmalloc_state *st)
+    [[tc::params(`base:addr`, `total:int`, `n:int`)]]
+    [[tc::requires(`fmalloc_st st base total n`)]]
+    [[tc::ensures(
+        `(fact(__return==0i) ** fact(n==0i) ** fmalloc_st st base total n) ||
+         (fact(~(__return==0i)) ** fact(fmalloc_token base total __return<=>true) **
+          fblock_raw __return ** fmalloc_st st base total (n-1i))`)]]
+{
+  [[tc::proof(
+    thm unf = ispecl_rule(TERM_LIST(`st__pre:addr`, `base:addr`, `total:int`, `n:int`),
+        fmalloc_st_unfold_rule);
+    apply_hconv_st(unf);
+  )]];
+  struct fblock *head = st->head;
+  if (head == 0) {
+    [[tc::proof(
+      thm hz = assume_rule(`(h_:addr)==0i`);
+      thm nullrule = ispecl_rule(TERM_LIST(`h_:addr`, `toks_:(addr)list`), free_list_null_rule);
+      thm nullfact_ent = mp_rule(nullrule, hz);
+      apply_hconv_st(nullfact_ent);
+      thm htoksnil = assume_rule(`(toks_:(addr)list)==([]:(addr)list)`);
+      thm halenn = assume_rule(`(n:int)==alen (toks_:(addr)list)`);
+      thm halenn2 = rewrite_rule(THM_LIST(htoksnil), halenn);
+      thm halenn3 = rewrite_rule(THM_LIST(conjunct1_rule(alen_def)), halenn2);
+      add_fact_st(halenn3);
+
+      thm foldr = ispecl_rule(
+          TERM_LIST(`st__pre:addr`, `base:addr`, `total:int`, `n:int`, `h_:addr`, `toks_:(addr)list`),
+          fmalloc_st_fold_rule);
+      apply_hconv_st(foldr);
+    )]];
+    return 0;
+  } else {
+    [[tc::proof(
+      thm hnz = assume_rule(`~((h_:addr)==0i)`);
+      thm unfoldr = ispecl_rule(TERM_LIST(`h_:addr`, `toks_:(addr)list`), free_list_unfold_rule);
+      thm unfoldr2 = mp_rule(unfoldr, hnz);
+      apply_hconv_st(unfoldr2);
+
+      thm htoksc = assume_rule(`(toks_:(addr)list)==(a_:addr)::(rest_:(addr)list)`);
+      thm hpeq = assume_rule(`(h_:addr)==(a_:addr)`);
+      gnode memroot = gnode_new_with_ccl(
+          `(toks_:(addr)list)==(a_:addr)::(rest_:(addr)list) ==> (h_:addr)==a_ ==>
+           (MEM (h_:addr) (toks_:(addr)list) <=> true)`);
+      gnode memd1 = DISCH_TAC(memroot, "Htoks");
+      gnode memd2 = DISCH_TAC(memd1, "Hheq");
+      thm htoksc_l = assume_rule(`(toks_:(addr)list)==(a_:addr)::(rest_:(addr)list)`);
+      thm hpeq_l = assume_rule(`(h_:addr)==(a_:addr)`);
+      thm hpeq_lt = eqt_intro_rule(hpeq_l);
+      gnode memg1 = CONV_TAC(memd2,
+          rewrite_conv(THM_LIST(htoksc_l, get_theorem_by_name("MEM"), hpeq_lt)));
+      thm memfact_impl = gnode_prove(memroot);
+      thm memfact = mp_rule(mp_rule(memfact_impl, htoksc), hpeq);
+      thm hold_tok = assume_rule(
+          `!a_. (MEM a_ (toks_:(addr)list) <=> true) ==> (fmalloc_token base total a_ <=> true)`);
+      thm hhtoken = mp_rule(ispec_rule(`h_:addr`, hold_tok), memfact);
+      add_fact_st(hhtoken);
+    )]];
+    struct fblock *next = head->next;
+    st->head = next;
+    [[tc::proof(
+      thm forget_next = spec_rule(`q_:addr`, spec_rule(`Tptr`,
+          spec_rule(`(field_addr h_ Tfblock Fnext):addr`, get_theorem_by_name("data_at_to_undef_data_at"))));
+      apply_hconv_st(forget_next);
+      thm fblock_raw_h = spec_rule(`h_:addr`, gen_rule(`p_:addr`, fblock_raw_def));
+      thm foldraw = eq2ent(sym_rule(fblock_raw_h));
+      apply_hconv_st(foldraw);
+
+      thm htoksc2 = assume_rule(`(toks_:(addr)list)==(a_:addr)::(rest_:(addr)list)`);
+      thm halenn = assume_rule(`(n:int)==alen (toks_:(addr)list)`);
+      thm halenn2 = rewrite_rule(THM_LIST(htoksc2), halenn);
+      thm alencons = apply_conversion(rewrite_conv(THM_LIST(conjunct2_rule(alen_def))),
+          `alen ((a_:addr)::(rest_:(addr)list))`);
+      thm halenn3 = rewrite_rule(THM_LIST(alencons), halenn2);
+      thm halenrest = mp_rule(int_arith_rule(
+          `(n:int)==1i+alen(rest_:(addr)list) ==> alen rest_==n-1i`), halenn3);
+      add_fact_st(sym_rule(halenrest));
+
+      thm nonneg2 = ispecl_rule(TERM_LIST(`rest_:(addr)list`), alen_nonneg_rule);
+      thm nm1nonneg = mp_rule(int_arith_rule(
+          `(n:int)==1i+alen(rest_:(addr)list) ==> 0i<=alen rest_ ==> 0i<=n-1i`), halenn3);
+      thm nm1nonneg2 = mp_rule(nm1nonneg, nonneg2);
+      add_fact_st(nm1nonneg2);
+
+      thm hpeq2 = assume_rule(`(h_:addr)==(a_:addr)`);
+      gnode mroot2 = gnode_new_with_ccl(
+          `(toks_:(addr)list)==(a_:addr)::(rest_:(addr)list) ==>
+           (!a2_. (MEM a2_ (toks_:(addr)list) <=> true) ==> (fmalloc_token base total a2_ <=> true)) ==>
+           !a2_. (MEM a2_ (rest_:(addr)list) <=> true) ==> (fmalloc_token base total a2_ <=> true)`);
+      gnode mr0 = DISCH_TAC(mroot2, "Htoks");
+      gnode mr1 = DISCH_TAC(mr0, "Hold");
+      gnode mr2 = GEN_TAC(mr1, "a2_");
+      gnode mr3 = DISCH_TAC(mr2, "Hmem");
+      thm hmemtrue2 = assume_rule(`MEM (a2_:addr) (rest_:(addr)list)<=>true`);
+      thm hmem_t2 = eqt_elim_rule(hmemtrue2);
+      gnode disjroot = gnode_new_with_ccl(
+          `(MEM (a2_:addr) (rest_:(addr)list)<=>true) ==>
+           ((a2_:addr)==a_ \/ MEM (a2_:addr) (rest_:(addr)list))`);
+      gnode disjd = DISCH_TAC(disjroot, "Hm");
+      gnode disjg = DISJ2_TAC(disjd);
+      thm hmem_local = eqt_elim_rule(assume_rule(`MEM (a2_:addr) (rest_:(addr)list)<=>true`));
+      ACCEPT_TAC(disjg, hmem_local);
+      thm disjfact_impl = gnode_prove(disjroot);
+      thm disjfact = mp_rule(disjfact_impl, hmemtrue2);
+      thm memeqc = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("MEM"))),
+          `MEM (a2_:addr) ((a_:addr)::(rest_:(addr)list))`);
+      thm memtoksbool = eq_mp_rule(sym_rule(memeqc), disjfact);
+      thm memtoksbool2 = rewrite_rule(THM_LIST(sym_rule(htoksc2)), memtoksbool);
+      thm memtokstrue = eqt_intro_rule(memtoksbool2);
+      thm holdapp = assume_rule(
+          `!a_. (MEM a_ (toks_:(addr)list) <=> true) ==> (fmalloc_token base total a_ <=> true)`);
+      thm result2 = mp_rule(ispec_rule(`a2_:addr`, holdapp), memtokstrue);
+      ACCEPT_TAC(mr3, result2);
+      thm memtoken_rest_impl = gnode_prove(mroot2);
+      thm hold_tok2 = assume_rule(
+          `!a_. (MEM a_ (toks_:(addr)list) <=> true) ==> (fmalloc_token base total a_ <=> true)`);
+      thm memtoken_rest = mp_rule(mp_rule(memtoken_rest_impl, htoksc2), hold_tok2);
+      add_fact_st(memtoken_rest);
+
+      thm foldr3 = ispecl_rule(
+          TERM_LIST(`st__pre:addr`, `base:addr`, `total:int`, `(n:int)-1i`, `q_:addr`, `rest_:(addr)list`),
+          fmalloc_st_fold_rule);
+      apply_hconv_st(foldr3);
+    )]];
+    return head;
+  }
+}
+
+_Unsafe void fmalloc_free(struct fmalloc_state *st, struct fblock *p)
+    [[tc::params(`base:addr`, `total:int`, `n:int`)]]
+    [[tc::requires(
+        `fmalloc_st st base total n ** fact(fmalloc_token base total p<=>true) ** fblock_raw p`)]]
+    [[tc::ensures(`fmalloc_st st base total (n+1i)`)]]
+{
+  [[tc::proof(
+    thm unf = ispecl_rule(TERM_LIST(`st__pre:addr`, `base:addr`, `total:int`, `n:int`),
+        fmalloc_st_unfold_rule);
+    apply_hconv_st(unf);
+
+    thm rawunf = eq2ent(spec_rule(`p__pre:addr`, gen_rule(`p_:addr`, fblock_raw_def)));
+    apply_hconv_st(rawunf);
+  )]];
+  struct fblock *head = st->head;
+  p->next = head;
+  st->head = p;
+  [[tc::proof(
+    thm hftok = assume_rule(`fmalloc_token (base:addr) (total:int) (p__pre:addr)<=>true`);
+    thm hftok_t = eqt_elim_rule(hftok);
+    thm ftok_gen = gen_rule(`base_:addr`, gen_rule(`total_:int`, gen_rule(`p_:addr`, fmalloc_token_def)));
+    thm ftok_inst = ispecl_rule(TERM_LIST(`base:addr`, `total:int`, `p__pre:addr`), ftok_gen);
+    thm hftok_ex = eq_mp_rule(ftok_inst, hftok_t);
+    gnode pnzroot = gnode_new_with_ccl(
+        `(exists i_. 0i<=i_ /\ i_<total /\ (p__pre:addr)==base+(i_*16i)*sizeof Tchar) ==>
+         base>0i ==> ~((p__pre:addr)==0i)`);
+    gnode pnzd = DISCH_TAC(pnzroot, "Hex");
+    gnode pnzd2 = DISCH_TAC(pnzd, "Hbase");
+    gnode pnze = ASMP_EXISTS_TAC(pnzd2, "Hex", "iw_");
+    thm hconj = assume_rule(`0i<=(iw_:int) /\ (iw_:int)<total /\ (p__pre:addr)==base+((iw_:int)*16i)*sizeof Tchar`);
+    thm hiw0 = conjunct1_rule(hconj);
+    thm hpeqiw = conjunct2_rule(conjunct2_rule(hconj));
+    thm hbase0 = assume_rule(`base>0i`);
+    thm sztchar2 = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("sizeof_def"))), `sizeof Tchar`);
+    thm hpgt0 = mp_rule(mp_rule(int_arith_rule(
+        `0i<=(iw_:int) ==> base>0i ==> ~((base+(iw_*16i)*1i)==0i)`), hiw0), hbase0);
+    thm hpgt0b = rewrite_rule(THM_LIST(sym_rule(sztchar2)), hpgt0);
+    thm hpnz = rewrite_rule(THM_LIST(sym_rule(hpeqiw)), hpgt0b);
+    ACCEPT_TAC(pnze, hpnz);
+    thm pnz_impl = gnode_prove(pnzroot);
+    thm hpnz2 = mp_rule(mp_rule(pnz_impl, hftok_ex), hbase0);
+
+    thm foldlist3 = ispecl_rule(
+        TERM_LIST(`p__pre:addr`, `p__pre:addr`, `toks_:(addr)list`, `h_:addr`), free_list_fold_rule);
+    thm foldlist4 = mp_rule(mp_rule(foldlist3, refl_rule(`p__pre:addr`)), hpnz2);
+    apply_hconv_st(foldlist4);
+
+    thm halenn = assume_rule(`(n:int)==alen (toks_:(addr)list)`);
+    thm alencons2 = apply_conversion(rewrite_conv(THM_LIST(conjunct2_rule(alen_def))),
+        `alen ((p__pre:addr)::(toks_:(addr)list))`);
+    thm halenn2 = rewrite_rule(THM_LIST(sym_rule(halenn)), alencons2);
+    thm halenfinal = mp_rule(int_arith_rule(
+        `alen ((p__pre:addr)::(toks_:(addr)list))==1i+n ==> alen (p__pre::toks_)==n+1i`), halenn2);
+
+    thm nplus1nonneg = assume_rule(`0i<=(n:int)`);
+    thm nplus1nonneg2 = mp_rule(int_arith_rule(`0i<=(n:int) ==> 0i<=n+1i`), nplus1nonneg);
+
+    thm hftok_true = assume_rule(`fmalloc_token (base:addr) (total:int) (p__pre:addr)<=>true`);
+    thm hold_tok3 = assume_rule(
+        `!a_. (MEM a_ (toks_:(addr)list) <=> true) ==> (fmalloc_token base total a_ <=> true)`);
+    gnode mroot3 = gnode_new_with_ccl(
+        `(fmalloc_token (base:addr) (total:int) (p__pre:addr)<=>true) ==>
+         (!a2_. (MEM a2_ (toks_:(addr)list) <=> true) ==> (fmalloc_token base total a2_ <=> true)) ==>
+         !a2_. (MEM a2_ ((p__pre:addr)::(toks_:(addr)list)) <=> true) ==>
+              (fmalloc_token base total a2_ <=> true)`);
+    gnode m3a = DISCH_TAC(mroot3, "Hptok");
+    gnode m3b = DISCH_TAC(m3a, "Hold");
+    gnode m3c = GEN_TAC(m3b, "a2_");
+    gnode m3d = DISCH_TAC(m3c, "Hmem");
+    thm hmeq3 = assume_rule(`MEM (a2_:addr) ((p__pre:addr)::(toks_:(addr)list)) <=> true`);
+    thm hmeq3_t = eqt_elim_rule(hmeq3);
+    thm memcons3 = apply_conversion(rewrite_conv(THM_LIST(get_theorem_by_name("MEM"))),
+        `MEM (a2_:addr) ((p__pre:addr)::(toks_:(addr)list))`);
+    thm hor3 = eq_mp_rule(memcons3, hmeq3_t);
+    gnode_list mcs3 = DISJ_CASES_TAC(m3d, hor3, "Hcase");
+    thm hcase30 = assume_rule(`(a2_:addr)==(p__pre:addr)`);
+    thm hptokbare = rewrite_rule(THM_LIST(sym_rule(hcase30)), eqt_elim_rule(hftok_true));
+    thm hptokfinal = eqt_intro_rule(hptokbare);
+    ACCEPT_TAC(mcs3[0], hptokfinal);
+    thm hcase31 = assume_rule(`MEM (a2_:addr) (toks_:(addr)list)`);
+    thm hcase31t = eqt_intro_rule(hcase31);
+    ACCEPT_TAC(mcs3[1], mp_rule(ispec_rule(`a2_:addr`, hold_tok3), hcase31t));
+    thm mtok3_impl = gnode_prove(mroot3);
+    thm mtok3 = mp_rule(mp_rule(mtok3_impl, hftok_true), hold_tok3);
+
+    gnode bigroot = gnode_new_with_ccl(
+        `(base>0i) ==> (n==alen (toks_:(addr)list)) ==> (0i<=n) ==>
+         (!a_. (MEM a_ (toks_:(addr)list)<=>true) ==> (fmalloc_token base total a_<=>true)) ==>
+         (fmalloc_token base total (p__pre:addr)<=>true) ==>
+         (data_at (field_addr st__pre Tfmalloc_state Fhead) Tptr (p__pre:addr) **
+          free_list (p__pre:addr) ((p__pre:addr)::(toks_:(addr)list))
+          |-- fmalloc_st st__pre base total (n+1i))`);
+    gnode bigd1 = DISCH_TAC(bigroot, "Hbase");
+    gnode bigd2 = DISCH_TAC(bigd1, "Halen");
+    gnode bigd3 = DISCH_TAC(bigd2, "Hnn");
+    gnode bigd4 = DISCH_TAC(bigd3, "Hmemtok");
+    gnode bigd5 = DISCH_TAC(bigd4, "Hptok");
+    gnode bigh = SL_MODE(bigd5, "H")[0];
+    gnode bigg1 = HCON_CONV_SLTAC(bigh, pure_rewrite_conv(THM_LIST(fmalloc_st_def)));
+    gnode bigg2 = LIST_EXISTS_SLTAC(bigg1,
+        TERM_LIST(`p__pre:addr`, `(p__pre:addr)::(toks_:(addr)list)`));
+    gnode_list bigpp = PURE_SLTAC(bigg2);
+    ACCEPT_TAC(bigpp[0], sym_rule(halenfinal));
+    ACCEPT_TAC(bigpp[1], nplus1nonneg2);
+    ACCEPT_TAC(bigpp[2], hbase0);
+    ACCEPT_TAC(bigpp[3], mtok3);
+    AUTO_FRAME_SLTAC(bigpp[4]);
+    thm bigfold_impl = gnode_prove(bigroot);
+    thm bigfold = mp_rule(mp_rule(mp_rule(mp_rule(mp_rule(
+        bigfold_impl, hbase0), halenn), nplus1nonneg), hold_tok3), hftok_true);
+    apply_hconv_st(bigfold);
+  )]];
+}
+
+[[tc::global(
+int _FMALLOC_AUDIT = audit_closed_proof_unit("fmalloc.tc", vector_size(get_all_axioms()),
+    THM_LIST(alen_nonneg_rule, free_list_unfold_rule, free_list_fold_rule,
+             free_list_null_rule, free_list_nil_intro_rule, pending_unfold_rule,
+             fmalloc_st_unfold_rule, fmalloc_st_fold_rule, ilength_zero_nil_rule));
+)]];

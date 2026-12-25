@@ -1,0 +1,49 @@
+set(LLVM_LINK_COMPONENTS
+  support
+  FrontendOpenMP
+  )
+
+add_clang_library(clangTidyTrustcModule
+  AsyncnoawaitCheck.cpp
+  BasictypeextmethodCheck.cpp
+  DestructorextraparamsCheck.cpp
+  DiscardedawaitCheck.cpp
+  GenericnamingCheck.cpp
+  GenericunusedparamCheck.cpp
+  MultiborrowCheck.cpp
+  NocvmethodCheck.cpp
+  NonnullcompareCheck.cpp
+  NoptrextmethodCheck.cpp
+  SafeinitvarCheck.cpp
+  SafenogotoCheck.cpp
+  SafenoincdecCheck.cpp
+  SafenomutateglobalCheck.cpp
+  SaferecursionCheck.cpp
+  SafeunsafetypeCheck.cpp
+  SafevolatileCheck.cpp
+  ThisparamnameCheck.cpp
+  TraitmethodcountCheck.cpp
+  TrustcTidyModule.cpp
+  UnsafeblocksizeCheck.cpp
+
+  LINK_LIBS
+  clangTidy
+  clangTidyCppCoreGuidelinesModule
+  clangTidyUtils
+
+  DEPENDS
+  omp_gen
+  )
+
+clang_target_link_libraries(clangTidyTrustcModule
+  PRIVATE
+  clangAnalysis
+  clangAnalysisFlowSensitive
+  clangAnalysisFlowSensitiveModels
+  clangAST
+  clangASTMatchers
+  clangBasic
+  clangLex
+  clangTooling
+  clangTransformer
+  )

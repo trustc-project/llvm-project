@@ -1,0 +1,18 @@
+/*
+ * Run: clang -fverify=interval test-01-smoke-boa.tc -o /dev/null
+ * Expect:
+ *   test-01-smoke-boa.tc:15:10: error: buffer overflow, accessing index 10 of global variable 'a' of 10 elements
+ *   test-01-smoke-boa.tc:16:18: error: buffer overflow, accessing index 10 of global variable 'a' of 10 elements
+ *   test-01-smoke-boa.tc:13:14: safe: safe memory access
+ */
+#include <stdio.h>
+int a[10];
+int main() {
+    size_t i = 0;
+    for (;i < 10; i++) {
+        a[i] = i;         
+    }
+    a[i] = i;             
+    printf("%i", a[i]);   
+    return 0;
+}

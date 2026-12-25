@@ -1,0 +1,188 @@
+// verify_all: expect-vcs=0
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/mutex.th"
+#include "concur/thread.th"
+
+int acc_a;
+int acc_b;
+int bkM;
+
+[[tc::global(
+thm bk_inv_def = cst_new_fun_definition(
+    "bk_inv",
+    `bk_inv (a:addr) (b:addr) -|-
+        exists (av:int) (bv:int).
+            data_at a Tint av ** data_at b Tint bv **
+            fact(av + bv == 100i) ** fact(0i <= av) ** fact(0i <= bv)`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm bk_inv_at(void) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`acc_a__addr:addr`, `a:addr`},
+        (term_pair){`acc_b__addr:addr`, `b:addr`}), bk_inv_def);
+}
+)]];
+
+[[tc::function(
+thm bk_inv_fold_at(const term wa, const term wb) {
+    term body = `data_at acc_a__addr Tint ${wa:int} **
+                 data_at acc_b__addr Tint ${wb:int} **
+                 fact(${wa:int} + ${wb:int} == 100i) **
+                 fact(0i <= ${wa:int}) ** fact(0i <= ${wb:int})`;
+    thm ent = refl_slrule(body);
+    ent = exists_slrule(
+        `exists (bv:int).
+            data_at acc_a__addr Tint ${wa:int} ** data_at acc_b__addr Tint bv **
+            fact(${wa:int} + bv == 100i) **
+            fact(0i <= ${wa:int}) ** fact(0i <= bv)`,
+        wb, ent);
+    ent = exists_slrule(
+        `exists (av:int) (bv:int).
+            data_at acc_a__addr Tint av ** data_at acc_b__addr Tint bv **
+            fact(av + bv == 100i) ** fact(0i <= av) ** fact(0i <= bv)`,
+        wa, ent);
+    return trans_slrule(ent, eq2ent(sym_rule(bk_inv_at())));
+}
+)]];
+
+[[tc::function(
+void bk_arm_bounds(void) {
+    add_fact_st(int_arith_rule(`av + bv == 100i ==> 0i <= bv ==> av <= 100i`));
+    add_fact_st(int_arith_rule(`av + bv == 100i ==> 0i <= av ==> bv <= 100i`));
+}
+)]];
+
+[[tc::global(
+thm bkpre_def = cst_new_fun_definition(
+    "bkpre",
+    `bkpre (l:addr) (a:addr) (b:addr) (y:addr) -|- is_lock l (bk_inv a b)`,
+    `:addr->addr->addr->addr->hprop`);
+
+thm bkpost_def = cst_new_fun_definition(
+    "bkpost",
+    `bkpost (l:addr) (a:addr) (b:addr) (y:addr) -|-
+        is_lock_frozen l (bk_inv a b)`,
+    `:addr->addr->addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm bkfam_at(const thm def, const term y) {
+    return inst_rule(TERM_PAIR_LIST(
+        (term_pair){`bkM__addr:addr`, `l:addr`},
+        (term_pair){`acc_a__addr:addr`, `a:addr`},
+        (term_pair){`acc_b__addr:addr`, `b:addr`},
+        (term_pair){y, `y:addr`}), def);
+}
+)]];
+
+_Unsafe int bk_transfer(int *x)
+    [[tc::requires(`bkpre bkM__addr acc_a__addr acc_b__addr x`)]]
+    [[tc::ensures(Hconj(TERM_LIST(`bkpost bkM__addr acc_a__addr acc_b__addr x`,
+           `fact(__return == 0i)`)))]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(bkfam_at(bkpre_def, `x__pre:addr`)));
+    )]];
+
+    spinlock_lock(&_Mut bkM);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(bk_inv_at()));
+        bk_arm_bounds();
+    )]];
+
+    if (acc_a >= 10) {
+        acc_a = acc_a - 10;
+        acc_b = acc_b + 10;
+
+        [[tc::proof(
+            add_fact_st(int_arith_rule(
+                `av + bv == 100i ==> (av - 10i) + (bv + 10i) == 100i`));
+            add_fact_st(int_arith_rule(`av >= 10i ==> 0i <= av - 10i`));
+            add_fact_st(int_arith_rule(`0i <= bv ==> 0i <= bv + 10i`));
+            apply_hconv_st(bk_inv_fold_at(`av - 10i`, `bv + 10i`));
+        )]];
+    } else {
+        [[tc::proof(
+            apply_hconv_st(bk_inv_fold_at(`av:int`, `bv:int`));
+        )]];
+    }
+
+    [[tc::where(`RI:hprop`, `bk_inv acc_a__addr acc_b__addr`)]]
+    spinlock_unlock(&_Mut bkM);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(is_lock_frozen_at(
+            `bkM__addr:addr`, `bk_inv acc_a__addr acc_b__addr`))));
+        apply_hconv_st(eq2ent(sym_rule(bkfam_at(bkpost_def, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe int bk_main(int *t1, int *t2)
+    [[tc::requires(Hconj(TERM_LIST(`data_at acc_a__addr Tint 60i`,
+            `data_at acc_b__addr Tint 40i`)))]]
+    [[tc::ensures(Hconj(TERM_LIST(`is_lock bkM__addr (bk_inv acc_a__addr acc_b__addr)`,
+           `bkpost bkM__addr acc_a__addr acc_b__addr t2`,
+           `fact(__return == 100i)`)))]]
+{
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`60i + 40i == 100i`));
+        add_fact_st(int_arith_rule(`0i <= 60i`));
+        add_fact_st(int_arith_rule(`0i <= 40i`));
+        apply_hconv_st(bk_inv_fold_at(`60i`, `40i`));
+    )]];
+    [[tc::where(`RI:hprop`, `bk_inv acc_a__addr acc_b__addr`)]]
+    spinlock_create(&_Mut bkM);
+
+    [[tc::proof(
+        apply_hconv_st(ispecl_rule(
+            TERM_LIST(`bkM__addr:addr`, `bk_inv acc_a__addr acc_b__addr`),
+            is_lock_dup));
+        apply_hconv_st(eq2ent(sym_rule(bkfam_at(bkpre_def, `t1__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `bkpre bkM__addr acc_a__addr acc_b__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `bkpost bkM__addr acc_a__addr acc_b__addr`)]]
+    int c1 = thread_create(t1, bk_transfer, t1);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(is_lock_frozen_at(
+            `bkM__addr:addr`, `bk_inv acc_a__addr acc_b__addr`)));
+        apply_hconv_st(eq2ent(sym_rule(bkfam_at(bkpre_def, `t2__pre:addr`))));
+    )]];
+    [[tc::where(`P:addr->hprop`, `bkpre bkM__addr acc_a__addr acc_b__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `bkpost bkM__addr acc_a__addr acc_b__addr`)]]
+    int c2 = thread_create(t2, bk_transfer, t2);
+
+    thread_join(t1);
+    thread_join(t2);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(bkfam_at(bkpost_def, `t1__pre:addr`)));
+        apply_hconv_st(eq2ent(bkfam_at(bkpost_def, `t2__pre:addr`)));
+        apply_hconv_st(thaw_one_frozen_at(
+            `bkM__addr:addr`, `bk_inv acc_a__addr acc_b__addr`));
+    )]];
+
+    spinlock_lock(&_Mut bkM);
+    [[tc::proof(
+        apply_hconv_st(eq2ent(bk_inv_at()));
+        bk_arm_bounds();
+    )]];
+
+    int s = acc_a + acc_b;
+
+    [[tc::proof(
+        add_fact_st(int_arith_rule(`av + bv == 100i ==> av + bv == 100i`));
+        apply_hconv_st(bk_inv_fold_at(`av:int`, `bv:int`));
+    )]];
+    [[tc::where(`RI:hprop`, `bk_inv acc_a__addr acc_b__addr`)]]
+    spinlock_unlock(&_Mut bkM);
+
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(bkfam_at(bkpost_def, `t2__pre:addr`))));
+    )]];
+    return s;
+}

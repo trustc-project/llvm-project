@@ -1,0 +1,9 @@
+// RUN: %clang_cc1 -verify %s
+
+#include "int_header_1.th"
+#include "int_header_2.th"
+
+
+int main() {
+    return 0;
+}

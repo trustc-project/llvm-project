@@ -1,0 +1,68 @@
+// verify_all: expect-error=Cannot derive the precondition of function thread_create
+// Source: Juliet CWE366_Race_Condition_Within_Thread__global_int -- BAD sink, ported FAITHFULLY (no lock).
+#include "userlib_v3/veriftime.th"
+#include "userlib_v3/operational.th"
+#include "concur/thread.th"
+
+int gInt;
+
+[[tc::global(
+thm jrpre_def = cst_new_fun_definition(
+    "jrpre", `jrpre (c:addr) (y:addr) -|- data_at c Tint 0i`,
+    `:addr->addr->hprop`);
+
+thm jrpost_def = cst_new_fun_definition(
+    "jrpost", `jrpost (c:addr) (y:addr) -|- data_at c Tint (0i + 1i)`,
+    `:addr->addr->hprop`);
+)]];
+
+[[tc::function(
+thm jrpre_at(const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), jrpre_def);
+}
+)]];
+
+[[tc::function(
+thm jrpost_at(const term c, const term y) {
+    return inst_rule(TERM_PAIR_LIST((term_pair){c, `c:addr`},
+                                    (term_pair){y, `y:addr`}), jrpost_def);
+}
+)]];
+
+_Unsafe int helper_bad(int *x)
+  [[tc::requires(`jrpre gInt__addr x`)]]
+  [[tc::ensures(`jrpost gInt__addr x ** fact(__return == 0i)`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(jrpre_at(`gInt__addr:addr`, `x__pre:addr`)));
+    )]];
+    gInt = gInt + 1;
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            jrpost_at(`gInt__addr:addr`, `x__pre:addr`))));
+    )]];
+    return 0;
+}
+
+_Unsafe void race_bad(int *t1, int *t2)
+  [[tc::requires(`data_at gInt__addr Tint 0i`)]]
+  [[tc::ensures(`jrpost gInt__addr t1`)]]
+{
+    [[tc::proof(
+        apply_hconv_st(eq2ent(sym_rule(
+            jrpre_at(`gInt__addr:addr`, `t1__pre:addr`))));
+    )]];
+
+    [[tc::where(`P:addr->hprop`, `jrpre gInt__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `jrpost gInt__addr`)]]
+    int r1 = thread_create(t1, helper_bad, t1);
+
+    [[tc::where(`P:addr->hprop`, `jrpre gInt__addr`)]]
+    [[tc::where(`Q:addr->hprop`, `jrpost gInt__addr`)]]
+    int r2 = thread_create(t2, helper_bad, t2);
+
+    thread_join(t1);
+    thread_join(t2);
+    return;
+}
